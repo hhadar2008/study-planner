@@ -101,13 +101,6 @@
       .error { color: var(--danger); }
       .ok { color: var(--success); }
       .hidden { display: none; }
-      button.mini { padding: 6px 10px; font-size: 0.8rem; border-radius: 10px; }
-      button.danger { background: var(--danger); color: #fff; border: none; }
-      .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; background: var(--danger); color: #fff; margin-right: 6px; }
-      .u-note { display: block; color: var(--muted); font-size: 0.8rem; }
-      .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-      dialog { border: 1px solid var(--border); border-radius: 24px; padding: 24px; width: min(420px, 92vw); color: var(--text); }
-      dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
       a.back-link { color: var(--muted); text-decoration: none; font-size: 0.92rem; font-weight: 600; }
       a.back-link:hover { color: var(--text); }
       .sub { color: var(--muted); font-size: 0.9rem; margin-top: -6px; }
@@ -160,7 +153,6 @@
             <span class="kicker">ניהול ומעקב</span>
             <h1>לוח בקרה</h1>
             <a href="./index.html" class="back-link">חזרה לאתר הראשי ←</a>
-            <p class="sub" id="admin-info" style="margin: 6px 0 0; direction: ltr; text-align: right"></p>
           </div>
           <div style="display: flex; gap: 10px">
             <button id="refresh-btn" class="secondary round" title="רענון נתונים"><svg class="ic"><use href="#i-reset"/></svg></button>
@@ -196,14 +188,13 @@
           <div style="overflow-x: auto">
             <table>
               <thead>
-                <tr><th>שם</th><th>אימייל</th><th>נקודות</th><th>משימות</th><th>מיקוד (דק׳)</th><th>רצף</th><th>השבוע</th><th>כניסה אחרונה</th><th>פעולות</th></tr>
+                <tr><th>שם</th><th>אימייל</th><th>נרשם</th><th>כניסה אחרונה</th></tr>
               </thead>
               <tbody id="users-tbody">
-                <tr><td colspan="9" style="color: var(--muted)">טוען נתונים...</td></tr>
+                <tr><td colspan="4" style="color: var(--muted)">טוען נתונים...</td></tr>
               </tbody>
             </table>
           </div>
-          <p class="sub" style="margin: 10px 0 0">מי שהתחבר לפני העדכון מופיע לפי האימייל בלבד, ונתוני ההתקדמות יופיעו אחרי הכניסה הבאה שלו. מחיקה מסירה את המשתמש מהרשימה, אבל הוא יחזור אם יתחבר שוב. כדי למנוע גישה בפועל, השתמשי בחסימה.</p>
         </div>
 
         <div class="card">
@@ -220,59 +211,36 @@
         </div>
 
         <div class="card">
-          <h3><svg class="ic"><use href="#i-list"/></svg> <span id="events-title">פעילות אחרונה (25 אירועים אחרונים)</span></h3>
+          <h3><svg class="ic"><use href="#i-list"/></svg> פעילות אחרונה (25 אירועים אחרונים)</h3>
           <div style="overflow-x: auto">
             <table>
               <thead>
-                <tr><th>סוג פעולה</th><th>פרטים</th><th>משתמש</th><th>זמן</th></tr>
+                <tr><th>סוג פעולה</th><th>פרטים</th><th>זמן</th></tr>
               </thead>
               <tbody id="events-tbody">
-                <tr><td colspan="4" style="color: var(--muted)">טוען נתונים...</td></tr>
+                <tr><td colspan="3" style="color: var(--muted)">טוען נתונים...</td></tr>
               </tbody>
             </table>
           </div>
-          <button id="toggle-events" class="secondary hidden" style="margin-top: 12px"></button>
         </div>
       </div>
     </div>
 
-    <dialog id="user-dialog">
-      <h3 style="margin-top: 0">עריכת משתמשת</h3>
-      <p class="sub" id="dlg-email" style="direction: ltr; text-align: right"></p>
-      <label for="dlg-name">שם להצגה בלוח (במקום שם ה-Google)</label>
-      <input type="text" id="dlg-name" />
-      <label for="dlg-note" style="margin-top: 12px">הערה פרטית</label>
-      <textarea id="dlg-note" rows="3"></textarea>
-      <div style="display: flex; gap: 10px; margin-top: 16px">
-        <button id="dlg-save">שמירה</button>
-        <button id="dlg-cancel" class="secondary">ביטול</button>
-      </div>
-    </dialog>
-
     <script type="module">
-      import { firebaseConfig } from "./firebase-config.js";
-      import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+      import { auth, db } from "./firebase-config.js";
       import {
-        getAuth,
         signInWithEmailAndPassword,
         signOut,
         onAuthStateChanged,
       } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
       import {
-        getFirestore,
         collection,
         getDocs,
-        deleteDoc,
         doc,
         getDoc,
         setDoc,
         serverTimestamp,
       } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-
-      // מופע Firebase נפרד למנהלת: ההתחברות כאן לא מתערבת בהתחברות עם Google באתר הראשי
-      const adminApp = initializeApp(firebaseConfig, "admin");
-      const auth = getAuth(adminApp);
-      const db = getFirestore(adminApp);
 
       const loginView = document.getElementById("login-view");
       const dashboardView = document.getElementById("dashboard-view");
@@ -282,7 +250,6 @@
         if (user) {
           loginView.classList.add("hidden");
           dashboardView.classList.remove("hidden");
-          document.getElementById("admin-info").textContent = `${user.email} · UID: ${user.uid}`;
           await loadDashboardData();
         } else {
           dashboardView.classList.add("hidden");
@@ -298,17 +265,7 @@
         try {
           await signInWithEmailAndPassword(auth, email, password);
         } catch (err) {
-          const code = err?.code || "unknown";
-          const msgs = {
-            "auth/invalid-credential": "אימייל או סיסמה שגויים, או שהמשתמשת עוד לא נוצרה ב-Authentication ← Users",
-            "auth/user-not-found": "המשתמשת לא קיימת. יצרי אותה ב-Authentication ← Users",
-            "auth/wrong-password": "הסיסמה שגויה",
-            "auth/invalid-email": "כתובת האימייל לא תקינה",
-            "auth/operation-not-allowed": "צריך להפעיל Email/Password ב-Authentication ← Sign-in method",
-            "auth/too-many-requests": "יותר מדי ניסיונות, נסי שוב בעוד כמה דקות",
-            "auth/network-request-failed": "אין חיבור לאינטרנט",
-          };
-          loginError.textContent = `${msgs[code] || "שגיאת התחברות"} [${code}]`;
+          loginError.textContent = "שגיאת התחברות: בדקי שהאימייל, הסיסמה וה-UID תואמים להגדרות ב-Firebase.";
         }
       });
 
@@ -320,12 +277,6 @@
         ic.classList.add("spin");
         await loadDashboardData();
       });
-
-      let usersById = {};
-      let usersMap = new Map();
-      let currentEvents = [];
-      let eventsDenied = false;
-      let showAllEvents = false;
 
       function parseDate(raw) {
         if (!raw) return null;
@@ -361,26 +312,35 @@
           console.warn("Announcement load:", e);
         }
 
-        const registered = [];
-        let usersDenied = false;
         try {
           const usnap = await getDocs(collection(db, "users"));
-          usnap.forEach((d) => registered.push({ id: d.id, ...d.data() }));
+          const users = [];
+          usnap.forEach((d) => users.push({ id: d.id, ...d.data() }));
+          users.sort((x, y) => (parseDate(y.lastSeen)?.getTime() || 0) - (parseDate(x.lastSeen)?.getTime() || 0));
+          countUp(document.getElementById("stat-registered"), users.length);
+          const utbody = document.getElementById("users-tbody");
+          utbody.innerHTML = users.length
+            ? users
+                .map((u) => {
+                  const joined = parseDate(u.createdAt);
+                  const seen = parseDate(u.lastSeen);
+                  return `<tr><td>${escapeHtml(u.name || "-")}</td><td>${escapeHtml(u.email || "-")}</td><td>${joined ? joined.toLocaleString("he-IL") : "-"}</td><td>${seen ? seen.toLocaleString("he-IL") : "-"}</td></tr>`;
+                })
+                .join("")
+            : '<tr><td colspan="4" style="color: var(--muted);">עדיין אין משתמשים רשומים.</td></tr>';
         } catch (e) {
           console.warn("Users load:", e);
-          usersDenied = true;
+          document.getElementById("users-tbody").innerHTML =
+            '<tr><td colspan="4" style="color: var(--muted);">אין הרשאה לקרוא משתמשים. בדקי את חוקי Firestore.</td></tr>';
         }
 
         const collectionsToCheck = ["events", "analytics", "visits"];
         let allEvents = [];
-        let denied = false;
         for (const colName of collectionsToCheck) {
           try {
             const snap = await getDocs(collection(db, colName));
             snap.forEach((d) => allEvents.push({ id: d.id, _col: colName, ...d.data() }));
-          } catch (e) {
-            if (e?.code === "permission-denied") denied = true;
-          }
+          } catch (_) {}
         }
 
         const uniqueSessions = new Set();
@@ -402,154 +362,22 @@
         countUp(document.getElementById("stat-users"), uniqueSessions.size || (allEvents.length > 0 ? 1 : 0));
         countUp(document.getElementById("stat-today"), last24h);
 
-        // משתמשים: רשומים במסד + מי שהתחבר עם Google לפני העדכון (נמצאו בהיסטוריית האירועים)
-        const merged = new Map();
-        registered.forEach((u) =>
-          merged.set(u.id, {
-            id: u.id,
-            name: u.name || "",
-            adminName: u.adminName || "",
-            note: u.note || "",
-            blocked: Boolean(u.blocked),
-            email: u.email || "",
-            stats: u.stats || null,
-            joined: parseDate(u.createdAt),
-            seen: parseDate(u.lastSeen),
-            fromEvents: false,
-          }),
-        );
-        allEvents
-          .filter((ev) => (ev.type || ev.event) === "התחברות עם Google" && ev.userId)
-          .forEach((ev) => {
-            const dt = ev._parsedDate;
-            const m = merged.get(ev.userId);
-            if (!m) {
-              merged.set(ev.userId, { id: ev.userId, name: "", adminName: "", note: "", blocked: false, email: ev.details || "", stats: null, joined: dt, seen: dt, fromEvents: true });
-            } else {
-              if (!m.email && ev.details) m.email = ev.details;
-              if (m.fromEvents) {
-                if (dt && (!m.joined || dt < m.joined)) m.joined = dt;
-                if (dt && (!m.seen || dt > m.seen)) m.seen = dt;
-              }
-            }
-          });
-        usersMap = merged;
-        const userRows = [...merged.values()].sort((x, y) => (y.seen?.getTime() || 0) - (x.seen?.getTime() || 0));
-        usersById = {};
-        userRows.forEach((u) => (usersById[u.id] = u.adminName || u.name || u.email || "משתמש רשום"));
-        countUp(document.getElementById("stat-registered"), userRows.length);
-        const num = (v) => (v === undefined || v === null ? "-" : v);
-        document.getElementById("users-tbody").innerHTML = userRows.length
-          ? userRows
-              .map((u) => {
-                const st = u.stats || {};
-                const shown = u.adminName || u.name || "-";
-                return `<tr data-id="${escapeHtml(u.id)}">
-                  <td>${escapeHtml(shown)}${u.blocked ? '<span class="badge">חסומה</span>' : ""}${u.note ? `<span class="u-note">${escapeHtml(u.note)}</span>` : ""}</td>
-                  <td>${escapeHtml(u.email || "-")}</td>
-                  <td>${num(st.points)}</td>
-                  <td>${st.totalTasks === undefined ? "-" : `${st.doneTasks}/${st.totalTasks}`}</td>
-                  <td>${num(st.focusMin)}</td>
-                  <td>${num(st.streak)}</td>
-                  <td>${st.weekDone === undefined ? "-" : `${st.weekDone} משימות · ${st.weekFocusMin} דק׳`}</td>
-                  <td>${u.seen ? u.seen.toLocaleString("he-IL") : "-"}</td>
-                  <td><div class="row-actions">
-                    <button class="secondary mini" data-act="edit">עריכה</button>
-                    <button class="secondary mini" data-act="block">${u.blocked ? "ביטול חסימה" : "חסימה"}</button>
-                    <button class="danger mini" data-act="delete">מחיקה</button>
-                  </div></td></tr>`;
-              })
-              .join("")
-          : `<tr><td colspan="9" style="color: var(--muted);">${usersDenied ? "אין הרשאה לקרוא משתמשים. בדקי את חוקי Firestore." : "עדיין אין משתמשים רשומים."}</td></tr>`;
-
-        currentEvents = allEvents;
-        eventsDenied = denied;
-        renderEvents();
-      }
-
-      function renderEvents() {
         const tbody = document.getElementById("events-tbody");
-        const btn = document.getElementById("toggle-events");
-        document.getElementById("events-title").textContent = showAllEvents
-          ? `כל הפעילות (${currentEvents.length} אירועים)`
-          : "פעילות אחרונה (25 אירועים אחרונים)";
-        btn.classList.toggle("hidden", currentEvents.length <= 25);
-        btn.textContent = showAllEvents ? "הצג רק 25 אחרונים" : `הצג את כל ${currentEvents.length} האירועים`;
-        if (currentEvents.length === 0) {
-          tbody.innerHTML = eventsDenied
-            ? '<tr><td colspan="4" style="color: var(--muted);">אין הרשאה לקרוא נתונים. ודאי שחוקי Firestore פורסמו עם ה-UID שמוצג למעלה (Publish).</td></tr>'
-            : '<tr><td colspan="4" style="color: var(--muted);">עדיין לא נרשמו אירועים. פתחי את האתר הראשי כדי לרשום ביקור ראשון.</td></tr>';
+        if (allEvents.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="3" style="color: var(--muted);">עדיין לא נרשמו אירועים. פתחי את האתר הראשי כדי לרשום ביקור ראשון.</td></tr>';
           return;
         }
-        tbody.innerHTML = (showAllEvents ? currentEvents : currentEvents.slice(0, 25))
+
+        tbody.innerHTML = allEvents
+          .slice(0, 25)
           .map((ev) => {
             const type = ev.event || ev.type || ev.action || ev.name || "ביקור באתר";
             const detail = ev.details || ev.label || ev.page || ev.device || "-";
             const timeStr = ev._parsedDate ? ev._parsedDate.toLocaleString("he-IL") : "-";
-            const uid = ev.userId ? String(ev.userId) : "";
-            const who = !uid ? "-" : usersById[uid] || (uid.startsWith("v_") ? "אורח" : "מחוברת (לא רשומה)");
-            return `<tr><td>${escapeHtml(type)}</td><td>${escapeHtml(detail)}</td><td>${escapeHtml(who)}</td><td>${timeStr}</td></tr>`;
+            return `<tr><td>${escapeHtml(type)}</td><td>${escapeHtml(detail)}</td><td>${timeStr}</td></tr>`;
           })
           .join("");
       }
-
-      // ===== פעולות על משתמשים: עריכה, חסימה, מחיקה =====
-      const dialog = document.getElementById("user-dialog");
-      let editingId = null;
-
-      document.getElementById("users-tbody").addEventListener("click", async (e) => {
-        const btn = e.target.closest("button[data-act]");
-        if (!btn) return;
-        const id = btn.closest("tr").dataset.id;
-        const u = usersMap.get(id);
-        if (!u) return;
-        try {
-          if (btn.dataset.act === "edit") {
-            editingId = id;
-            document.getElementById("dlg-email").textContent = u.email || id;
-            document.getElementById("dlg-name").value = u.adminName || "";
-            document.getElementById("dlg-name").placeholder = u.name || "";
-            document.getElementById("dlg-note").value = u.note || "";
-            dialog.showModal();
-          } else if (btn.dataset.act === "block") {
-            const msg = u.blocked
-              ? "לבטל את החסימה של המשתמשת הזו?"
-              : "לחסום את המשתמשת הזו? היא לא תוכל להיכנס לאפליקציה (החסימה נבדקת בכל כניסה).";
-            if (!confirm(msg)) return;
-            await setDoc(doc(db, "users", id), { blocked: !u.blocked }, { merge: true });
-            await loadDashboardData();
-          } else if (btn.dataset.act === "delete") {
-            if (!confirm(`למחוק את ${u.adminName || u.name || u.email || "המשתמשת"} מהרשימה? אם תתחבר שוב היא תירשם מחדש.`)) return;
-            await deleteDoc(doc(db, "users", id));
-            const loginEvents = currentEvents.filter((ev) => ev.userId === id && (ev.type || ev.event) === "התחברות עם Google");
-            for (const ev of loginEvents) await deleteDoc(doc(db, ev._col, ev.id));
-            await loadDashboardData();
-          }
-        } catch (err) {
-          alert("הפעולה נכשלה: " + (err?.code || err?.message || "שגיאה לא ידועה") + "\nודאי שחוקי Firestore פורסמו עם ה-UID שלך.");
-        }
-      });
-
-      document.getElementById("dlg-cancel").addEventListener("click", () => dialog.close());
-      document.getElementById("dlg-save").addEventListener("click", async () => {
-        if (!editingId) return;
-        try {
-          await setDoc(
-            doc(db, "users", editingId),
-            { adminName: document.getElementById("dlg-name").value.trim(), note: document.getElementById("dlg-note").value.trim() },
-            { merge: true },
-          );
-          dialog.close();
-          await loadDashboardData();
-        } catch (err) {
-          alert("השמירה נכשלה: " + (err?.code || err?.message || "שגיאה"));
-        }
-      });
-
-      document.getElementById("toggle-events").addEventListener("click", () => {
-        showAllEvents = !showAllEvents;
-        renderEvents();
-      });
 
       document.getElementById("save-ann-btn").addEventListener("click", async () => {
         const status = document.getElementById("ann-status");
