@@ -658,7 +658,7 @@ function renderDailyView() {
         ${subs.length ? `<div class="task-progress"><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div><span>${pct}%</span></div>` : ""}
         <ul class="subtasks-list">${subs.map((s) => subtaskHtml(task, s)).join("")}</ul>
         <form class="add-subtask-form" data-task-id="${task.id}">
-          <input type="text" placeholder="+ הוסיפי צעד קטן (תת-משימה) ולחצי Enter" autocomplete="off" />
+          <input type="text" placeholder="+ הוסיפי צעד קטן ולחצי Enter" autocomplete="off" />
         </form>
       </article>`;
     })
@@ -854,11 +854,13 @@ $("monthsGrid").addEventListener("click", (e) => {
   renderDailyView();
 });
 
-$("btnToggleTheme").addEventListener("click", () => {
-  appData.darkMode = !appData.darkMode;
-  persist();
-  renderAll();
-});
+["btnToggleTheme", "btnToggleThemeTop"].forEach((id) =>
+  $(id).addEventListener("click", () => {
+    appData.darkMode = !appData.darkMode;
+    persist();
+    renderAll();
+  }),
+);
 
 $("btnToggleParking").addEventListener("click", () => $("parkingDrawer").classList.toggle("hidden"));
 $("btnCloseParking").addEventListener("click", () => $("parkingDrawer").classList.add("hidden"));
