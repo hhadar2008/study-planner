@@ -1,0 +1,19 @@
+{
+  "name": "מתכנן לימודים",
+  "short_name": "לימודים",
+  "description": "מתכנן לימודים מותאם לקשב וריכוז",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "he",
+  "background_color": "#F7F7F5",
+  "theme_color": "#4A7C9B",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

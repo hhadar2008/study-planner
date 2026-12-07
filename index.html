@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#4A7C9B" />
+    <title>מתכנן לימודים</title>
+    <link rel="manifest" href="manifest.json" />
+    <link rel="icon" href="icon.png" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <!-- סרגל ניווט וטיימר עליון -->
+    <header class="topbar" id="topbar">
+      <div class="nav-group">
+        <button class="btn btn-primary" id="btnViewDaily">היום שלי</button>
+        <button class="btn btn-ghost" id="btnViewYearly">מבט-על שנתי</button>
+      </div>
+
+      <!-- טיימר לימודים קומפקטי ורגוע -->
+      <div class="timer-bar" id="timerBar">
+        <select id="timerModeSelect" class="timer-select" title="סוג טיימר">
+          <option value="flow">ספירה עולה (Flow)</option>
+          <option value="countdown">ספירה לאחור</option>
+        </select>
+
+        <div class="preset-group hidden" id="countdownPresets">
+          <button class="preset-btn" data-mins="25">25</button>
+          <button class="preset-btn" data-mins="45">45</button>
+          <button class="preset-btn active" data-mins="50">50</button>
+        </div>
+
+        <span class="timer-display" id="timerDisplay">00:00</span>
+
+        <button class="btn btn-primary btn-sm" id="btnTimerToggle">
+          התחילי ללמוד
+        </button>
+        <button
+          class="btn btn-ghost btn-sm"
+          id="btnTimerReset"
+          title="איפוס טיימר"
+        >
+          איפוס
+        </button>
+      </div>
+
+      <div class="nav-group">
+        <button class="btn btn-ghost" id="btnToggleParking">
+          חניית מחשבות <span class="badge" id="parkingBadge">0</span>
+        </button>
+        <button class="btn btn-ghost" id="btnOpenSettings" title="התראות">
+          התראות
+        </button>
+        <button
+          class="btn btn-ghost"
+          id="btnToggleTheme"
+          title="מצב בהיר / כהה"
+        >
+          מצב כהה
+        </button>
+      </div>
+    </header>
+
+    <!-- באנר הפסקה עדין -->
+    <div class="break-banner hidden" id="breakBanner">
+      <div class="break-banner-inner">
+        <span id="breakBannerText"
+          >עבדת ברצף 50 דקות — זמן טוב להפסקה קצרה של 5–10 דקות.</span
+        >
+        <div class="break-actions">
+          <button class="btn btn-primary btn-sm" id="btnTakeBreak">
+            קחי הפסקה עכשיו
+          </button>
+          <button class="btn btn-ghost btn-sm" id="btnSnoozeBreak">
+            אני בשוונג, המשך עוד 15 דקות
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- מסך 1: היום שלי -->
+    <main class="container" id="dailyView">
+      <section class="date-header">
+        <div class="date-controls">
+          <button class="btn btn-icon" id="btnPrevDay" title="יום קודם">
+            →
+          </button>
+          <div class="date-title-wrap">
+            <h1 id="currentDateTitle">היום</h1>
+            <span class="subtitle" id="currentDateSub"></span>
+          </div>
+          <button class="btn btn-icon" id="btnNextDay" title="יום הבא">
+            ←
+          </button>
+          <button class="btn btn-ghost btn-sm" id="btnGoToday">
+            חזרה להיום
+          </button>
+        </div>
+
+        <div class="daily-progress-card">
+          <div class="progress-label">
+            <span>התקדמות יומית</span>
+            <span id="dailyProgressText">0%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="dailyProgressFill"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- המשימה האחת החשובה להיום -->
+      <section class="spotlight-box" id="spotlightBox">
+        <div class="spotlight-header">★ המשימה האחת החשובה להיום</div>
+        <div id="spotlightContent" class="spotlight-empty">
+          לחצי על הכוכב (☆) ליד משימה כדי להצמיד אותה לכאן כמוקד המרכזי להיום.
+        </div>
+      </section>
+
+      <!-- הוספת משימה חדשה -->
+      <form class="add-task-form" id="addTaskForm">
+        <input
+          type="text"
+          id="newTaskInput"
+          placeholder="הוסיפי משימה חדשה להיום (לדוגמה: תרגול בשפת C) ולחצי Enter..."
+          autocomplete="off"
+        />
+        <button type="submit" class="btn btn-primary">הוספה</button>
+      </form>
+
+      <!-- רשימת המשימות ותת-המשימות -->
+      <section class="tasks-list" id="tasksList"></section>
+    </main>
+
+    <!-- מסך 2: מבט-על שנתי -->
+    <main class="container hidden" id="yearlyView">
+      <div class="year-header">
+        <button class="btn btn-icon" id="btnPrevYear">→</button>
+        <h1 id="yearTitle">2026</h1>
+        <button class="btn btn-icon" id="btnNextYear">←</button>
+        <div class="legend">
+          <span><i class="dot dot-active"></i> יש משימות</span>
+          <span><i class="dot dot-done"></i> הושלם</span>
+        </div>
+      </div>
+      <div class="months-grid" id="monthsGrid"></div>
+    </main>
+
+    <!-- מסך 3: מצב מנהרה -->
+    <section class="tunnel-overlay hidden" id="tunnelView">
+      <div class="tunnel-card">
+        <div class="tunnel-top">
+          <span class="tunnel-tag">מצב מנהרה — צעד אחד בכל פעם</span>
+          <div class="tunnel-timer-mini">
+            <span id="tunnelTimerDisplay" class="timer-display">00:00</span>
+            <button class="btn btn-sm btn-primary" id="btnTunnelTimerToggle">
+              התחילי
+            </button>
+          </div>
+          <button class="btn btn-ghost" id="btnExitTunnel">
+            חזרה לכל היום ✕
+          </button>
+        </div>
+        <div id="tunnelContent"></div>
+      </div>
+    </section>
+
+    <!-- מגירת חניית מחשבות -->
+    <aside class="parking-drawer hidden" id="parkingDrawer">
+      <div class="parking-header">
+        <div>
+          <h2>חניית מחשבות</h2>
+          <p class="subtitle">
+            קפצה מחשבה באמצע הלימודים? פרסי אותה כאן וחזרי מיד למשימה.
+          </p>
+        </div>
+        <button class="btn btn-icon" id="btnCloseParking">✕</button>
+      </div>
+
+      <form class="parking-form" id="parkingForm">
+        <input
+          type="text"
+          id="parkingInput"
+          placeholder="רשמי מחשבה ולחצי Enter..."
+          autocomplete="off"
+        />
+      </form>
+
+      <ul class="parking-list" id="parkingList"></ul>
+    </aside>
+
+    <!-- חלונית הגדרת התראות -->
+    <div class="modal-backdrop hidden" id="settingsModal">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2>התראות מערכת בדפדפן</h2>
+          <button class="btn btn-icon" id="btnCloseSettings">✕</button>
+        </div>
+
+        <div class="settings-body">
+          <p class="subtitle">
+            אשרי התראות כדי ש-Windows יקפיץ תזכורת בסיום טיימר הלימודים גם
+            כשהחלון ממוזער.
+          </p>
+          <div
+            class="setting-footer"
+            style="justify-content: flex-start; gap: 10px"
+          >
+            <button class="btn btn-primary" id="btnEnableBrowserNotifs">
+              אשרי התראות ב-Windows
+            </button>
+            <button class="btn btn-ghost" id="btnSendTestToast">
+              שלחי התראת בדיקה
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="renderer.js"></script>
+  </body>
+</html>
