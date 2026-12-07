@@ -154,6 +154,22 @@
       </defs>
     </svg>
 
+    <!-- שער התחברות: חובה להתחבר עם Google -->
+    <div class="login-gate" id="loginGate">
+      <div class="gate-card">
+        <span class="gate-mark"><svg class="ic"><use href="#i-book" /></svg></span>
+        <h1>מתכנן לימודים</h1>
+        <p class="gate-checking" id="gateChecking">בודקת התחברות...</p>
+        <div id="gateLogin" class="hidden">
+          <p>כדי להמשיך, יש להתחבר עם חשבון Google.</p>
+          <button class="btn gate-btn" id="btnGateGoogle">
+            <svg class="ic"><use href="#i-user" /></svg> המשך עם Google
+          </button>
+          <p class="gate-error" id="gateError" role="alert"></p>
+        </div>
+      </div>
+    </div>
+
     <div class="app-shell">
       <!-- סרגל צד -->
       <aside class="sidebar" id="sidebar">
@@ -194,6 +210,10 @@
             <svg class="ic"><use href="#i-parking" /></svg
             ><span>חניית מחשבות</span>
             <span class="nav-count" id="parkingBadge">0</span>
+          </button>
+          <button class="nav-item hidden" id="btnInstallApp">
+            <svg class="ic"><use href="#i-plus" /></svg
+            ><span>התקנת האפליקציה</span>
           </button>
           <button class="nav-item" id="btnOpenSettings" title="התראות">
             <svg class="ic"><use href="#i-bell" /></svg><span>התראות</span>

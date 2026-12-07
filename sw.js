@@ -1,4 +1,4 @@
-const CACHE_VERSION = "study-planner-v2.0.0";
+const CACHE_VERSION = "study-planner-v2.2.0";
 const ASSETS = [
   "./",
   "./index.html",
@@ -6,6 +6,9 @@ const ASSETS = [
   "./renderer.js",
   "./manifest.json",
   "./icon.png",
+  "./icon-192.png",
+  "./icon-512.png",
+  "./firebase-config.js",
 ];
 
 self.addEventListener("install", (event) => {
@@ -31,16 +34,26 @@ self.addEventListener("activate", (event) => {
 });
 
 // אסטרטגיית Network-First: מושכת מיד גרסה מעודכנת כשיש אינטרנט, ומשתמשת בזיכרון כשאין חיבור
+// Network-First: גרסה עדכנית כשיש אינטרנט, ומהזיכרון כשאין.
+// נשמרים רק קבצי האתר וספריות ה-JS של Firebase (כדי שהאפליקציה תיפתח גם offline).
+// בקשות התחברות ו-Firestore עוברות ישירות לרשת.
+const FIREBASE_SCRIPTS = "https://www.gstatic.com/firebasejs/";
+
 self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const sameOrigin = new URL(req.url).origin === self.location.origin;
+  if (!sameOrigin && !req.url.startsWith(FIREBASE_SCRIPTS)) return;
+
   event.respondWith(
-    fetch(event.request)
-      .then((networkResponse) => {
-        const copy = networkResponse.clone();
-        caches
-          .open(CACHE_VERSION)
-          .then((cache) => cache.put(event.request, copy));
-        return networkResponse;
+    fetch(req)
+      .then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_VERSION).then((cache) => cache.put(req, copy));
+        }
+        return res;
       })
-      .catch(() => caches.match(event.request)),
+      .catch(() => caches.match(req)),
   );
 });

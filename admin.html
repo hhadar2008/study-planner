@@ -171,10 +171,29 @@
             <div class="stat-value" id="stat-users">-</div>
             <div class="stat-label">מבקרים / סשנים ייחודיים</div>
           </div>
+          <div class="stat-card t-blue">
+            <div class="stat-icon"><svg class="ic"><use href="#i-users"/></svg></div>
+            <div class="stat-value" id="stat-registered">-</div>
+            <div class="stat-label">משתמשים רשומים</div>
+          </div>
           <div class="stat-card t-amber">
             <div class="stat-icon"><svg class="ic"><use href="#i-clock"/></svg></div>
             <div class="stat-value" id="stat-today">-</div>
             <div class="stat-label">פעילות ב-24 השעות האחרונות</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3><svg class="ic"><use href="#i-users"/></svg> משתמשים רשומים (Google)</h3>
+          <div style="overflow-x: auto">
+            <table>
+              <thead>
+                <tr><th>שם</th><th>אימייל</th><th>נרשם</th><th>כניסה אחרונה</th></tr>
+              </thead>
+              <tbody id="users-tbody">
+                <tr><td colspan="4" style="color: var(--muted)">טוען נתונים...</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
@@ -291,6 +310,28 @@
           }
         } catch (e) {
           console.warn("Announcement load:", e);
+        }
+
+        try {
+          const usnap = await getDocs(collection(db, "users"));
+          const users = [];
+          usnap.forEach((d) => users.push({ id: d.id, ...d.data() }));
+          users.sort((x, y) => (parseDate(y.lastSeen)?.getTime() || 0) - (parseDate(x.lastSeen)?.getTime() || 0));
+          countUp(document.getElementById("stat-registered"), users.length);
+          const utbody = document.getElementById("users-tbody");
+          utbody.innerHTML = users.length
+            ? users
+                .map((u) => {
+                  const joined = parseDate(u.createdAt);
+                  const seen = parseDate(u.lastSeen);
+                  return `<tr><td>${escapeHtml(u.name || "-")}</td><td>${escapeHtml(u.email || "-")}</td><td>${joined ? joined.toLocaleString("he-IL") : "-"}</td><td>${seen ? seen.toLocaleString("he-IL") : "-"}</td></tr>`;
+                })
+                .join("")
+            : '<tr><td colspan="4" style="color: var(--muted);">עדיין אין משתמשים רשומים.</td></tr>';
+        } catch (e) {
+          console.warn("Users load:", e);
+          document.getElementById("users-tbody").innerHTML =
+            '<tr><td colspan="4" style="color: var(--muted);">אין הרשאה לקרוא משתמשים. בדקי את חוקי Firestore.</td></tr>';
         }
 
         const collectionsToCheck = ["events", "analytics", "visits"];

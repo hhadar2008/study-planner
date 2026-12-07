@@ -10,6 +10,7 @@ import {
   addDoc,
   doc,
   getDoc,
+  setDoc,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
@@ -189,15 +190,48 @@ async function handleGoogleAuthClick() {
       "auth/network-request-failed": "אין חיבור לאינטרנט",
       "auth/invalid-api-key": "מפתח ה-API ב-firebase-config.js לא תקין",
     };
-    showToast(`${messages[code] || "שגיאה בהתחברות עם Google"} [${code}]`, "i-lock");
+    const errText = `${messages[code] || "שגיאה בהתחברות עם Google"} [${code}]`;
+    showToast(errText, "i-lock");
+    if ($("gateError")) $("gateError").textContent = errText;
     console.error("Google sign-in error:", err);
   }
 }
 
 $("btnGoogleAuth")?.addEventListener("click", handleGoogleAuthClick);
 $("btnGoogleAuthTop")?.addEventListener("click", handleGoogleAuthClick);
+$("btnGateGoogle")?.addEventListener("click", handleGoogleAuthClick);
+
+async function registerUser(user) {
+  if (sessionStorage.getItem("sp_user_registered") === user.uid) return;
+  try {
+    const ref = doc(db, "users", user.uid);
+    const snap = await getDoc(ref);
+    const data = {
+      name: user.displayName || "",
+      email: user.email || "",
+      photoURL: user.photoURL || "",
+      lastSeen: serverTimestamp(),
+    };
+    if (!snap.exists()) data.createdAt = serverTimestamp();
+    await setDoc(ref, data, { merge: true });
+    sessionStorage.setItem("sp_user_registered", user.uid);
+  } catch (err) {
+    console.warn("User registration failed:", err);
+  }
+}
+
+function updateLoginGate(user) {
+  const gate = $("loginGate");
+  if (!gate) return;
+  gate.classList.toggle("hidden", Boolean(user));
+  $("gateChecking")?.classList.add("hidden");
+  $("gateLogin")?.classList.toggle("hidden", Boolean(user));
+  if (user && $("gateError")) $("gateError").textContent = "";
+}
 
 onAuthStateChanged(auth, (user) => {
+  updateLoginGate(user);
+  if (user) registerUser(user);
   const deskLabel = $("googleAuthLabel");
   const deskBtn = $("btnGoogleAuth");
   const topBtn = $("btnGoogleAuthTop");
@@ -212,6 +246,27 @@ onAuthStateChanged(auth, (user) => {
     if (deskBtn) deskBtn.title = "התחברות עם חשבון Google";
     if (topBtn) topBtn.title = "התחברות עם Google";
   }
+});
+
+
+/* ==================== התקנת האפליקציה ==================== */
+let deferredInstallPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  $("btnInstallApp")?.classList.remove("hidden");
+});
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  $("btnInstallApp")?.classList.add("hidden");
+  showToast("האפליקציה הותקנה", "i-check");
+});
+$("btnInstallApp")?.addEventListener("click", async () => {
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt = null;
+  $("btnInstallApp").classList.add("hidden");
 });
 
 /* ==================== אחסון ==================== */
