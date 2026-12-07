@@ -1,4 +1,20 @@
+import { auth, db } from "./firebase-config.js";
+import {
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged,
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+import {
+  collection,
+  addDoc,
+  doc,
+  getDoc,
+  serverTimestamp,
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
 const STORAGE_KEY = "study_planner_pwa_v1";
+const VISITOR_KEY = "sp_visitor_id";
 
 /* ==================== קבועים ==================== */
 const CATEGORIES = [
@@ -44,7 +60,20 @@ const DAY_LINES = [
 ];
 
 const HEBREW_DAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
-const HEBREW_MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
+const HEBREW_MONTHS = [
+  "ינואר",
+  "פברואר",
+  "מרץ",
+  "אפריל",
+  "מאי",
+  "יוני",
+  "יולי",
+  "אוגוסט",
+  "ספטמבר",
+  "אוקטובר",
+  "נובמבר",
+  "דצמבר",
+];
 
 /* ==================== מצב ==================== */
 let appData = {
@@ -77,9 +106,105 @@ let countdownMinutes = 50;
 let remainingSeconds = 50 * 60;
 
 const $ = (id) => document.getElementById(id);
-const icon = (name, cls = "ic") => `<svg class="${cls}"><use href="#${name}"/></svg>`;
+const icon = (name, cls = "ic") =>
+  `<svg class="${cls}"><use href="#${name}"/></svg>`;
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const uid = () => String(Date.now()) + Math.random().toString(36).slice(2, 6);
+
+/* ==================== Firebase: התחברות ומעקב ==================== */
+function getVisitorId() {
+  let id = localStorage.getItem(VISITOR_KEY);
+  if (!id) {
+    id = "v_" + Math.random().toString(36).slice(2, 10);
+    localStorage.setItem(VISITOR_KEY, id);
+  }
+  return id;
+}
+
+async function logActivity(type, details = "-", overrideUid = null) {
+  try {
+    const activeUid = overrideUid || auth.currentUser?.uid || getVisitorId();
+    await addDoc(collection(db, "events"), {
+      type,
+      details,
+      userId: activeUid,
+      timestamp: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn("Firestore log failed:", err);
+  }
+}
+
+async function loadGlobalAnnouncement() {
+  const banner = $("globalAnnouncement");
+  if (!banner) return;
+  try {
+    let snap = await getDoc(doc(db, "settings", "announcement"));
+    if (!snap.exists()) snap = await getDoc(doc(db, "announcements", "global"));
+    if (snap.exists()) {
+      const data = snap.data();
+      const isActive = Boolean(data.active ?? data.enabled);
+      const msg = (data.text || data.message || "").trim();
+      if (isActive && msg) {
+        banner.innerHTML = `<div class="break-banner-inner"><div class="break-message"><span class="break-pill">${icon("i-bell")} הודעת מערכת</span><span>${escapeHtml(msg)}</span></div></div>`;
+        banner.classList.remove("hidden");
+        return;
+      }
+    }
+    banner.classList.add("hidden");
+  } catch (err) {
+    console.warn("Announcement fetch failed:", err);
+  }
+}
+
+const googleProvider = new GoogleAuthProvider();
+
+async function handleGoogleAuthClick() {
+  if (auth.currentUser) {
+    await signOut(auth);
+    showToast("התנתקת מהחשבון", "i-user");
+    return;
+  }
+  try {
+    const res = await signInWithPopup(auth, googleProvider);
+    const label = res.user.email || res.user.displayName || "משתמשת Google";
+    await logActivity("התחברות עם Google", label, res.user.uid);
+    showToast(
+      `מחוברת בתור ${res.user.displayName || res.user.email}`,
+      "i-check",
+    );
+  } catch (err) {
+    if (err?.code === "auth/popup-closed-by-user") return;
+    if (err?.code === "auth/unauthorized-domain") {
+      showToast("הדומיין לא מורשה ב-Firebase Authentication", "i-lock");
+    } else if (err?.code === "auth/operation-not-allowed") {
+      showToast("יש להפעיל כניסת Google ב-Firebase Console", "i-lock");
+    } else {
+      showToast("שגיאה בהתחברות עם Google", "i-lock");
+    }
+    console.error("Google sign-in error:", err);
+  }
+}
+
+$("btnGoogleAuth")?.addEventListener("click", handleGoogleAuthClick);
+$("btnGoogleAuthTop")?.addEventListener("click", handleGoogleAuthClick);
+
+onAuthStateChanged(auth, (user) => {
+  const deskLabel = $("googleAuthLabel");
+  const deskBtn = $("btnGoogleAuth");
+  const topBtn = $("btnGoogleAuthTop");
+
+  if (user) {
+    const shortName = user.displayName || user.email || "מחוברת";
+    if (deskLabel) deskLabel.textContent = shortName;
+    if (deskBtn) deskBtn.title = `מחוברת (${user.email}) - לחצי להתנתקות`;
+    if (topBtn) topBtn.title = `מחוברת (${user.email}) - לחצי להתנתקות`;
+  } else {
+    if (deskLabel) deskLabel.textContent = "התחברות עם Google";
+    if (deskBtn) deskBtn.title = "התחברות עם חשבון Google";
+    if (topBtn) topBtn.title = "התחברות עם Google";
+  }
+});
 
 /* ==================== אחסון ==================== */
 function loadData() {
@@ -104,7 +229,12 @@ function loadData() {
     console.error("Failed to load from localStorage:", err);
   }
   if (!appData.rewards.length) {
-    appData.rewards = DEFAULT_REWARDS.map((r) => ({ id: uid(), ...r, notified: false, claimed: false }));
+    appData.rewards = DEFAULT_REWARDS.map((r) => ({
+      id: uid(),
+      ...r,
+      notified: false,
+      claimed: false,
+    }));
   }
 }
 
@@ -139,7 +269,11 @@ function formatClock(totalSeconds) {
 }
 
 function escapeHtml(str) {
-  return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function getDayRecord(dateKey) {
@@ -162,13 +296,17 @@ function calculateTaskProgress(task) {
 function daysBetween(aKey, bKey) {
   const [ay, am, ad] = aKey.split("-").map(Number);
   const [by, bm, bd] = bKey.split("-").map(Number);
-  return Math.round((new Date(by, bm - 1, bd) - new Date(ay, am - 1, ad)) / 86400000);
+  return Math.round(
+    (new Date(by, bm - 1, bd) - new Date(ay, am - 1, ad)) / 86400000,
+  );
 }
 
 function calcStreak() {
   const d = new Date();
   const hasDone = (date) =>
-    (appData.days[formatDateKey(date)]?.tasks || []).some((t) => calculateTaskProgress(t) === 100);
+    (appData.days[formatDateKey(date)]?.tasks || []).some(
+      (t) => calculateTaskProgress(t) === 100,
+    );
   if (!hasDone(d)) d.setDate(d.getDate() - 1);
   let streak = 0;
   while (hasDone(d) && streak < 3650) {
@@ -233,7 +371,14 @@ function launchConfetti(count = 140) {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   confettiCanvas.width = window.innerWidth;
   confettiCanvas.height = window.innerHeight;
-  const colors = ["#3b82f6", "#d98a0b", "#18a058", "#7c4dde", "#db3a7d", "#f3b341"];
+  const colors = [
+    "#3b82f6",
+    "#d98a0b",
+    "#18a058",
+    "#7c4dde",
+    "#db3a7d",
+    "#f3b341",
+  ];
   for (let i = 0; i < count; i++) {
     confettiParts.push({
       x: window.innerWidth / 2 + (Math.random() - 0.5) * 200,
@@ -268,7 +413,8 @@ function tickConfetti() {
     cctx.rotate(p.rot);
     cctx.globalAlpha = Math.max(0, 1 - p.life / 160);
     cctx.fillStyle = p.color;
-    if (p.shape === "rect") cctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+    if (p.shape === "rect")
+      cctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
     else {
       cctx.beginPath();
       cctx.arc(0, 0, p.size / 3, 0, Math.PI * 2);
@@ -276,7 +422,9 @@ function tickConfetti() {
     }
     cctx.restore();
   });
-  confettiParts = confettiParts.filter((p) => p.life < 160 && p.y < confettiCanvas.height + 40);
+  confettiParts = confettiParts.filter(
+    (p) => p.life < 160 && p.y < confettiCanvas.height + 40,
+  );
   if (confettiParts.length) requestAnimationFrame(tickConfetti);
   else {
     confettiRunning = false;
@@ -309,7 +457,10 @@ function addPoints(amount, reason, opts = {}) {
 
   if (amount > 0) {
     const unlockedNow = checkRewards();
-    if (!unlockedNow && Math.floor(before / 50) < Math.floor(appData.points / 50)) {
+    if (
+      !unlockedNow &&
+      Math.floor(before / 50) < Math.floor(appData.points / 50)
+    ) {
       showToast(`${appData.points} נקודות. ${pick(SMALL_WINS)}`, "i-trophy");
     }
   }
@@ -339,7 +490,10 @@ function showNextRewardModal() {
   $("rewardModal").dataset.rewardId = r.id;
   $("rewardModal").classList.remove("hidden");
   launchConfetti();
-  sendBrowserNotification("מגיע לך פינוק", `${r.title}. ${pick(TREAT_MESSAGES)}`);
+  sendBrowserNotification(
+    "מגיע לך פינוק",
+    `${r.title}. ${pick(TREAT_MESSAGES)}`,
+  );
 }
 
 function closeRewardModal(claim) {
@@ -352,29 +506,51 @@ function closeRewardModal(claim) {
   if (pendingRewards.length) setTimeout(showNextRewardModal, 400);
 }
 
-// מסנכרן נקודות של משימה ותת-משימות לפי מצב הסימון
 function syncTaskAwards(task, dayRecord, origin) {
   let delta = 0;
-  if (task.done && !task.awarded) { delta += POINTS.task; task.awarded = true; }
-  if (!task.done && task.awarded) { delta -= POINTS.task; task.awarded = false; }
+  if (task.done && !task.awarded) {
+    delta += POINTS.task;
+    task.awarded = true;
+  }
+  if (!task.done && task.awarded) {
+    delta -= POINTS.task;
+    task.awarded = false;
+  }
   (task.subtasks || []).forEach((s) => {
-    if (s.done && !s.awarded) { delta += POINTS.sub; s.awarded = true; }
-    if (!s.done && s.awarded) { delta -= POINTS.sub; s.awarded = false; }
+    if (s.done && !s.awarded) {
+      delta += POINTS.sub;
+      s.awarded = true;
+    }
+    if (!s.done && s.awarded) {
+      delta -= POINTS.sub;
+      s.awarded = false;
+    }
   });
   if (delta) {
-    addPoints(delta, delta > 0 ? `הושלם: ${task.title}` : `בוטל סימון: ${task.title}`, {
-      icon: getCat(task.category).icon,
-      tone: delta > 0 ? "green" : "pink",
-      origin,
-    });
+    addPoints(
+      delta,
+      delta > 0 ? `הושלם: ${task.title}` : `בוטל סימון: ${task.title}`,
+      {
+        icon: getCat(task.category).icon,
+        tone: delta > 0 ? "green" : "pink",
+        origin,
+      },
+    );
+    if (delta > 0) {
+      logActivity("השלמת משימה", task.title);
+    }
   }
 
   const tasks = dayRecord.tasks;
-  const allDone = tasks.length >= 3 && tasks.every((t) => calculateTaskProgress(t) === 100);
+  const allDone =
+    tasks.length >= 3 && tasks.every((t) => calculateTaskProgress(t) === 100);
   if (allDone && !dayRecord.bonus) {
     dayRecord.bonus = true;
     setTimeout(() => {
-      addPoints(POINTS.dayBonus, "בונוס: כל משימות היום הושלמו", { icon: "i-trophy", tone: "amber" });
+      addPoints(POINTS.dayBonus, "בונוס: כל משימות היום הושלמו", {
+        icon: "i-trophy",
+        tone: "amber",
+      });
       showToast("סגרת את כל המשימות של היום. איזה יום!", "i-trophy");
       launchConfetti(90);
       persist();
@@ -382,13 +558,17 @@ function syncTaskAwards(task, dayRecord, origin) {
     }, 500);
   } else if (!allDone && dayRecord.bonus) {
     dayRecord.bonus = false;
-    addPoints(-POINTS.dayBonus, "בונוס יום בוטל", { icon: "i-trophy", tone: "pink" });
+    addPoints(-POINTS.dayBonus, "בונוס יום בוטל", {
+      icon: "i-trophy",
+      tone: "pink",
+    });
   }
 }
 
 /* ==================== טיימר ==================== */
 function updateTimerUI() {
-  const secondsToShow = timerMode === "flow" ? elapsedSeconds : remainingSeconds;
+  const secondsToShow =
+    timerMode === "flow" ? elapsedSeconds : remainingSeconds;
   const formatted = formatClock(secondsToShow);
   $("timerDisplay").textContent = formatted;
   $("tunnelTimerDisplay").textContent = formatted;
@@ -400,7 +580,8 @@ function updateTimerUI() {
     mainBtn.innerHTML = `${icon("i-pause")} השהיה`;
     tunnelBtn.textContent = "השהיה";
   } else {
-    const label = secondsToShow > 0 && timerMode === "flow" ? "המשיכי" : "התחילי ללמוד";
+    const label =
+      secondsToShow > 0 && timerMode === "flow" ? "המשיכי" : "התחילי ללמוד";
     mainBtn.innerHTML = `${icon("i-play")} ${label}`;
     tunnelBtn.textContent = "התחילי";
   }
@@ -410,7 +591,11 @@ function tickFocus() {
   const key = formatDateKey(new Date());
   appData.focus[key] = (appData.focus[key] || 0) + 1;
   if (appData.focus[key] % FOCUS_BLOCK === 0) {
-    addPoints(POINTS.focus, "25 דקות מיקוד", { icon: "i-clock", tone: "green", origin: $("timerDisplay") });
+    addPoints(POINTS.focus, "25 דקות מיקוד", {
+      icon: "i-clock",
+      tone: "green",
+      origin: $("timerDisplay"),
+    });
     persist();
     renderStats();
   } else if (appData.focus[key] % 15 === 0) {
@@ -431,13 +616,17 @@ function setTimerRunning(running) {
       if (timerMode === "flow") {
         elapsedSeconds += 1;
         if (elapsedSeconds === flowBreakLimit) {
-          triggerBreakReminder(`עבדת ברצף ${Math.round(elapsedSeconds / 60)} דקות. זה זמן טוב להפסקה קצרה של 5 עד 10 דקות.`);
+          triggerBreakReminder(
+            `עבדת ברצף ${Math.round(elapsedSeconds / 60)} דקות. זה זמן טוב להפסקה קצרה של 5 עד 10 דקות.`,
+          );
         }
       } else {
         if (remainingSeconds > 0) remainingSeconds -= 1;
         if (remainingSeconds === 0) {
           setTimerRunning(false);
-          triggerBreakReminder(`סיימת סשן של ${countdownMinutes} דקות! קחי הפסקה קצרה להתרעננות.`);
+          triggerBreakReminder(
+            `סיימת סשן של ${countdownMinutes} דקות! קחי הפסקה קצרה להתרעננות.`,
+          );
         }
       }
       updateTimerUI();
@@ -461,8 +650,12 @@ function resetTimer() {
   updateTimerUI();
 }
 
-$("btnTimerToggle").addEventListener("click", () => setTimerRunning(!timerRunning));
-$("btnTunnelTimerToggle").addEventListener("click", () => setTimerRunning(!timerRunning));
+$("btnTimerToggle").addEventListener("click", () =>
+  setTimerRunning(!timerRunning),
+);
+$("btnTunnelTimerToggle").addEventListener("click", () =>
+  setTimerRunning(!timerRunning),
+);
 $("btnTimerReset").addEventListener("click", resetTimer);
 
 $("timerModeSelect").addEventListener("change", (e) => {
@@ -474,7 +667,9 @@ $("timerModeSelect").addEventListener("change", (e) => {
 $("countdownPresets").addEventListener("click", (e) => {
   const btn = e.target.closest(".preset-btn");
   if (!btn) return;
-  document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
+  document
+    .querySelectorAll(".preset-btn")
+    .forEach((b) => b.classList.remove("active"));
   btn.classList.add("active");
   countdownMinutes = Number(btn.dataset.mins);
   resetTimer();
@@ -498,7 +693,10 @@ function renderAll() {
   document.body.classList.toggle("dark", Boolean(appData.darkMode));
   $("parkingBadge").textContent = appData.parkingLot.length;
   $("sidePoints").textContent = appData.points;
-  $("navRewardDot").classList.toggle("hidden", !appData.rewards.some((r) => appData.points >= r.cost && !r.claimed));
+  $("navRewardDot").classList.toggle(
+    "hidden",
+    !appData.rewards.some((r) => appData.points >= r.cost && !r.claimed),
+  );
 
   renderGreeting();
   renderDailyView();
@@ -511,7 +709,14 @@ function renderAll() {
 
 function renderGreeting() {
   const h = new Date().getHours();
-  const g = h >= 5 && h < 12 ? "בוקר טוב" : h >= 12 && h < 17 ? "צהריים טובים" : h >= 17 && h < 22 ? "ערב טוב" : "לילה טוב";
+  const g =
+    h >= 5 && h < 12
+      ? "בוקר טוב"
+      : h >= 12 && h < 17
+        ? "צהריים טובים"
+        : h >= 17 && h < 22
+          ? "ערב טוב"
+          : "לילה טוב";
   $("greetTitle").textContent = g;
   if (!$("greetSub").dataset.set) {
     $("greetSub").textContent = pick(DAY_LINES);
@@ -524,7 +729,10 @@ function renderStats() {
   const tasks = getDayRecord(dateKey).tasks;
   const done = tasks.filter((t) => calculateTaskProgress(t) === 100).length;
   let dailyPct = 0;
-  if (tasks.length) dailyPct = Math.round(tasks.reduce((a, t) => a + calculateTaskProgress(t), 0) / tasks.length);
+  if (tasks.length)
+    dailyPct = Math.round(
+      tasks.reduce((a, t) => a + calculateTaskProgress(t), 0) / tasks.length,
+    );
 
   const setNum = (id, val) => {
     const el = $(id);
@@ -542,14 +750,22 @@ function renderStats() {
   setNum("statFocus", Math.floor((appData.focus[dateKey] || 0) / 60));
   const streak = calcStreak();
   setNum("statStreak", streak);
-  $("statStreakFoot").textContent = streak >= 3 ? "רצף יפה, שמרי עליו" : "כל יום עם משימה שהושלמה";
-  $("navTodayCount").textContent = getDayRecord(formatDateKey(new Date())).tasks.filter((t) => calculateTaskProgress(t) < 100).length;
+  $("statStreakFoot").textContent =
+    streak >= 3 ? "רצף יפה, שמרי עליו" : "כל יום עם משימה שהושלמה";
+  $("navTodayCount").textContent = getDayRecord(
+    formatDateKey(new Date()),
+  ).tasks.filter((t) => calculateTaskProgress(t) < 100).length;
 
   const nr = nextReward();
   if (nr) {
-    const prev = sortedRewards().filter((r) => r.cost <= appData.points).pop();
+    const prev = sortedRewards()
+      .filter((r) => r.cost <= appData.points)
+      .pop();
     const base = prev ? prev.cost : 0;
-    const pct = Math.min(100, Math.round(((appData.points - base) / (nr.cost - base)) * 100));
+    const pct = Math.min(
+      100,
+      Math.round(((appData.points - base) / (nr.cost - base)) * 100),
+    );
     $("nrTitle").textContent = `הפינוק הבא: ${nr.title}`;
     $("nrRemain").textContent = `עוד ${nr.cost - appData.points} נקודות`;
     $("nrFill").style.width = `${pct}%`;
@@ -562,11 +778,16 @@ function renderStats() {
 
 function renderCatControls(tasks) {
   $("catPicker").innerHTML = CATEGORIES.map(
-    (c) => `<button type="button" class="cat-chip cat-${c.id} ${appData.lastCat === c.id ? "active" : ""}" data-cat="${c.id}" role="radio" aria-checked="${appData.lastCat === c.id}">${icon(c.icon)}${c.label}</button>`,
+    (c) =>
+      `<button type="button" class="cat-chip cat-${c.id} ${appData.lastCat === c.id ? "active" : ""}" data-cat="${c.id}" role="radio" aria-checked="${appData.lastCat === c.id}">${icon(c.icon)}${c.label}</button>`,
   ).join("");
 
   const counts = {};
-  tasks.forEach((t) => (counts[t.category || "study"] = (counts[t.category || "study"] || 0) + 1));
+  tasks.forEach(
+    (t) =>
+      (counts[t.category || "study"] =
+        (counts[t.category || "study"] || 0) + 1),
+  );
   const used = CATEGORIES.filter((c) => counts[c.id]);
   if (used.length < 2) {
     $("catFilter").classList.add("hidden");
@@ -577,7 +798,10 @@ function renderCatControls(tasks) {
   $("catFilter").innerHTML =
     `<button type="button" class="cat-chip ${activeFilter === "all" ? "active" : ""}" style="--c: var(--text); --c-soft: var(--surface-3)" data-filter="all">הכול <span class="cnt">${tasks.length}</span></button>` +
     used
-      .map((c) => `<button type="button" class="cat-chip cat-${c.id} ${activeFilter === c.id ? "active" : ""}" data-filter="${c.id}">${icon(c.icon)}${c.label} <span class="cnt">${counts[c.id]}</span></button>`)
+      .map(
+        (c) =>
+          `<button type="button" class="cat-chip cat-${c.id} ${activeFilter === c.id ? "active" : ""}" data-filter="${c.id}">${icon(c.icon)}${c.label} <span class="cnt">${counts[c.id]}</span></button>`,
+      )
       .join("");
 }
 
@@ -596,8 +820,10 @@ function renderDailyView() {
   const dateKey = formatDateKey(selectedDate);
   const todayKey = formatDateKey(new Date());
   const dayName = HEBREW_DAYS[selectedDate.getDay()];
-  $("currentDateTitle").textContent = dateKey === todayKey ? `היום, יום ${dayName}` : `יום ${dayName}`;
-  $("currentDateSub").textContent = `${selectedDate.getDate()} ב${HEBREW_MONTHS[selectedDate.getMonth()]} ${selectedDate.getFullYear()}`;
+  $("currentDateTitle").textContent =
+    dateKey === todayKey ? `היום, יום ${dayName}` : `יום ${dayName}`;
+  $("currentDateSub").textContent =
+    `${selectedDate.getDate()} ב${HEBREW_MONTHS[selectedDate.getMonth()]} ${selectedDate.getFullYear()}`;
   $("btnGoToday").classList.toggle("hidden", dateKey === todayKey);
 
   const tasks = getDayRecord(dateKey).tasks;
@@ -617,11 +843,14 @@ function renderDailyView() {
       <button class="btn btn-sm btn-dark" data-action="tunnel" data-id="${topTask.id}">${icon("i-target")} התמקדי עכשיו</button>`;
   } else {
     spotlightEl.className = "spotlight-empty";
-    spotlightEl.textContent = "לחצי על הכוכב ליד משימה כדי להצמיד אותה לכאן כמוקד המרכזי להיום.";
+    spotlightEl.textContent =
+      "לחצי על הכוכב ליד משימה כדי להצמיד אותה לכאן כמוקד המרכזי להיום.";
   }
 
   const listEl = $("tasksList");
-  const visible = tasks.filter((t) => activeFilter === "all" || (t.category || "study") === activeFilter);
+  const visible = tasks.filter(
+    (t) => activeFilter === "all" || (t.category || "study") === activeFilter,
+  );
   if (tasks.length === 0) {
     listEl.innerHTML = `
       <div class="empty-state">
@@ -673,7 +902,9 @@ function renderYearlyView() {
   $("monthsGrid").innerHTML = HEBREW_MONTHS.map((monthName, monthIdx) => {
     const firstDay = new Date(selectedYear, monthIdx, 1).getDay();
     const daysInMonth = new Date(selectedYear, monthIdx + 1, 0).getDate();
-    let cells = ["א", "ב", "ג", "ד", "ה", "ו", "ש"].map((w) => `<div class="weekday-label">${w}</div>`).join("");
+    let cells = ["א", "ב", "ג", "ד", "ה", "ו", "ש"]
+      .map((w) => `<div class="weekday-label">${w}</div>`)
+      .join("");
     for (let i = 0; i < firstDay; i++) cells += `<div></div>`;
     for (let day = 1; day <= daysInMonth; day++) {
       const key = formatDateKey(new Date(selectedYear, monthIdx, day));
@@ -687,7 +918,8 @@ function renderYearlyView() {
       }
       cells += `<button class="day-cell ${cls} ${key === todayKey ? "today" : ""}" data-date="${key}"><span>${day}</span>${dot}</button>`;
     }
-    const isCurrent = selectedYear === now.getFullYear() && monthIdx === now.getMonth();
+    const isCurrent =
+      selectedYear === now.getFullYear() && monthIdx === now.getMonth();
     return `
       <div class="month-card ${isCurrent ? "current" : ""}" style="animation-delay:${monthIdx * 0.03}s">
         <div class="month-name">${monthName}</div>
@@ -704,11 +936,15 @@ function renderRewardsView() {
   const prev = list.filter((r) => r.cost <= pts).pop();
   const base = prev ? prev.cost : 0;
   const pct = nr ? (pts - base) / (nr.cost - base) : 1;
-  $("ringFg").style.strokeDashoffset = String(327 - 327 * Math.min(1, Math.max(0, pct)));
+  $("ringFg").style.strokeDashoffset = String(
+    327 - 327 * Math.min(1, Math.max(0, pct)),
+  );
 
   const unlocked = list.filter((r) => pts >= r.cost && !r.claimed).length;
   if (nr) {
-    $("heroTitle").textContent = unlocked ? `יש לך ${unlocked === 1 ? "פינוק אחד שמחכה" : unlocked + " פינוקים שמחכים"}` : "כל צעד קטן נספר";
+    $("heroTitle").textContent = unlocked
+      ? `יש לך ${unlocked === 1 ? "פינוק אחד שמחכה" : unlocked + " פינוקים שמחכים"}`
+      : "כל צעד קטן נספר";
     $("heroSub").textContent = `עוד ${nr.cost - pts} נקודות עד "${nr.title}".`;
   } else {
     $("heroTitle").textContent = "פתחת את כל הפינוקים";
@@ -721,8 +957,10 @@ function renderRewardsView() {
       const state = r.claimed ? "claimed" : isUnlocked ? "unlocked" : "";
       const p = Math.min(100, Math.round((pts / r.cost) * 100));
       let action = "";
-      if (r.claimed) action = `<button class="btn btn-ghost" data-action="unclaim-reward" data-id="${r.id}">${icon("i-check")} מומש</button>`;
-      else if (isUnlocked) action = `<button class="btn btn-dark" data-action="claim-reward" data-id="${r.id}">${icon("i-gift")} מימשתי</button>`;
+      if (r.claimed)
+        action = `<button class="btn btn-ghost" data-action="unclaim-reward" data-id="${r.id}">${icon("i-check")} מומש</button>`;
+      else if (isUnlocked)
+        action = `<button class="btn btn-dark" data-action="claim-reward" data-id="${r.id}">${icon("i-gift")} מימשתי</button>`;
       return `
         <div class="reward-item ${state}" style="animation-delay:${i * 0.04}s">
           <button class="icon-btn danger r-del" data-action="delete-reward" data-id="${r.id}" title="מחיקה">${icon("i-x")}</button>
@@ -735,13 +973,24 @@ function renderRewardsView() {
     })
     .join("");
 
-  const toneVar = { blue: "blue", green: "green", amber: "amber", violet: "violet", pink: "pink" };
+  const toneVar = {
+    blue: "blue",
+    green: "green",
+    amber: "amber",
+    violet: "violet",
+    pink: "pink",
+  };
   $("pointsLog").innerHTML = appData.pointsLog.length
     ? appData.pointsLog
         .slice(0, 40)
         .map((l) => {
           const t = toneVar[l.tone] || "blue";
-          const when = new Date(l.ts).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+          const when = new Date(l.ts).toLocaleString("he-IL", {
+            day: "numeric",
+            month: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          });
           return `
           <li>
             <span class="pl-ic" style="background:var(--${t}-soft);color:var(--${t})">${icon(l.icon || "i-check")}</span>
@@ -759,7 +1008,9 @@ function renderTunnelView() {
     overlay.classList.add("hidden");
     return;
   }
-  const task = getDayRecord(formatDateKey(selectedDate)).tasks.find((t) => t.id === tunnelTaskId);
+  const task = getDayRecord(formatDateKey(selectedDate)).tasks.find(
+    (t) => t.id === tunnelTaskId,
+  );
   if (!task) {
     tunnelTaskId = null;
     overlay.classList.add("hidden");
@@ -808,7 +1059,9 @@ function switchView(view) {
   $("dailyView").classList.toggle("hidden", view !== "daily");
   $("yearlyView").classList.toggle("hidden", view !== "yearly");
   $("rewardsView").classList.toggle("hidden", view !== "rewards");
-  document.querySelectorAll(".nav-item[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  document
+    .querySelectorAll(".nav-item[data-view]")
+    .forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   if (view === "yearly") renderYearlyView();
   if (view === "rewards") renderRewardsView();
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -862,8 +1115,12 @@ $("monthsGrid").addEventListener("click", (e) => {
   }),
 );
 
-$("btnToggleParking").addEventListener("click", () => $("parkingDrawer").classList.toggle("hidden"));
-$("btnCloseParking").addEventListener("click", () => $("parkingDrawer").classList.add("hidden"));
+$("btnToggleParking").addEventListener("click", () =>
+  $("parkingDrawer").classList.toggle("hidden"),
+);
+$("btnCloseParking").addEventListener("click", () =>
+  $("parkingDrawer").classList.add("hidden"),
+);
 $("btnExitTunnel").addEventListener("click", () => {
   tunnelTaskId = null;
   renderTunnelView();
@@ -873,18 +1130,30 @@ $("btnRewardOk").addEventListener("click", () => closeRewardModal(true));
 $("btnRewardLater").addEventListener("click", () => closeRewardModal(false));
 
 /* ==================== התראות ==================== */
-$("btnOpenSettings").addEventListener("click", () => $("settingsModal").classList.remove("hidden"));
-$("btnCloseSettings").addEventListener("click", () => $("settingsModal").classList.add("hidden"));
+$("btnOpenSettings").addEventListener("click", () =>
+  $("settingsModal").classList.remove("hidden"),
+);
+$("btnCloseSettings").addEventListener("click", () =>
+  $("settingsModal").classList.add("hidden"),
+);
 
 $("btnEnableBrowserNotifs").addEventListener("click", async () => {
   if (!("Notification" in window)) return;
   const permission = await Notification.requestPermission();
-  if (permission === "granted") sendBrowserNotification("התראות אושרו!", "מעולה. תקבלי התראה בסיום טיימר הלימודים.");
+  if (permission === "granted")
+    sendBrowserNotification(
+      "התראות אושרו!",
+      "מעולה. תקבלי התראה בסיום טיימר הלימודים.",
+    );
 });
 
 $("btnSendTestToast").addEventListener("click", async () => {
-  if ("Notification" in window && Notification.permission !== "granted") await Notification.requestPermission();
-  sendBrowserNotification("בדיקת התראה - מתכנן לימודים", "ההתראות פעילות ועובדות תקין!");
+  if ("Notification" in window && Notification.permission !== "granted")
+    await Notification.requestPermission();
+  sendBrowserNotification(
+    "בדיקת התראה - מתכנן לימודים",
+    "ההתראות פעילות ועובדות תקין!",
+  );
 });
 
 /* ==================== משימות ==================== */
@@ -918,7 +1187,8 @@ $("addTaskForm").addEventListener("submit", (e) => {
     isTopPriority: dayRecord.tasks.length === 0,
     subtasks: [],
   });
-  if (activeFilter !== "all" && activeFilter !== appData.lastCat) activeFilter = "all";
+  if (activeFilter !== "all" && activeFilter !== appData.lastCat)
+    activeFilter = "all";
   input.value = "";
   persist();
   renderAll();
@@ -939,7 +1209,9 @@ document.addEventListener("submit", (e) => {
     syncTaskAwards(task, dayRecord);
     persist();
     renderAll();
-    const again = document.querySelector(`.add-subtask-form[data-task-id="${taskId}"] input`);
+    const again = document.querySelector(
+      `.add-subtask-form[data-task-id="${taskId}"] input`,
+    );
     if (again) again.focus();
   }
 });
@@ -952,7 +1224,9 @@ document.addEventListener("click", (e) => {
 
   if (action === "star") {
     const id = target.dataset.id;
-    dayRecord.tasks.forEach((t) => (t.isTopPriority = t.id === id ? !t.isTopPriority : false));
+    dayRecord.tasks.forEach(
+      (t) => (t.isTopPriority = t.id === id ? !t.isTopPriority : false),
+    );
   } else if (action === "tunnel") {
     tunnelTaskId = target.dataset.id;
     renderTunnelView();
@@ -974,14 +1248,28 @@ document.addEventListener("click", (e) => {
     return;
   } else if (action === "delete-sub") {
     const task = dayRecord.tasks.find((t) => t.id === target.dataset.taskId);
-    if (task) task.subtasks = task.subtasks.filter((s) => s.id !== target.dataset.subId);
+    if (task)
+      task.subtasks = task.subtasks.filter(
+        (s) => s.id !== target.dataset.subId,
+      );
   } else if (action === "delete-parking") {
-    appData.parkingLot = appData.parkingLot.filter((p) => p.id !== target.dataset.id);
+    appData.parkingLot = appData.parkingLot.filter(
+      (p) => p.id !== target.dataset.id,
+    );
   } else if (action === "promote-parking") {
     const item = appData.parkingLot.find((p) => p.id === target.dataset.id);
     if (item) {
-      dayRecord.tasks.push({ id: uid(), title: item.text, category: appData.lastCat, done: false, isTopPriority: false, subtasks: [] });
-      appData.parkingLot = appData.parkingLot.filter((p) => p.id !== target.dataset.id);
+      dayRecord.tasks.push({
+        id: uid(),
+        title: item.text,
+        category: appData.lastCat,
+        done: false,
+        isTopPriority: false,
+        subtasks: [],
+      });
+      appData.parkingLot = appData.parkingLot.filter(
+        (p) => p.id !== target.dataset.id,
+      );
       showToast("המחשבה עברה למשימות היום", "i-check");
     }
   } else if (action === "claim-reward" || action === "unclaim-reward") {
@@ -1046,12 +1334,21 @@ $("parkingForm").addEventListener("submit", (e) => {
 $("addRewardForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const title = $("rewardTitleInput").value.trim();
-  const cost = Math.max(10, Math.round(Number($("rewardCostInput").value) || 0));
+  const cost = Math.max(
+    10,
+    Math.round(Number($("rewardCostInput").value) || 0),
+  );
   if (!title || !$("rewardCostInput").value) {
     showToast("כתבי שם לפינוק ורף נקודות", "i-gift");
     return;
   }
-  appData.rewards.push({ id: uid(), title, cost, notified: appData.points >= cost, claimed: false });
+  appData.rewards.push({
+    id: uid(),
+    title,
+    cost,
+    notified: appData.points >= cost,
+    claimed: false,
+  });
   $("rewardTitleInput").value = "";
   $("rewardCostInput").value = "";
   persist();
@@ -1075,7 +1372,10 @@ loadData();
     if (gap >= 3) {
       setTimeout(() => {
         showToast("טוב שחזרת. מתחילים מצעד קטן אחד, בלי לחץ.", "i-heart");
-        addPoints(POINTS.comeback, "בונוס חזרה", { icon: "i-heart", tone: "pink" });
+        addPoints(POINTS.comeback, "בונוס חזרה", {
+          icon: "i-heart",
+          tone: "pink",
+        });
         persist();
         renderAll();
       }, 900);
@@ -1086,9 +1386,20 @@ loadData();
 })();
 
 renderAll();
+loadGlobalAnnouncement();
+
+if (!sessionStorage.getItem("sp_visit_logged")) {
+  sessionStorage.setItem("sp_visit_logged", "1");
+  const deviceLabel = /Mobi|Android|iPhone/i.test(navigator.userAgent)
+    ? "נייד"
+    : "מחשב";
+  logActivity("ביקור באתר", deviceLabel);
+}
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch((err) => console.error("SW registration failed:", err));
+    navigator.serviceWorker
+      .register("./sw.js")
+      .catch((err) => console.error("SW registration failed:", err));
   });
 }

@@ -2,7 +2,10 @@
 <html lang="he" dir="rtl">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
     <meta name="theme-color" content="#111418" />
     <title>מתכנן לימודים - מרחב למידה ממוקד</title>
     <link rel="manifest" href="manifest.json" />
@@ -19,36 +22,132 @@
     <!-- ספריית אייקונים -->
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
       <defs>
-        <symbol id="i-home" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
-        <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></symbol>
-        <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></symbol>
-        <symbol id="i-parking" viewBox="0 0 24 24"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V16h8v-1.3A7 7 0 0 0 12 2z"/></symbol>
-        <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
-        <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
-        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></symbol>
-        <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></symbol>
-        <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
-        <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></symbol>
-        <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
-        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-        <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
-        <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
-        <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
-        <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
-        <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
-        <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
-        <symbol id="i-flame" viewBox="0 0 24 24"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.4-.5-2-1-3-1.1-2.1-.2-4 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.2.4-2.3 1-3.2.3 1.5 1.2 2.7 2.5 2.7z"/></symbol>
-        <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.7V17c0 .6-.5 1-1 1.2C7.8 18.8 7 20.2 7 22M14 14.7V17c0 .6.5 1 1 1.2 1.2.6 2 2 2 3.8"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2z"/></symbol>
-        <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
-        <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
-        <symbol id="i-book" viewBox="0 0 24 24"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></symbol>
-        <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
-        <symbol id="i-brief" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></symbol>
-        <symbol id="i-heart" viewBox="0 0 24 24"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/></symbol>
-        <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
-        <symbol id="i-coffee" viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path d="M6 2v2M10 2v2M14 2v2"/></symbol>
-        <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
-        <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+        <symbol id="i-home" viewBox="0 0 24 24">
+          <rect x="3" y="3" width="7" height="9" rx="1.5" />
+          <rect x="14" y="3" width="7" height="5" rx="1.5" />
+          <rect x="14" y="12" width="7" height="9" rx="1.5" />
+          <rect x="3" y="16" width="7" height="5" rx="1.5" />
+        </symbol>
+        <symbol id="i-calendar" viewBox="0 0 24 24">
+          <rect x="3" y="4.5" width="18" height="16.5" rx="2.5" />
+          <path d="M3 9.5h18M8 2.5v4M16 2.5v4" />
+        </symbol>
+        <symbol id="i-gift" viewBox="0 0 24 24">
+          <rect x="3" y="8" width="18" height="4" rx="1" />
+          <path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7" />
+          <path
+            d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"
+          />
+        </symbol>
+        <symbol id="i-parking" viewBox="0 0 24 24">
+          <path d="M9 18h6M10 22h4" />
+          <path d="M12 2a7 7 0 0 0-4 12.7V16h8v-1.3A7 7 0 0 0 12 2z" />
+        </symbol>
+        <symbol id="i-bell" viewBox="0 0 24 24">
+          <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+          <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+        </symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="4" />
+          <path
+            d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+          />
+        </symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24">
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z" />
+        </symbol>
+        <symbol id="i-star" viewBox="0 0 24 24">
+          <path
+            d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"
+          />
+        </symbol>
+        <symbol id="i-target" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <circle cx="12" cy="12" r="5" />
+          <circle cx="12" cy="12" r="1" />
+        </symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24">
+          <path
+            d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"
+          />
+        </symbol>
+        <symbol id="i-x" viewBox="0 0 24 24">
+          <path d="M18 6 6 18M6 6l12 12" />
+        </symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24">
+          <path d="M12 5v14M5 12h14" />
+        </symbol>
+        <symbol id="i-chev-r" viewBox="0 0 24 24">
+          <path d="m9 18 6-6-6-6" />
+        </symbol>
+        <symbol id="i-chev-l" viewBox="0 0 24 24">
+          <path d="m15 18-6-6 6-6" />
+        </symbol>
+        <symbol id="i-play" viewBox="0 0 24 24">
+          <path d="M7 4.5v15l12-7.5z" />
+        </symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24">
+          <path d="M8 5v14M16 5v14" />
+        </symbol>
+        <symbol id="i-reset" viewBox="0 0 24 24">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+          <path d="M3 3v5h5" />
+        </symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v5l3 2" />
+        </symbol>
+        <symbol id="i-flame" viewBox="0 0 24 24">
+          <path
+            d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.4-.5-2-1-3-1.1-2.1-.2-4 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.2.4-2.3 1-3.2.3 1.5 1.2 2.7 2.5 2.7z"
+          />
+        </symbol>
+        <symbol id="i-trophy" viewBox="0 0 24 24">
+          <path
+            d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.7V17c0 .6-.5 1-1 1.2C7.8 18.8 7 20.2 7 22M14 14.7V17c0 .6.5 1 1 1.2 1.2.6 2 2 2 3.8"
+          />
+          <path d="M18 2H6v7a6 6 0 0 0 12 0V2z" />
+        </symbol>
+        <symbol id="i-check" viewBox="0 0 24 24">
+          <path d="M20 6 9 17l-5-5" />
+        </symbol>
+        <symbol id="i-sparkles" viewBox="0 0 24 24">
+          <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
+          <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" />
+        </symbol>
+        <symbol id="i-book" viewBox="0 0 24 24">
+          <path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z" />
+          <path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z" />
+        </symbol>
+        <symbol id="i-pen" viewBox="0 0 24 24">
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+        </symbol>
+        <symbol id="i-brief" viewBox="0 0 24 24">
+          <rect x="2" y="7" width="20" height="14" rx="2" />
+          <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+        </symbol>
+        <symbol id="i-heart" viewBox="0 0 24 24">
+          <path
+            d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"
+          />
+        </symbol>
+        <symbol id="i-user" viewBox="0 0 24 24">
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 21a8 8 0 0 1 16 0" />
+        </symbol>
+        <symbol id="i-coffee" viewBox="0 0 24 24">
+          <path d="M17 8h1a4 4 0 1 1 0 8h-1" />
+          <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z" />
+          <path d="M6 2v2M10 2v2M14 2v2" />
+        </symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24">
+          <rect x="4" y="11" width="16" height="10" rx="2" />
+          <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+        </symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24">
+          <path d="M4 6h16M4 12h16M4 18h16" />
+        </symbol>
       </defs>
     </svg>
 
@@ -56,7 +155,9 @@
       <!-- סרגל צד -->
       <aside class="sidebar" id="sidebar">
         <div class="brand">
-          <span class="brand-mark"><svg class="ic"><use href="#i-book"/></svg></span>
+          <span class="brand-mark"
+            ><svg class="ic"><use href="#i-book" /></svg
+          ></span>
           <div class="brand-text">
             <strong>מתכנן לימודים</strong>
             <small>מרחב למידה ממוקד</small>
@@ -66,38 +167,65 @@
         <nav class="side-nav" aria-label="תצוגות ראשיות">
           <span class="side-label">לימודים</span>
           <button class="nav-item active" id="btnViewDaily" data-view="daily">
-            <svg class="ic"><use href="#i-home"/></svg><span>היום שלי</span>
+            <svg class="ic"><use href="#i-home" /></svg><span>היום שלי</span>
             <span class="nav-count" id="navTodayCount">0</span>
           </button>
           <button class="nav-item" id="btnViewYearly" data-view="yearly">
-            <svg class="ic"><use href="#i-calendar"/></svg><span>מבט-על שנתי</span>
+            <svg class="ic"><use href="#i-calendar" /></svg
+            ><span>מבט-על שנתי</span>
           </button>
           <button class="nav-item" id="btnViewRewards" data-view="rewards">
-            <svg class="ic"><use href="#i-gift"/></svg><span>נקודות ופינוקים</span>
-            <span class="nav-count nav-count-gold hidden" id="navRewardDot">!</span>
+            <svg class="ic"><use href="#i-gift" /></svg
+            ><span>נקודות ופינוקים</span>
+            <span class="nav-count nav-count-gold hidden" id="navRewardDot"
+              >!</span
+            >
           </button>
 
           <span class="side-label">כלים</span>
           <button class="nav-item" id="btnToggleParking">
-            <svg class="ic"><use href="#i-parking"/></svg><span>חניית מחשבות</span>
+            <svg class="ic"><use href="#i-parking" /></svg
+            ><span>חניית מחשבות</span>
             <span class="nav-count" id="parkingBadge">0</span>
           </button>
           <button class="nav-item" id="btnOpenSettings" title="התראות">
-            <svg class="ic"><use href="#i-bell"/></svg><span>התראות</span>
+            <svg class="ic"><use href="#i-bell" /></svg><span>התראות</span>
           </button>
         </nav>
 
         <div class="side-bottom">
-          <button class="points-mini" id="pointsMini" title="מעבר לנקודות ופינוקים">
-            <span class="points-mini-icon"><svg class="ic"><use href="#i-trophy"/></svg></span>
+          <button
+            class="nav-item"
+            id="btnGoogleAuth"
+            title="התחברות עם חשבון Google"
+          >
+            <svg class="ic"><use href="#i-user" /></svg>
+            <span id="googleAuthLabel">התחברות עם Google</span>
+          </button>
+          <button
+            class="points-mini"
+            id="pointsMini"
+            title="מעבר לנקודות ופינוקים"
+          >
+            <span class="points-mini-icon"
+              ><svg class="ic"><use href="#i-trophy" /></svg
+            ></span>
             <span class="points-mini-text">
               <strong id="sidePoints">0</strong>
               <small>נקודות שנצברו</small>
             </span>
           </button>
-          <button class="theme-toggle" id="btnToggleTheme" title="מצב בהיר / כהה">
-            <span class="tt-opt tt-sun"><svg class="ic"><use href="#i-sun"/></svg></span>
-            <span class="tt-opt tt-moon"><svg class="ic"><use href="#i-moon"/></svg></span>
+          <button
+            class="theme-toggle"
+            id="btnToggleTheme"
+            title="מצב בהיר / כהה"
+          >
+            <span class="tt-opt tt-sun"
+              ><svg class="ic"><use href="#i-sun" /></svg
+            ></span>
+            <span class="tt-opt tt-moon"
+              ><svg class="ic"><use href="#i-moon" /></svg
+            ></span>
           </button>
         </div>
       </aside>
@@ -106,9 +234,23 @@
         <!-- סרגל עליון וטיימר -->
         <header class="topbar" id="topbar">
           <div class="topbar-inner">
-            <button class="theme-top" id="btnToggleThemeTop" title="מצב בהיר / כהה" aria-label="מצב בהיר / כהה">
-              <svg class="ic i-sun-ic"><use href="#i-sun"/></svg>
-              <svg class="ic i-moon-ic"><use href="#i-moon"/></svg>
+            <button
+              class="theme-top"
+              id="btnGoogleAuthTop"
+              style="left: 52px"
+              title="התחברות עם Google"
+              aria-label="התחברות עם Google"
+            >
+              <svg class="ic"><use href="#i-user" /></svg>
+            </button>
+            <button
+              class="theme-top"
+              id="btnToggleThemeTop"
+              title="מצב בהיר / כהה"
+              aria-label="מצב בהיר / כהה"
+            >
+              <svg class="ic i-sun-ic"><use href="#i-sun" /></svg>
+              <svg class="ic i-moon-ic"><use href="#i-moon" /></svg>
             </button>
             <div class="greet">
               <h1 id="greetTitle">שלום</h1>
@@ -117,7 +259,11 @@
 
             <div class="timer-bar" id="timerBar" aria-label="טיימר מיקוד">
               <span class="timer-dot" id="timerDot" aria-hidden="true"></span>
-              <select id="timerModeSelect" class="timer-select" title="סוג טיימר">
+              <select
+                id="timerModeSelect"
+                class="timer-select"
+                title="סוג טיימר"
+              >
                 <option value="flow">ספירה עולה (Flow)</option>
                 <option value="countdown">ספירה לאחור</option>
               </select>
@@ -128,25 +274,44 @@
               </div>
               <span class="timer-display" id="timerDisplay">00:00</span>
               <div class="timer-controls">
-                <button class="btn btn-dark btn-sm" id="btnTimerToggle">התחילי ללמוד</button>
-                <button class="btn btn-round" id="btnTimerReset" title="איפוס טיימר">
-                  <svg class="ic"><use href="#i-reset"/></svg>
+                <button class="btn btn-dark btn-sm" id="btnTimerToggle">
+                  התחילי ללמוד
+                </button>
+                <button
+                  class="btn btn-round"
+                  id="btnTimerReset"
+                  title="איפוס טיימר"
+                >
+                  <svg class="ic"><use href="#i-reset" /></svg>
                 </button>
               </div>
             </div>
           </div>
         </header>
 
+        <!-- הודעה גלובלית מלוח הבקרה -->
+        <div class="break-banner hidden" id="globalAnnouncement"></div>
+
         <!-- באנר הפסקה -->
         <div class="break-banner hidden" id="breakBanner">
           <div class="break-banner-inner">
             <div class="break-message">
-              <span class="break-pill"><svg class="ic"><use href="#i-coffee"/></svg> הפסקת רענון</span>
-              <span id="breakBannerText">עבדת ברצף 50 דקות. זה זמן טוב להפסקה קצרה של 5 עד 10 דקות.</span>
+              <span class="break-pill"
+                ><svg class="ic"><use href="#i-coffee" /></svg> הפסקת
+                רענון</span
+              >
+              <span id="breakBannerText"
+                >עבדת ברצף 50 דקות. זה זמן טוב להפסקה קצרה של 5 עד 10
+                דקות.</span
+              >
             </div>
             <div class="break-actions">
-              <button class="btn btn-dark btn-sm" id="btnTakeBreak">קחי הפסקה עכשיו</button>
-              <button class="btn btn-ghost btn-sm" id="btnSnoozeBreak">אני בשוונג, עוד 15 דקות</button>
+              <button class="btn btn-dark btn-sm" id="btnTakeBreak">
+                קחי הפסקה עכשיו
+              </button>
+              <button class="btn btn-ghost btn-sm" id="btnSnoozeBreak">
+                אני בשוונג, עוד 15 דקות
+              </button>
             </div>
           </div>
         </div>
@@ -156,15 +321,19 @@
           <section class="date-header">
             <div class="date-controls">
               <div class="date-nav-pills">
-                <button class="btn btn-icon" id="btnPrevDay" title="יום קודם"><svg class="ic"><use href="#i-chev-r"/></svg></button>
-                <button class="btn btn-icon" id="btnNextDay" title="יום הבא"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+                <button class="btn btn-icon" id="btnPrevDay" title="יום קודם">
+                  <svg class="ic"><use href="#i-chev-r" /></svg>
+                </button>
+                <button class="btn btn-icon" id="btnNextDay" title="יום הבא">
+                  <svg class="ic"><use href="#i-chev-l" /></svg>
+                </button>
               </div>
               <div class="date-title-wrap">
                 <h2 id="currentDateTitle">היום</h2>
                 <span class="subtitle" id="currentDateSub"></span>
               </div>
               <button class="btn btn-chip" id="btnGoToday">
-                <svg class="ic"><use href="#i-calendar"/></svg> חזרה להיום
+                <svg class="ic"><use href="#i-calendar" /></svg> חזרה להיום
               </button>
             </div>
           </section>
@@ -172,48 +341,70 @@
           <!-- כרטיסי סטטוס -->
           <section class="stat-grid">
             <div class="stat-card tone-blue">
-              <span class="stat-icon"><svg class="ic"><use href="#i-check"/></svg></span>
-              <div class="stat-num"><span id="statDone">0</span><small>/<span id="statTotal">0</span></small></div>
+              <span class="stat-icon"
+                ><svg class="ic"><use href="#i-check" /></svg
+              ></span>
+              <div class="stat-num">
+                <span id="statDone">0</span
+                ><small>/<span id="statTotal">0</span></small>
+              </div>
               <span class="stat-label">משימות שהושלמו</span>
-              <div class="progress-track mini"><div class="progress-fill" id="dailyProgressFill"></div></div>
+              <div class="progress-track mini">
+                <div class="progress-fill" id="dailyProgressFill"></div>
+              </div>
               <span class="stat-foot" id="dailyProgressText">0%</span>
             </div>
             <div class="stat-card tone-amber">
-              <span class="stat-icon"><svg class="ic"><use href="#i-trophy"/></svg></span>
+              <span class="stat-icon"
+                ><svg class="ic"><use href="#i-trophy" /></svg
+              ></span>
               <div class="stat-num" id="statPointsToday">0</div>
               <span class="stat-label">נקודות היום</span>
               <span class="stat-foot" id="statPointsTotal">סה"כ 0</span>
             </div>
             <div class="stat-card tone-green">
-              <span class="stat-icon"><svg class="ic"><use href="#i-clock"/></svg></span>
+              <span class="stat-icon"
+                ><svg class="ic"><use href="#i-clock" /></svg
+              ></span>
               <div class="stat-num" id="statFocus">0</div>
               <span class="stat-label">דקות מיקוד</span>
               <span class="stat-foot">כל 25 דקות = 15 נקודות</span>
             </div>
             <div class="stat-card tone-violet">
-              <span class="stat-icon"><svg class="ic"><use href="#i-flame"/></svg></span>
+              <span class="stat-icon"
+                ><svg class="ic"><use href="#i-flame" /></svg
+              ></span>
               <div class="stat-num" id="statStreak">0</div>
               <span class="stat-label">ימים ברצף</span>
-              <span class="stat-foot" id="statStreakFoot">כל יום עם משימה שהושלמה</span>
+              <span class="stat-foot" id="statStreakFoot"
+                >כל יום עם משימה שהושלמה</span
+              >
             </div>
           </section>
 
           <!-- התקדמות לפינוק הבא -->
           <section class="next-reward" id="nextRewardCard">
-            <span class="nr-icon"><svg class="ic"><use href="#i-gift"/></svg></span>
+            <span class="nr-icon"
+              ><svg class="ic"><use href="#i-gift" /></svg
+            ></span>
             <div class="nr-body">
               <div class="nr-top">
                 <strong id="nrTitle">הפינוק הבא</strong>
                 <span id="nrRemain"></span>
               </div>
-              <div class="progress-track gold"><div class="progress-fill" id="nrFill"></div></div>
+              <div class="progress-track gold">
+                <div class="progress-fill" id="nrFill"></div>
+              </div>
             </div>
           </section>
 
           <!-- המשימה המרכזית -->
           <section class="spotlight-box" id="spotlightBox">
             <div class="spotlight-header">
-              <span class="spotlight-badge"><svg class="ic"><use href="#i-star"/></svg> המוקד המרכזי להיום</span>
+              <span class="spotlight-badge"
+                ><svg class="ic"><use href="#i-star" /></svg> המוקד המרכזי
+                להיום</span
+              >
             </div>
             <div id="spotlightContent" class="spotlight-empty">
               לחצי על הכוכב ליד משימה כדי להצמיד אותה לכאן כמוקד המרכזי להיום.
@@ -225,17 +416,33 @@
             <div class="panel-head">
               <div>
                 <h3>המשימות שלי</h3>
-                <span class="subtitle">בחרי קטגוריה, כתבי משימה ופרקי אותה לצעדים קטנים</span>
+                <span class="subtitle"
+                  >בחרי קטגוריה, כתבי משימה ופרקי אותה לצעדים קטנים</span
+                >
               </div>
             </div>
             <form class="add-task-form" id="addTaskForm">
               <div class="input-wrapper">
-                <span class="input-plus" aria-hidden="true"><svg class="ic"><use href="#i-plus"/></svg></span>
-                <input type="text" id="newTaskInput" placeholder="מה לומדים היום? למשל: תרגול ב-C" autocomplete="off" />
+                <span class="input-plus" aria-hidden="true"
+                  ><svg class="ic"><use href="#i-plus" /></svg
+                ></span>
+                <input
+                  type="text"
+                  id="newTaskInput"
+                  placeholder="מה לומדים היום? למשל: תרגול ב-C"
+                  autocomplete="off"
+                />
               </div>
-              <button type="submit" class="btn btn-dark btn-add-main"><svg class="ic"><use href="#i-plus"/></svg> הוספה</button>
+              <button type="submit" class="btn btn-dark btn-add-main">
+                <svg class="ic"><use href="#i-plus" /></svg> הוספה
+              </button>
             </form>
-            <div class="cat-picker" id="catPicker" role="radiogroup" aria-label="קטגוריה"></div>
+            <div
+              class="cat-picker"
+              id="catPicker"
+              role="radiogroup"
+              aria-label="קטגוריה"
+            ></div>
             <div class="cat-filter" id="catFilter"></div>
             <section class="tasks-list" id="tasksList"></section>
           </section>
@@ -245,9 +452,13 @@
         <main class="container container-wide hidden" id="yearlyView">
           <div class="year-header">
             <div class="year-nav">
-              <button class="btn btn-icon" id="btnPrevYear" title="שנה קודמת"><svg class="ic"><use href="#i-chev-r"/></svg></button>
+              <button class="btn btn-icon" id="btnPrevYear" title="שנה קודמת">
+                <svg class="ic"><use href="#i-chev-r" /></svg>
+              </button>
               <h2 id="yearTitle">2026</h2>
-              <button class="btn btn-icon" id="btnNextYear" title="שנה הבאה"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+              <button class="btn btn-icon" id="btnNextYear" title="שנה הבאה">
+                <svg class="ic"><use href="#i-chev-l" /></svg>
+              </button>
             </div>
             <div class="legend">
               <span><i class="dot dot-active"></i> יש משימות</span>
@@ -262,8 +473,8 @@
           <section class="rewards-hero">
             <div class="ring-wrap">
               <svg class="ring" viewBox="0 0 120 120">
-                <circle class="ring-bg" cx="60" cy="60" r="52"/>
-                <circle class="ring-fg" id="ringFg" cx="60" cy="60" r="52"/>
+                <circle class="ring-bg" cx="60" cy="60" r="52" />
+                <circle class="ring-fg" id="ringFg" cx="60" cy="60" r="52" />
               </svg>
               <div class="ring-center">
                 <strong id="heroPoints">0</strong>
@@ -271,7 +482,10 @@
               </div>
             </div>
             <div class="hero-text">
-              <span class="kicker"><svg class="ic"><use href="#i-sparkles"/></svg> תגמול על התמדה</span>
+              <span class="kicker"
+                ><svg class="ic"><use href="#i-sparkles" /></svg> תגמול על
+                התמדה</span
+              >
               <h2 id="heroTitle">כל צעד קטן נספר</h2>
               <p class="subtitle" id="heroSub"></p>
               <div class="rules">
@@ -288,14 +502,29 @@
               <div class="panel-head">
                 <div>
                   <h3>הפינוקים שלי</h3>
-                  <span class="subtitle">כל פינוק נפתח כשמגיעים לרף הנקודות שלו</span>
+                  <span class="subtitle"
+                    >כל פינוק נפתח כשמגיעים לרף הנקודות שלו</span
+                  >
                 </div>
               </div>
               <div class="rewards-grid" id="rewardsGrid"></div>
               <form class="add-reward-form" id="addRewardForm">
-                <input type="text" id="rewardTitleInput" placeholder="פינוק חדש (לדוגמה: גלידה בחוץ)" autocomplete="off" />
-                <input type="number" id="rewardCostInput" placeholder="רף" min="10" step="10" />
-                <button type="submit" class="btn btn-dark"><svg class="ic"><use href="#i-plus"/></svg></button>
+                <input
+                  type="text"
+                  id="rewardTitleInput"
+                  placeholder="פינוק חדש (לדוגמה: גלידה בחוץ)"
+                  autocomplete="off"
+                />
+                <input
+                  type="number"
+                  id="rewardCostInput"
+                  placeholder="רף"
+                  min="10"
+                  step="10"
+                />
+                <button type="submit" class="btn btn-dark">
+                  <svg class="ic"><use href="#i-plus" /></svg>
+                </button>
               </form>
             </section>
 
@@ -317,13 +546,18 @@
     <section class="tunnel-overlay hidden" id="tunnelView">
       <div class="tunnel-card">
         <div class="tunnel-top">
-          <span class="tunnel-tag"><svg class="ic"><use href="#i-target"/></svg> מצב מנהרה: צעד אחד בכל פעם</span>
+          <span class="tunnel-tag"
+            ><svg class="ic"><use href="#i-target" /></svg> מצב מנהרה: צעד אחד
+            בכל פעם</span
+          >
           <div class="tunnel-timer-mini">
             <span id="tunnelTimerDisplay" class="timer-display">00:00</span>
-            <button class="btn btn-sm btn-dark" id="btnTunnelTimerToggle">התחילי</button>
+            <button class="btn btn-sm btn-dark" id="btnTunnelTimerToggle">
+              התחילי
+            </button>
           </div>
           <button class="btn btn-ghost btn-sm" id="btnExitTunnel">
-            חזרה לכל היום <svg class="ic"><use href="#i-x"/></svg>
+            חזרה לכל היום <svg class="ic"><use href="#i-x" /></svg>
           </button>
         </div>
         <div id="tunnelContent"></div>
@@ -336,12 +570,21 @@
         <div>
           <span class="drawer-kicker">ניקוי רעשי רקע</span>
           <h2>חניית מחשבות</h2>
-          <p class="subtitle">קפצה מחשבה באמצע הלימודים? פרקי אותה כאן וחזרי מיד למשימה.</p>
+          <p class="subtitle">
+            קפצה מחשבה באמצע הלימודים? פרקי אותה כאן וחזרי מיד למשימה.
+          </p>
         </div>
-        <button class="btn btn-icon" id="btnCloseParking" title="סגירה"><svg class="ic"><use href="#i-x"/></svg></button>
+        <button class="btn btn-icon" id="btnCloseParking" title="סגירה">
+          <svg class="ic"><use href="#i-x" /></svg>
+        </button>
       </div>
       <form class="parking-form" id="parkingForm">
-        <input type="text" id="parkingInput" placeholder="רשמי מחשבה ולחצי Enter" autocomplete="off" />
+        <input
+          type="text"
+          id="parkingInput"
+          placeholder="רשמי מחשבה ולחצי Enter"
+          autocomplete="off"
+        />
       </form>
       <ul class="parking-list" id="parkingList"></ul>
     </aside>
@@ -354,13 +597,22 @@
             <span class="drawer-kicker">הגדרות מיקוד</span>
             <h2>התראות מערכת בדפדפן</h2>
           </div>
-          <button class="btn btn-icon" id="btnCloseSettings" title="סגירה"><svg class="ic"><use href="#i-x"/></svg></button>
+          <button class="btn btn-icon" id="btnCloseSettings" title="סגירה">
+            <svg class="ic"><use href="#i-x" /></svg>
+          </button>
         </div>
         <div class="settings-body">
-          <p class="subtitle">אשרי התראות כדי ש-Windows יקפיץ תזכורת רגועה בסיום טיימר הלימודים, גם כשהחלון ממוזער.</p>
+          <p class="subtitle">
+            אשרי התראות כדי ש-Windows יקפיץ תזכורת רגועה בסיום טיימר הלימודים,
+            גם כשהחלון ממוזער.
+          </p>
           <div class="setting-footer">
-            <button class="btn btn-dark" id="btnEnableBrowserNotifs">אשרי התראות ב-Windows</button>
-            <button class="btn btn-ghost" id="btnSendTestToast">שלחי התראת בדיקה</button>
+            <button class="btn btn-dark" id="btnEnableBrowserNotifs">
+              אשרי התראות ב-Windows
+            </button>
+            <button class="btn btn-ghost" id="btnSendTestToast">
+              שלחי התראת בדיקה
+            </button>
           </div>
         </div>
       </div>
@@ -370,14 +622,16 @@
     <div class="modal-backdrop hidden" id="rewardModal">
       <div class="modal-card reward-card">
         <div class="gift-anim" aria-hidden="true">
-          <svg class="ic"><use href="#i-gift"/></svg>
+          <svg class="ic"><use href="#i-gift" /></svg>
         </div>
         <span class="kicker gold" id="rewardKicker">הגעת לרף חדש</span>
         <h2 id="rewardTitle">מגיע לך פינוק</h2>
         <p id="rewardMsg"></p>
         <div class="reward-chip" id="rewardChip"></div>
         <div class="setting-footer center">
-          <button class="btn btn-dark" id="btnRewardOk">תודה, אני הולכת להתפנק</button>
+          <button class="btn btn-dark" id="btnRewardOk">
+            תודה, אני הולכת להתפנק
+          </button>
           <button class="btn btn-ghost" id="btnRewardLater">אחר כך</button>
         </div>
       </div>
@@ -386,6 +640,6 @@
     <div class="toast-stack" id="toastStack"></div>
     <canvas id="confetti" aria-hidden="true"></canvas>
 
-    <script src="renderer.js"></script>
+    <script type="module" src="renderer.js"></script>
   </body>
 </html>
