@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#2F6F5E" />
+    <meta name="theme-color" content="#2EC4B6" />
     <title>מתכנן לימודים — מרחב למידה ממוקד</title>
     <link rel="manifest" href="manifest.json" />
     <link rel="icon" href="icon.png" />
@@ -16,6 +16,9 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
+    <!-- שכבת קונפטי פסטלי לחגיגות -->
+    <div id="confettiLayer" class="confetti-layer" aria-hidden="true"></div>
+
     <!-- סרגל ניווט וטיימר עליון -->
     <header class="topbar" id="topbar">
       <div class="topbar-inner">
@@ -55,6 +58,17 @@
         </div>
 
         <div class="nav-group utility-group">
+          <!-- מדד צבירת נקודות -->
+          <div
+            class="points-pill"
+            id="pointsPill"
+            title="נקודות שנצברו מהשלמת משימות וצעדים"
+          >
+            <span class="points-icon" aria-hidden="true">✨</span>
+            <span id="totalPointsDisplay">0</span>
+            <span class="points-unit">נק׳</span>
+          </div>
+
           <button class="btn btn-ghost btn-util" id="btnToggleParking">
             <span>חניית מחשבות</span>
             <span class="badge" id="parkingBadge">0</span>
@@ -126,13 +140,21 @@
           <div class="progress-track">
             <div class="progress-fill" id="dailyProgressFill"></div>
           </div>
+          <div class="points-subrow">
+            <span class="today-points-chip" id="todayPointsChip"
+              >🌟 היום: 0 נק׳</span
+            >
+            <span class="milestone-hint" id="milestoneHint"
+              >יעד פינוק: 50 נק׳ 🎁</span
+            >
+          </div>
         </div>
       </section>
 
       <!-- המשימה האחת החשובה להיום -->
       <section class="spotlight-box" id="spotlightBox">
         <div class="spotlight-header">
-          <span class="spotlight-badge">★ המוקד המרכזי להיום</span>
+          <span class="spotlight-badge">★ המוקד המרכזי להיום (+20 נק׳)</span>
         </div>
         <div id="spotlightContent" class="spotlight-empty">
           לחצי על הכוכב (☆) ליד משימה כדי להצמיד אותה לכאן כמוקד המרכזי להיום.
@@ -146,7 +168,7 @@
           <input
             type="text"
             id="newTaskInput"
-            placeholder="מה לומדים היום? (לדוגמה: תרגול בשפת C) — לחצי Enter להוספה..."
+            placeholder="מה לומדים היום? (כל משימה שווה 15 נק׳ + בונוס על צעדים)..."
             autocomplete="off"
           />
         </div>
@@ -206,7 +228,9 @@
             קפצה מחשבה באמצע הלימודים? פרסי אותה כאן וחזרי מיד למשימה.
           </p>
         </div>
-        <button class="btn btn-icon" id="btnCloseParking" title="סגירה">✕</button>
+        <button class="btn btn-icon" id="btnCloseParking" title="סגירה">
+          ✕
+        </button>
       </div>
 
       <form class="parking-form" id="parkingForm">
@@ -251,6 +275,381 @@
       </div>
     </div>
 
+    <!-- חלונית חגיגת פינוק לאחר כמות מורכבת -->
+    <div
+      class="modal-backdrop treat-backdrop hidden"
+      id="treatModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="treatModalTitle"
+    >
+      <div class="modal-card treat-card">
+        <div class="treat-glow" aria-hidden="true"></div>
+        <span class="treat-kicker" id="treatReasonBadge"
+          >✨ השלמת כמות מורכבת!</span
+        >
+        <div class="treat-emoji" aria-hidden="true">🎉🍓☕</div>
+        <h2 class="treat-title" id="treatModalTitle">
+          לכי תפנקי את עצמך במשהו
+        </h2>
+        <p class="treat-subtitle" id="treatModalDesc">
+          עמדת באתגר מורכב וצברת נקודות למידה מרשימות! מגיע לך רגע של פינוק
+          והתרעננות אמיתית.
+        </p>
+
+        <div class="treat-ideas" aria-label="רעיונות לפינוק מהיר">
+          <button type="button" class="treat-chip">☕ קפה / משקה מפנק</button>
+          <button type="button" class="treat-chip">🍫 משהו מתוק טעים</button>
+          <button type="button" class="treat-chip">🌿 15 דק׳ הפסקה בכיף</button>
+          <button type="button" class="treat-chip">🎧 שיר אהוב והתמתחות</button>
+        </div>
+
+        <button
+          type="button"
+          class="btn btn-primary treat-close-btn"
+          id="btnCloseTreatModal"
+        >
+          איזה כיף, מגיע לי! 💖
+        </button>
+      </div>
+    </div>
+
     <script src="renderer.js"></script>
+
+    <!-- מנוע צבירת נקודות, אנימציות והודעת פינוק -->
+    <script>
+      (function () {
+        const POINTS_KEY = "studyPlanner_gamification_v1";
+        const BASE_TASK_PTS = 15;
+        const STAR_BONUS_PTS = 5;
+        const SUBTASK_PTS = 5;
+        const COMPLEX_TASK_BONUS = 10;
+        const MILESTONE_STEP = 50;
+
+        let state = loadState();
+
+        function loadState() {
+          try {
+            const raw = localStorage.getItem(POINTS_KEY);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              return {
+                bonusPoints: Number(parsed.bonusPoints) || 0,
+                celebratedKeys: Array.isArray(parsed.celebratedKeys)
+                  ? parsed.celebratedKeys
+                  : [],
+              };
+            }
+          } catch (_) {}
+          return { bonusPoints: 0, celebratedKeys: [] };
+        }
+
+        function saveState() {
+          try {
+            localStorage.setItem(POINTS_KEY, JSON.stringify(state));
+          } catch (_) {}
+        }
+
+        function spawnFloatingPoints(x, y, text) {
+          const el = document.createElement("div");
+          el.className = "floating-points";
+          el.textContent = text;
+          el.style.left = `${Math.max(24, Math.min(window.innerWidth - 110, x))}px`;
+          el.style.top = `${Math.max(24, y - 10)}px`;
+          document.body.appendChild(el);
+          setTimeout(() => el.remove(), 1150);
+        }
+
+        function launchConfetti() {
+          const layer = document.getElementById("confettiLayer");
+          if (!layer) return;
+          const colors = [
+            "#2EC4B6",
+            "#FF8A7A",
+            "#9B87F5",
+            "#FFD166",
+            "#72EFDD",
+            "#F7A8B8",
+          ];
+          for (let i = 0; i < 48; i++) {
+            const piece = document.createElement("span");
+            piece.className = "confetti-piece";
+            piece.style.left = `${Math.random() * 100}%`;
+            piece.style.backgroundColor = colors[i % colors.length];
+            piece.style.animationDelay = `${Math.random() * 0.55}s`;
+            piece.style.animationDuration = `${2.2 + Math.random() * 1.4}s`;
+            piece.style.transform = `rotate(${Math.random() * 360}deg)`;
+            layer.appendChild(piece);
+            setTimeout(() => piece.remove(), 3800);
+          }
+        }
+
+        function showTreatModal(reasonText, detailText) {
+          const modal = document.getElementById("treatModal");
+          const reasonEl = document.getElementById("treatReasonBadge");
+          const descEl = document.getElementById("treatModalDesc");
+          if (!modal) return;
+          if (reasonEl && reasonText) reasonEl.textContent = reasonText;
+          if (descEl && detailText) descEl.textContent = detailText;
+          modal.classList.remove("hidden");
+          launchConfetti();
+        }
+
+        function pulsePointsPill() {
+          const pill = document.getElementById("pointsPill");
+          if (!pill) return;
+          pill.classList.remove("points-bump");
+          void pill.offsetWidth;
+          pill.classList.add("points-bump");
+        }
+
+        function computeTaskCardPoints(card) {
+          const subtasks = Array.from(card.querySelectorAll(".subtask-item"));
+          const isStarred = Boolean(card.querySelector(".star-btn.active"));
+          const isComplex = subtasks.length >= 2;
+          const mainCb = card.querySelector(
+            '.task-main-left input[type="checkbox"]'
+          );
+          const mainDone = Boolean(mainCb && mainCb.checked);
+
+          let earned = 0;
+          let possible = BASE_TASK_PTS + (isStarred ? STAR_BONUS_PTS : 0);
+
+          if (mainDone) {
+            earned += possible;
+          }
+
+          let doneSubCount = 0;
+          subtasks.forEach((sub) => {
+            possible += SUBTASK_PTS;
+            const cb = sub.querySelector('input[type="checkbox"]');
+            if (cb && cb.checked) {
+              earned += SUBTASK_PTS;
+              doneSubCount++;
+            }
+          });
+
+          if (isComplex) {
+            possible += COMPLEX_TASK_BONUS;
+            if (mainDone && doneSubCount === subtasks.length) {
+              earned += COMPLEX_TASK_BONUS;
+            }
+          }
+
+          return {
+            earned,
+            possible,
+            isComplex,
+            isStarred,
+            subtaskCount: subtasks.length,
+            doneSubCount,
+            mainDone,
+          };
+        }
+
+        let isDecorating = false;
+
+        function decorateAndSyncPoints(triggerCelebrationCheck = false) {
+          if (isDecorating) return;
+          isDecorating = true;
+
+          try {
+            const tasksList = document.getElementById("tasksList");
+            if (!tasksList) return;
+
+            const cards = Array.from(tasksList.querySelectorAll(".task-card"));
+            let todayEarned = 0;
+            let completedComplexTasks = 0;
+            let completedTasksCount = 0;
+
+            cards.forEach((card, idx) => {
+              card.style.setProperty("--stagger", `${Math.min(idx, 8) * 45}ms`);
+              const stats = computeTaskCardPoints(card);
+              todayEarned += stats.earned;
+              if (stats.mainDone) completedTasksCount++;
+              if (
+                stats.isComplex &&
+                stats.mainDone &&
+                stats.doneSubCount === stats.subtaskCount
+              ) {
+                completedComplexTasks++;
+              }
+
+              // הוספת תגית נקודות לכרטיס משימה
+              const actions = card.querySelector(".task-actions");
+              if (actions) {
+                let badge = actions.querySelector(".task-pts-badge");
+                if (!badge) {
+                  badge = document.createElement("span");
+                  badge.className = "task-pts-badge";
+                  actions.prepend(badge);
+                }
+                const allDone =
+                  stats.mainDone && stats.doneSubCount === stats.subtaskCount;
+                badge.classList.toggle("earned", allDone);
+                badge.classList.toggle("complex", stats.isComplex && !allDone);
+                badge.textContent = allDone
+                  ? `✓ +${stats.possible} נק׳`
+                  : stats.isComplex
+                    ? `⚡ ${stats.possible} נק׳`
+                    : `+${stats.possible} נק׳`;
+              }
+
+              // הוספת תגית נקודות לכל תת-משימה
+              const subItems = Array.from(
+                card.querySelectorAll(".subtask-item")
+              );
+              subItems.forEach((sub) => {
+                const cb = sub.querySelector('input[type="checkbox"]');
+                const done = Boolean(cb && cb.checked);
+                let subBadge = sub.querySelector(".subtask-pts-badge");
+                if (!subBadge) {
+                  subBadge = document.createElement("span");
+                  subBadge.className = "subtask-pts-badge";
+                  const delBtn = sub.querySelector(".delete-btn");
+                  if (delBtn) {
+                    sub.insertBefore(subBadge, delBtn);
+                  } else {
+                    sub.appendChild(subBadge);
+                  }
+                }
+                subBadge.classList.toggle("earned", done);
+                subBadge.textContent = done
+                  ? `✓ +${SUBTASK_PTS}`
+                  : `+${SUBTASK_PTS} נק׳`;
+              });
+            });
+
+            const totalDisplay = document.getElementById("totalPointsDisplay");
+            const todayChip = document.getElementById("todayPointsChip");
+            const milestoneHint = document.getElementById("milestoneHint");
+
+            const displayTotal = todayEarned + state.bonusPoints;
+            if (totalDisplay) totalDisplay.textContent = displayTotal;
+            if (todayChip)
+              todayChip.textContent = `🌟 היום: ${todayEarned} נק׳`;
+
+            const nextMilestone =
+              (Math.floor(todayEarned / MILESTONE_STEP) + 1) * MILESTONE_STEP;
+            const remaining = Math.max(0, nextMilestone - todayEarned);
+            if (milestoneHint) {
+              milestoneHint.textContent =
+                todayEarned >= MILESTONE_STEP && remaining === MILESTONE_STEP
+                  ? `הגעת ל-${todayEarned} נק׳! 🎁`
+                  : `עוד ${remaining} נק׳ לפינוק 🎁`;
+            }
+
+            if (triggerCelebrationCheck) {
+              const dateSub =
+                document.getElementById("currentDateSub")?.textContent ||
+                "today";
+              const milestoneLevel = Math.floor(todayEarned / MILESTONE_STEP);
+
+              if (milestoneLevel >= 1) {
+                const mKey = `${dateSub}_pts_${milestoneLevel * MILESTONE_STEP}`;
+                if (!state.celebratedKeys.includes(mKey)) {
+                  state.celebratedKeys.push(mKey);
+                  saveState();
+                  showTreatModal(
+                    `🏆 צברת ${milestoneLevel * MILESTONE_STEP} נקודות למידה!`,
+                    `עמדת בכמות משימות מורכבת ומרשימה (${completedTasksCount} משימות הושלמו). המוח שלך עבד מצוין — לכי תפנקי את עצמך במשהו!`
+                  );
+                  return;
+                }
+              }
+
+              if (completedComplexTasks >= 1) {
+                const cKey = `${dateSub}_complex_${completedComplexTasks}`;
+                if (!state.celebratedKeys.includes(cKey)) {
+                  state.celebratedKeys.push(cKey);
+                  saveState();
+                  showTreatModal(
+                    "⚡ השלמת משימה מורכבת במלואה!",
+                    `פירקת משימה מורכבת לצעדים והשלמת את כולה (${todayEarned} נק׳ היום). מגיע לך לעצור רגע — לכי תפנקי את עצמך במשהו!`
+                  );
+                }
+              }
+            }
+          } finally {
+            isDecorating = false;
+          }
+        }
+
+        // האזנה ללחיצות על תיבות סימון (Capture Phase) להצגת אנימציית נקודות
+        document.addEventListener(
+          "click",
+          function (e) {
+            const target = e.target;
+            if (
+              target &&
+              target.matches &&
+              target.matches('input[type="checkbox"]')
+            ) {
+              const isInsideTasks =
+                target.closest("#tasksList") || target.closest("#tunnelView");
+              if (!isInsideTasks) return;
+
+              if (target.checked) {
+                const rect = target.getBoundingClientRect();
+                const isSubtask = Boolean(target.closest(".subtask-item"));
+                const card = target.closest(".task-card");
+                const isStarred = Boolean(
+                  card && card.querySelector(".star-btn.active")
+                );
+                const pts = isSubtask
+                  ? SUBTASK_PTS
+                  : BASE_TASK_PTS + (isStarred ? STAR_BONUS_PTS : 0);
+
+                spawnFloatingPoints(
+                  rect.left + rect.width / 2,
+                  rect.top,
+                  `+${pts} נק׳ ✨`
+                );
+                pulsePointsPill();
+
+                setTimeout(() => decorateAndSyncPoints(true), 80);
+              } else {
+                setTimeout(() => decorateAndSyncPoints(false), 80);
+              }
+            }
+          },
+          true
+        );
+
+        // סגירת חלונית הפינוק ובחירת צ'יפ פינוק
+        document
+          .getElementById("btnCloseTreatModal")
+          ?.addEventListener("click", () => {
+            document.getElementById("treatModal")?.classList.add("hidden");
+          });
+
+        document.getElementById("treatModal")?.addEventListener("click", (e) => {
+          if (e.target.id === "treatModal") {
+            e.target.classList.add("hidden");
+          }
+          if (e.target.classList.contains("treat-chip")) {
+            document
+              .querySelectorAll(".treat-chip")
+              .forEach((c) => c.classList.remove("selected"));
+            e.target.classList.add("selected");
+          }
+        });
+
+        // מעקב אחר שינויים ברשימת המשימות
+        const observer = new MutationObserver(() => {
+          decorateAndSyncPoints(false);
+        });
+
+        window.addEventListener("DOMContentLoaded", () => {
+          const tasksList = document.getElementById("tasksList");
+          if (tasksList) {
+            observer.observe(tasksList, { childList: true, subtree: true });
+          }
+          decorateAndSyncPoints(false);
+        });
+
+        setTimeout(() => decorateAndSyncPoints(false), 250);
+      })();
+    </script>
   </body>
 </html>
