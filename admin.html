@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>לוח בקרה למנהלת — מתכנן לימודים</title>
+    <style>
+      :root {
+        --bg: #0f172a;
+        --card: #1e293b;
+        --border: #334155;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --accent: #6366f1;
+        --accent-hover: #4f46e5;
+        --success: #10b981;
+        --danger: #ef4444;
+      }
+      * {
+        box-sizing: border-box;
+        font-family:
+          system-ui,
+          -apple-system,
+          sans-serif;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        min-height: 100vh;
+        padding: 24px 16px;
+      }
+      .container {
+        max-width: 960px;
+        margin: 0 auto;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 24px;
+        margin-bottom: 20px;
+      }
+      .login-box {
+        max-width: 400px;
+        margin: 60px auto;
+      }
+      h1,
+      h2,
+      h3 {
+        margin-top: 0;
+      }
+      label {
+        display: block;
+        margin-bottom: 6px;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      input[type="email"],
+      input[type="password"],
+      input[type="text"],
+      textarea,
+      select {
+        width: 100%;
+        padding: 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: #0f172a;
+        color: var(--text);
+        font-size: 1rem;
+        margin-bottom: 14px;
+      }
+      button {
+        background: var(--accent);
+        color: white;
+        border: none;
+        padding: 11px 18px;
+        border-radius: 10px;
+        font-size: 0.95rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.2s;
+      }
+      button:hover {
+        background: var(--accent-hover);
+      }
+      button.secondary {
+        background: #334155;
+      }
+      button.secondary:hover {
+        background: #475569;
+      }
+      .topbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 24px;
+      }
+      .stats-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 16px;
+        margin-bottom: 20px;
+      }
+      .stat-card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 18px;
+      }
+      .stat-value {
+        font-size: 2rem;
+        font-weight: 700;
+        color: #818cf8;
+        margin: 6px 0;
+      }
+      .stat-label {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .toggle-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+      .toggle-row input {
+        width: 18px;
+        height: 18px;
+        margin: 0;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.9rem;
+      }
+      th,
+      td {
+        text-align: right;
+        padding: 10px 8px;
+        border-bottom: 1px solid var(--border);
+      }
+      th {
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .status-msg {
+        margin-top: 10px;
+        font-size: 0.9rem;
+      }
+      .error {
+        color: var(--danger);
+      }
+      .ok {
+        color: var(--success);
+      }
+      .hidden {
+        display: none;
+      }
+      a.back-link {
+        color: #818cf8;
+        text-decoration: none;
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <!-- מסך התחברות -->
+      <div id="login-view" class="card login-box">
+        <h2>כניסת מנהלת</h2>
+        <p style="color: var(--muted); font-size: 0.9rem">
+          התחברי עם חשבון ה-Admin שיצרת ב-Firebase.
+        </p>
+        <form id="login-form">
+          <label for="email">אימייל</label>
+          <input
+            type="email"
+            id="email"
+            required
+            placeholder="admin@example.com"
+          />
+          <label for="password">סיסמה</label>
+          <input
+            type="password"
+            id="password"
+            required
+            placeholder="••••••••"
+          />
+          <button type="submit" style="width: 100%">התחברות</button>
+          <div id="login-error" class="status-msg error"></div>
+        </form>
+      </div>
+
+      <!-- לוח בקרה -->
+      <div id="dashboard-view" class="hidden">
+        <div class="topbar">
+          <div>
+            <h1 style="margin-bottom: 4px">לוח בקרה — מתכנן לימודים</h1>
+            <a href="./index.html" class="back-link">← חזרה לאתר הראשי</a>
+          </div>
+          <div style="display: flex; gap: 10px">
+            <button id="refresh-btn" class="secondary">רענון נתונים</button>
+            <button id="logout-btn" class="secondary">התנתקות</button>
+          </div>
+        </div>
+
+        <!-- כרטיסי סטטיסטיקה -->
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">סה"כ פעולות שנרשמו</div>
+            <div class="stat-value" id="stat-total">—</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">מבקרים / סשנים ייחודיים</div>
+            <div class="stat-value" id="stat-users">—</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">פעילות ב-24 השעות האחרונות</div>
+            <div class="stat-value" id="stat-today">—</div>
+          </div>
+        </div>
+
+        <!-- ניהול הודעה גלובלית -->
+        <div class="card">
+          <h3>הודעה גלובלית למשתמשים</h3>
+          <p style="color: var(--muted); font-size: 0.9rem; margin-top: -6px">
+            הודעה פעילה תוצג בראש האתר לכל מי שפותח את מתכנן הלימודים.
+          </p>
+          <div class="toggle-row">
+            <input type="checkbox" id="ann-active" />
+            <label for="ann-active" style="margin: 0; color: var(--text)"
+              >הצג הודעה באתר</label
+            >
+          </div>
+          <label for="ann-text">תוכן ההודעה</label>
+          <textarea
+            id="ann-text"
+            rows="2"
+            placeholder="לדוגמה: גרסה חדשה זמינה! נוספה אפשרות לסינון משימות לפי דחיפות."
+          ></textarea>
+          <button id="save-ann-btn">שמירת הודעה</button>
+          <div id="ann-status" class="status-msg"></div>
+        </div>
+
+        <!-- יומן פעילות אחרונה -->
+        <div class="card">
+          <h3>פעילות אחרונה (25 אירועים אחרונים)</h3>
+          <div style="overflow-x: auto">
+            <table>
+              <thead>
+                <tr>
+                  <th>סוג פעולה</th>
+                  <th>פרטים</th>
+                  <th>זמן</th>
+                </tr>
+              </thead>
+              <tbody id="events-tbody">
+                <tr>
+                  <td colspan="3" style="color: var(--muted)">
+                    טוען נתונים...
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module">
+      import { auth, db } from "./firebase-config.js";
+      import {
+        signInWithEmailAndPassword,
+        signOut,
+        onAuthStateChanged,
+      } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+      import {
+        collection,
+        getDocs,
+        doc,
+        getDoc,
+        setDoc,
+        serverTimestamp,
+      } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+      const loginView = document.getElementById("login-view");
+      const dashboardView = document.getElementById("dashboard-view");
+      const loginError = document.getElementById("login-error");
+
+      onAuthStateChanged(auth, async (user) => {
+        if (user) {
+          loginView.classList.add("hidden");
+          dashboardView.classList.remove("hidden");
+          await loadDashboardData();
+        } else {
+          dashboardView.classList.add("hidden");
+          loginView.classList.remove("hidden");
+        }
+      });
+
+      document
+        .getElementById("login-form")
+        .addEventListener("submit", async (e) => {
+          e.preventDefault();
+          loginError.textContent = "";
+          const email = document.getElementById("email").value.trim();
+          const password = document.getElementById("password").value;
+          try {
+            await signInWithEmailAndPassword(auth, email, password);
+          } catch (err) {
+            loginError.textContent =
+              "שגיאת התחברות: בדקי שהאימייל, הסיסמה וה-UID תואמים להגדרות ב-Firebase.";
+          }
+        });
+
+      document
+        .getElementById("logout-btn")
+        .addEventListener("click", () => signOut(auth));
+      document
+        .getElementById("refresh-btn")
+        .addEventListener("click", loadDashboardData);
+
+      function parseDate(raw) {
+        if (!raw) return null;
+        if (typeof raw.toDate === "function") return raw.toDate();
+        const d = new Date(raw);
+        return isNaN(d.getTime()) ? null : d;
+      }
+
+      async function loadDashboardData() {
+        // טעינת הודעה גלובלית
+        try {
+          let snap = await getDoc(doc(db, "settings", "announcement"));
+          if (!snap.exists())
+            snap = await getDoc(doc(db, "announcements", "global"));
+          if (snap.exists()) {
+            const data = snap.data();
+            document.getElementById("ann-active").checked = Boolean(
+              data.active ?? data.enabled,
+            );
+            document.getElementById("ann-text").value =
+              data.text || data.message || "";
+          }
+        } catch (e) {
+          console.warn("Announcement load:", e);
+        }
+
+        // טעינת סטטיסטיקות ואירועים
+        const collectionsToCheck = ["events", "analytics", "visits"];
+        let allEvents = [];
+        for (const colName of collectionsToCheck) {
+          try {
+            const snap = await getDocs(collection(db, colName));
+            snap.forEach((d) =>
+              allEvents.push({ id: d.id, _col: colName, ...d.data() }),
+            );
+          } catch (_) {}
+        }
+
+        const uniqueSessions = new Set();
+        let last24h = 0;
+        const now = Date.now();
+        const dayMs = 24 * 60 * 60 * 1000;
+
+        allEvents.forEach((ev) => {
+          const sid = ev.sessionId || ev.visitorId || ev.userId || ev.clientId;
+          if (sid) uniqueSessions.add(sid);
+          const dt = parseDate(ev.timestamp || ev.createdAt || ev.date);
+          ev._parsedDate = dt;
+          if (dt && now - dt.getTime() <= dayMs) last24h++;
+        });
+
+        allEvents.sort(
+          (a, b) =>
+            (b._parsedDate?.getTime() || 0) - (a._parsedDate?.getTime() || 0),
+        );
+
+        document.getElementById("stat-total").textContent = allEvents.length;
+        document.getElementById("stat-users").textContent =
+          uniqueSessions.size || (allEvents.length > 0 ? 1 : 0);
+        document.getElementById("stat-today").textContent = last24h;
+
+        const tbody = document.getElementById("events-tbody");
+        if (allEvents.length === 0) {
+          tbody.innerHTML =
+            '<tr><td colspan="3" style="color: var(--muted);">עדיין לא נרשמו אירועים. פתחי את האתר הראשי כדי לרשום ביקור ראשון.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = allEvents
+          .slice(0, 25)
+          .map((ev) => {
+            const type =
+              ev.event || ev.type || ev.action || ev.name || "ביקור באתר";
+            const detail =
+              ev.details || ev.label || ev.page || ev.device || "—";
+            const timeStr = ev._parsedDate
+              ? ev._parsedDate.toLocaleString("he-IL")
+              : "—";
+            return `<tr><td>${type}</td><td>${detail}</td><td>${timeStr}</td></tr>`;
+          })
+          .join("");
+      }
+
+      document
+        .getElementById("save-ann-btn")
+        .addEventListener("click", async () => {
+          const status = document.getElementById("ann-status");
+          status.textContent = "שומר...";
+          status.className = "status-msg";
+          const payload = {
+            active: document.getElementById("ann-active").checked,
+            enabled: document.getElementById("ann-active").checked,
+            text: document.getElementById("ann-text").value.trim(),
+            message: document.getElementById("ann-text").value.trim(),
+            updatedAt: serverTimestamp(),
+          };
+          try {
+            await setDoc(doc(db, "settings", "announcement"), payload, {
+              merge: true,
+            });
+            await setDoc(doc(db, "announcements", "global"), payload, {
+              merge: true,
+            });
+            status.textContent = "ההודעה נשמרה ועודכנה באתר בהצלחה!";
+            status.className = "status-msg ok";
+          } catch (err) {
+            status.textContent =
+              "שגיאה בשמירה: ודאי שחוקי האבטחה ב-Firestore פורסמו עם ה-UID שלך.";
+            status.className = "status-msg error";
+          }
+        });
+    </script>
+  </body>
+</html>
