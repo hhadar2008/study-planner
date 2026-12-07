@@ -201,20 +201,85 @@ $("btnGoogleAuth")?.addEventListener("click", handleGoogleAuthClick);
 $("btnGoogleAuthTop")?.addEventListener("click", handleGoogleAuthClick);
 $("btnGateGoogle")?.addEventListener("click", handleGoogleAuthClick);
 
+/* סנכרון סיכום התקדמות ל-Firestore, כדי שהמנהלת תוכל לעקוב (נקודות, משימות, מיקוד) */
+function buildStats() {
+  let doneTasks = 0;
+  let totalTasks = 0;
+  let activeDays = 0;
+  let lastStudy = "";
+  Object.entries(appData.days).forEach(([key, rec]) => {
+    const tasks = rec?.tasks || [];
+    totalTasks += tasks.length;
+    const d = tasks.filter((t) => calculateTaskProgress(t) === 100).length;
+    doneTasks += d;
+    if (d > 0) {
+      activeDays++;
+      if (key > lastStudy) lastStudy = key;
+    }
+  });
+  const focusMin = Math.floor(
+    Object.values(appData.focus || {}).reduce((a, s) => a + (Number(s) || 0), 0) / 60,
+  );
+  const wk = collectWeek(startOfWeek(new Date()));
+  return {
+    points: appData.points,
+    doneTasks,
+    totalTasks,
+    activeDays,
+    focusMin,
+    streak: calcStreak(),
+    weekDone: wk.doneTasks,
+    weekFocusMin: wk.focusMin,
+    lastStudyDate: lastStudy,
+  };
+}
+
+let statsTimer = null;
+let lastStatsJson = "";
+function scheduleStatsSync() {
+  clearTimeout(statsTimer);
+  statsTimer = setTimeout(syncStats, 8000);
+}
+async function syncStats() {
+  const user = auth.currentUser;
+  if (!user) return;
+  try {
+    const stats = buildStats();
+    const json = JSON.stringify(stats);
+    if (json === lastStatsJson) return;
+    await setDoc(
+      doc(db, "users", user.uid),
+      { stats: { ...stats, updatedAt: serverTimestamp() }, lastSeen: serverTimestamp() },
+      { merge: true },
+    );
+    lastStatsJson = json;
+  } catch (err) {
+    console.warn("Stats sync failed:", err);
+  }
+}
+
 async function registerUser(user) {
-  if (sessionStorage.getItem("sp_user_registered") === user.uid) return;
   try {
     const ref = doc(db, "users", user.uid);
     const snap = await getDoc(ref);
-    const data = {
-      name: user.displayName || "",
-      email: user.email || "",
-      photoURL: user.photoURL || "",
-      lastSeen: serverTimestamp(),
-    };
-    if (!snap.exists()) data.createdAt = serverTimestamp();
-    await setDoc(ref, data, { merge: true });
-    sessionStorage.setItem("sp_user_registered", user.uid);
+    if (snap.exists() && snap.data().blocked) {
+      if ($("gateError"))
+        $("gateError").textContent = "הגישה לחשבון הזה הושהתה על ידי המנהלת.";
+      await signOut(auth);
+      return;
+    }
+    if (sessionStorage.getItem("sp_user_registered") !== user.uid) {
+      const data = {
+        name: user.displayName || "",
+        email: user.email || "",
+        photoURL: user.photoURL || "",
+        lastSeen: serverTimestamp(),
+      };
+      if (!snap.exists()) data.createdAt = serverTimestamp();
+      await setDoc(ref, data, { merge: true });
+      sessionStorage.setItem("sp_user_registered", user.uid);
+    }
+    syncStats();
   } catch (err) {
     console.warn("User registration failed:", err);
   }
@@ -230,8 +295,14 @@ function updateLoginGate(user) {
 }
 
 onAuthStateChanged(auth, (user) => {
-  updateLoginGate(user);
-  if (user) registerUser(user);
+  if (user) {
+    // השער נשאר עד שנבדק שהחשבון לא חסום (עם גבול זמן, כדי שלא ייתקע בלי אינטרנט)
+    Promise.race([registerUser(user), new Promise((res) => setTimeout(res, 6000))]).finally(
+      () => updateLoginGate(auth.currentUser),
+    );
+  } else {
+    updateLoginGate(null);
+  }
   const deskLabel = $("googleAuthLabel");
   const deskBtn = $("btnGoogleAuth");
   const topBtn = $("btnGoogleAuthTop");
@@ -307,6 +378,7 @@ function persist() {
   } catch (err) {
     console.error("Failed to save to localStorage:", err);
   }
+  scheduleStatsSync();
 }
 
 /* ==================== עזרים ==================== */
