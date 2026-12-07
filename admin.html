@@ -196,6 +196,7 @@
               </tbody>
             </table>
           </div>
+          <p class="sub" style="margin: 10px 0 0">מי שהתחבר לפני העדכון מופיע לפי האימייל בלבד.</p>
         </div>
 
         <div class="card">
@@ -212,7 +213,7 @@
         </div>
 
         <div class="card">
-          <h3><svg class="ic"><use href="#i-list"/></svg> פעילות אחרונה (25 אירועים אחרונים)</h3>
+          <h3><svg class="ic"><use href="#i-list"/></svg> <span id="events-title">פעילות אחרונה (25 אירועים אחרונים)</span></h3>
           <div style="overflow-x: auto">
             <table>
               <thead>
@@ -223,6 +224,7 @@
               </tbody>
             </table>
           </div>
+          <button id="toggle-events" class="secondary hidden" style="margin-top: 12px"></button>
         </div>
       </div>
     </div>
@@ -298,6 +300,11 @@
         await loadDashboardData();
       });
 
+      let usersById = {};
+      let currentEvents = [];
+      let eventsDenied = false;
+      let showAllEvents = false;
+
       function parseDate(raw) {
         if (!raw) return null;
         if (typeof raw.toDate === "function") return raw.toDate();
@@ -332,28 +339,14 @@
           console.warn("Announcement load:", e);
         }
 
-        const usersById = {};
+        const registered = [];
+        let usersDenied = false;
         try {
           const usnap = await getDocs(collection(db, "users"));
-          const users = [];
-          usnap.forEach((d) => users.push({ id: d.id, ...d.data() }));
-          users.forEach((u) => (usersById[u.id] = u.name || u.email || "משתמש רשום"));
-          users.sort((x, y) => (parseDate(y.lastSeen)?.getTime() || 0) - (parseDate(x.lastSeen)?.getTime() || 0));
-          countUp(document.getElementById("stat-registered"), users.length);
-          const utbody = document.getElementById("users-tbody");
-          utbody.innerHTML = users.length
-            ? users
-                .map((u) => {
-                  const joined = parseDate(u.createdAt);
-                  const seen = parseDate(u.lastSeen);
-                  return `<tr><td>${escapeHtml(u.name || "-")}</td><td>${escapeHtml(u.email || "-")}</td><td>${joined ? joined.toLocaleString("he-IL") : "-"}</td><td>${seen ? seen.toLocaleString("he-IL") : "-"}</td></tr>`;
-                })
-                .join("")
-            : '<tr><td colspan="4" style="color: var(--muted);">עדיין אין משתמשים רשומים.</td></tr>';
+          usnap.forEach((d) => registered.push({ id: d.id, ...d.data() }));
         } catch (e) {
           console.warn("Users load:", e);
-          document.getElementById("users-tbody").innerHTML =
-            '<tr><td colspan="4" style="color: var(--muted);">אין הרשאה לקרוא משתמשים. בדקי את חוקי Firestore.</td></tr>';
+          usersDenied = true;
         }
 
         const collectionsToCheck = ["events", "analytics", "visits"];
@@ -387,16 +380,53 @@
         countUp(document.getElementById("stat-users"), uniqueSessions.size || (allEvents.length > 0 ? 1 : 0));
         countUp(document.getElementById("stat-today"), last24h);
 
+        // משתמשים: רשומים במסד + מי שהתחבר עם Google לפני העדכון (נמצאו בהיסטוריית האירועים)
+        const merged = new Map();
+        registered.forEach((u) =>
+          merged.set(u.id, { name: u.name || "", email: u.email || "", joined: parseDate(u.createdAt), seen: parseDate(u.lastSeen), fromEvents: false }),
+        );
+        allEvents
+          .filter((ev) => (ev.type || ev.event) === "התחברות עם Google" && ev.userId)
+          .forEach((ev) => {
+            const dt = ev._parsedDate;
+            const m = merged.get(ev.userId);
+            if (!m) {
+              merged.set(ev.userId, { name: "", email: ev.details || "", joined: dt, seen: dt, fromEvents: true });
+            } else if (m.fromEvents) {
+              if (dt && (!m.joined || dt < m.joined)) m.joined = dt;
+              if (dt && (!m.seen || dt > m.seen)) m.seen = dt;
+            }
+          });
+        const userRows = [...merged.entries()].sort((x, y) => (y[1].seen?.getTime() || 0) - (x[1].seen?.getTime() || 0));
+        usersById = {};
+        userRows.forEach(([id, u]) => (usersById[id] = u.name || u.email || "משתמש רשום"));
+        countUp(document.getElementById("stat-registered"), userRows.length);
+        document.getElementById("users-tbody").innerHTML = userRows.length
+          ? userRows
+              .map(([, u]) => `<tr><td>${escapeHtml(u.name || "-")}</td><td>${escapeHtml(u.email || "-")}</td><td>${u.joined ? u.joined.toLocaleString("he-IL") : "-"}</td><td>${u.seen ? u.seen.toLocaleString("he-IL") : "-"}</td></tr>`)
+              .join("")
+          : `<tr><td colspan="4" style="color: var(--muted);">${usersDenied ? "אין הרשאה לקרוא משתמשים. בדקי את חוקי Firestore." : "עדיין אין משתמשים רשומים."}</td></tr>`;
+
+        currentEvents = allEvents;
+        eventsDenied = denied;
+        renderEvents();
+      }
+
+      function renderEvents() {
         const tbody = document.getElementById("events-tbody");
-        if (allEvents.length === 0) {
-          tbody.innerHTML = denied
-            ? '<tr><td colspan="4" style="color: var(--muted);">אין הרשאה לקרוא נתונים. ודאי שה-UID שמוצג למעלה הודבק בחוקי Firestore במקום PASTE_YOUR_UID_HERE ושהחוקים פורסמו (Publish).</td></tr>'
+        const btn = document.getElementById("toggle-events");
+        document.getElementById("events-title").textContent = showAllEvents
+          ? `כל הפעילות (${currentEvents.length} אירועים)`
+          : "פעילות אחרונה (25 אירועים אחרונים)";
+        btn.classList.toggle("hidden", currentEvents.length <= 25);
+        btn.textContent = showAllEvents ? "הצג רק 25 אחרונים" : `הצג את כל ${currentEvents.length} האירועים`;
+        if (currentEvents.length === 0) {
+          tbody.innerHTML = eventsDenied
+            ? '<tr><td colspan="4" style="color: var(--muted);">אין הרשאה לקרוא נתונים. ודאי שחוקי Firestore פורסמו עם ה-UID שמוצג למעלה (Publish).</td></tr>'
             : '<tr><td colspan="4" style="color: var(--muted);">עדיין לא נרשמו אירועים. פתחי את האתר הראשי כדי לרשום ביקור ראשון.</td></tr>';
           return;
         }
-
-        tbody.innerHTML = allEvents
-          .slice(0, 25)
+        tbody.innerHTML = (showAllEvents ? currentEvents : currentEvents.slice(0, 25))
           .map((ev) => {
             const type = ev.event || ev.type || ev.action || ev.name || "ביקור באתר";
             const detail = ev.details || ev.label || ev.page || ev.device || "-";
@@ -407,6 +437,11 @@
           })
           .join("");
       }
+
+      document.getElementById("toggle-events").addEventListener("click", () => {
+        showAllEvents = !showAllEvents;
+        renderEvents();
+      });
 
       document.getElementById("save-ann-btn").addEventListener("click", async () => {
         const status = document.getElementById("ann-status");
