@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#2EC4B6" />
-    <title>מתכנן לימודים — מרחב למידה ממוקד</title>
+    <meta name="theme-color" content="#111418" />
+    <title>מתכנן לימודים - מרחב למידה ממוקד</title>
     <link rel="manifest" href="manifest.json" />
     <link rel="icon" href="icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -16,202 +16,310 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <!-- שכבת קונפטי פסטלי לחגיגות -->
-    <div id="confettiLayer" class="confetti-layer" aria-hidden="true"></div>
+    <!-- ספריית אייקונים -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="i-home" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
+        <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></symbol>
+        <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></symbol>
+        <symbol id="i-parking" viewBox="0 0 24 24"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V16h8v-1.3A7 7 0 0 0 12 2z"/></symbol>
+        <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></symbol>
+        <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></symbol>
+        <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+        <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+        <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+        <symbol id="i-flame" viewBox="0 0 24 24"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.4-.5-2-1-3-1.1-2.1-.2-4 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.2.4-2.3 1-3.2.3 1.5 1.2 2.7 2.5 2.7z"/></symbol>
+        <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.7V17c0 .6-.5 1-1 1.2C7.8 18.8 7 20.2 7 22M14 14.7V17c0 .6.5 1 1 1.2 1.2.6 2 2 2 3.8"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2z"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+        <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
+        <symbol id="i-book" viewBox="0 0 24 24"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></symbol>
+        <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+        <symbol id="i-brief" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></symbol>
+        <symbol id="i-heart" viewBox="0 0 24 24"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/></symbol>
+        <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+        <symbol id="i-coffee" viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path d="M6 2v2M10 2v2M14 2v2"/></symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+      </defs>
+    </svg>
 
-    <!-- סרגל ניווט וטיימר עליון -->
-    <header class="topbar" id="topbar">
-      <div class="topbar-inner">
-        <div class="nav-group nav-segmented" aria-label="תצוגות ראשיות">
-          <button class="btn btn-primary" id="btnViewDaily">היום שלי</button>
-          <button class="btn btn-ghost" id="btnViewYearly">מבט-על שנתי</button>
-        </div>
-
-        <!-- טיימר לימודים קומפקטי ורגוע -->
-        <div class="timer-bar" id="timerBar" aria-label="טיימר מיקוד">
-          <span class="timer-dot" aria-hidden="true"></span>
-          <select id="timerModeSelect" class="timer-select" title="סוג טיימר">
-            <option value="flow">ספירה עולה (Flow)</option>
-            <option value="countdown">ספירה לאחור</option>
-          </select>
-
-          <div class="preset-group hidden" id="countdownPresets">
-            <button class="preset-btn" data-mins="25">25 דק׳</button>
-            <button class="preset-btn" data-mins="45">45 דק׳</button>
-            <button class="preset-btn active" data-mins="50">50 דק׳</button>
+    <div class="app-shell">
+      <!-- סרגל צד -->
+      <aside class="sidebar" id="sidebar">
+        <div class="brand">
+          <span class="brand-mark"><svg class="ic"><use href="#i-book"/></svg></span>
+          <div class="brand-text">
+            <strong>מתכנן לימודים</strong>
+            <small>מרחב למידה ממוקד</small>
           </div>
+        </div>
 
-          <span class="timer-display" id="timerDisplay">00:00</span>
+        <nav class="side-nav" aria-label="תצוגות ראשיות">
+          <span class="side-label">לימודים</span>
+          <button class="nav-item active" id="btnViewDaily" data-view="daily">
+            <svg class="ic"><use href="#i-home"/></svg><span>היום שלי</span>
+            <span class="nav-count" id="navTodayCount">0</span>
+          </button>
+          <button class="nav-item" id="btnViewYearly" data-view="yearly">
+            <svg class="ic"><use href="#i-calendar"/></svg><span>מבט-על שנתי</span>
+          </button>
+          <button class="nav-item" id="btnViewRewards" data-view="rewards">
+            <svg class="ic"><use href="#i-gift"/></svg><span>נקודות ופינוקים</span>
+            <span class="nav-count nav-count-gold hidden" id="navRewardDot">!</span>
+          </button>
 
-          <div class="timer-controls">
-            <button class="btn btn-primary btn-sm" id="btnTimerToggle">
-              התחילי ללמוד
-            </button>
-            <button
-              class="btn btn-ghost btn-sm"
-              id="btnTimerReset"
-              title="איפוס טיימר"
-            >
-              איפוס
-            </button>
+          <span class="side-label">כלים</span>
+          <button class="nav-item" id="btnToggleParking">
+            <svg class="ic"><use href="#i-parking"/></svg><span>חניית מחשבות</span>
+            <span class="nav-count" id="parkingBadge">0</span>
+          </button>
+          <button class="nav-item" id="btnOpenSettings" title="התראות">
+            <svg class="ic"><use href="#i-bell"/></svg><span>התראות</span>
+          </button>
+        </nav>
+
+        <div class="side-bottom">
+          <button class="points-mini" id="pointsMini" title="מעבר לנקודות ופינוקים">
+            <span class="points-mini-icon"><svg class="ic"><use href="#i-trophy"/></svg></span>
+            <span class="points-mini-text">
+              <strong id="sidePoints">0</strong>
+              <small>נקודות שנצברו</small>
+            </span>
+          </button>
+          <button class="theme-toggle" id="btnToggleTheme" title="מצב בהיר / כהה">
+            <span class="tt-opt tt-sun"><svg class="ic"><use href="#i-sun"/></svg></span>
+            <span class="tt-opt tt-moon"><svg class="ic"><use href="#i-moon"/></svg></span>
+          </button>
+        </div>
+      </aside>
+
+      <div class="main-col">
+        <!-- סרגל עליון וטיימר -->
+        <header class="topbar" id="topbar">
+          <div class="topbar-inner">
+            <div class="greet">
+              <h1 id="greetTitle">שלום</h1>
+              <span class="subtitle" id="greetSub">סקירה כללית של היום</span>
+            </div>
+
+            <div class="timer-bar" id="timerBar" aria-label="טיימר מיקוד">
+              <span class="timer-dot" id="timerDot" aria-hidden="true"></span>
+              <select id="timerModeSelect" class="timer-select" title="סוג טיימר">
+                <option value="flow">ספירה עולה (Flow)</option>
+                <option value="countdown">ספירה לאחור</option>
+              </select>
+              <div class="preset-group hidden" id="countdownPresets">
+                <button class="preset-btn" data-mins="25">25 דק׳</button>
+                <button class="preset-btn" data-mins="45">45 דק׳</button>
+                <button class="preset-btn active" data-mins="50">50 דק׳</button>
+              </div>
+              <span class="timer-display" id="timerDisplay">00:00</span>
+              <div class="timer-controls">
+                <button class="btn btn-dark btn-sm" id="btnTimerToggle">התחילי ללמוד</button>
+                <button class="btn btn-round" id="btnTimerReset" title="איפוס טיימר">
+                  <svg class="ic"><use href="#i-reset"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <!-- באנר הפסקה -->
+        <div class="break-banner hidden" id="breakBanner">
+          <div class="break-banner-inner">
+            <div class="break-message">
+              <span class="break-pill"><svg class="ic"><use href="#i-coffee"/></svg> הפסקת רענון</span>
+              <span id="breakBannerText">עבדת ברצף 50 דקות. זה זמן טוב להפסקה קצרה של 5 עד 10 דקות.</span>
+            </div>
+            <div class="break-actions">
+              <button class="btn btn-dark btn-sm" id="btnTakeBreak">קחי הפסקה עכשיו</button>
+              <button class="btn btn-ghost btn-sm" id="btnSnoozeBreak">אני בשוונג, עוד 15 דקות</button>
+            </div>
           </div>
         </div>
 
-        <div class="nav-group utility-group">
-          <!-- מדד צבירת נקודות -->
-          <div
-            class="points-pill"
-            id="pointsPill"
-            title="נקודות שנצברו מהשלמת משימות וצעדים"
-          >
-            <span class="points-icon" aria-hidden="true">✨</span>
-            <span id="totalPointsDisplay">0</span>
-            <span class="points-unit">נק׳</span>
+        <!-- מסך 1: היום שלי -->
+        <main class="container" id="dailyView">
+          <section class="date-header">
+            <div class="date-controls">
+              <div class="date-nav-pills">
+                <button class="btn btn-icon" id="btnPrevDay" title="יום קודם"><svg class="ic"><use href="#i-chev-r"/></svg></button>
+                <button class="btn btn-icon" id="btnNextDay" title="יום הבא"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+              </div>
+              <div class="date-title-wrap">
+                <h2 id="currentDateTitle">היום</h2>
+                <span class="subtitle" id="currentDateSub"></span>
+              </div>
+              <button class="btn btn-chip" id="btnGoToday">
+                <svg class="ic"><use href="#i-calendar"/></svg> חזרה להיום
+              </button>
+            </div>
+          </section>
+
+          <!-- כרטיסי סטטוס -->
+          <section class="stat-grid">
+            <div class="stat-card tone-blue">
+              <span class="stat-icon"><svg class="ic"><use href="#i-check"/></svg></span>
+              <div class="stat-num"><span id="statDone">0</span><small>/<span id="statTotal">0</span></small></div>
+              <span class="stat-label">משימות שהושלמו</span>
+              <div class="progress-track mini"><div class="progress-fill" id="dailyProgressFill"></div></div>
+              <span class="stat-foot" id="dailyProgressText">0%</span>
+            </div>
+            <div class="stat-card tone-amber">
+              <span class="stat-icon"><svg class="ic"><use href="#i-trophy"/></svg></span>
+              <div class="stat-num" id="statPointsToday">0</div>
+              <span class="stat-label">נקודות היום</span>
+              <span class="stat-foot" id="statPointsTotal">סה"כ 0</span>
+            </div>
+            <div class="stat-card tone-green">
+              <span class="stat-icon"><svg class="ic"><use href="#i-clock"/></svg></span>
+              <div class="stat-num" id="statFocus">0</div>
+              <span class="stat-label">דקות מיקוד</span>
+              <span class="stat-foot">כל 25 דקות = 15 נקודות</span>
+            </div>
+            <div class="stat-card tone-violet">
+              <span class="stat-icon"><svg class="ic"><use href="#i-flame"/></svg></span>
+              <div class="stat-num" id="statStreak">0</div>
+              <span class="stat-label">ימים ברצף</span>
+              <span class="stat-foot" id="statStreakFoot">כל יום עם משימה שהושלמה</span>
+            </div>
+          </section>
+
+          <!-- התקדמות לפינוק הבא -->
+          <section class="next-reward" id="nextRewardCard">
+            <span class="nr-icon"><svg class="ic"><use href="#i-gift"/></svg></span>
+            <div class="nr-body">
+              <div class="nr-top">
+                <strong id="nrTitle">הפינוק הבא</strong>
+                <span id="nrRemain"></span>
+              </div>
+              <div class="progress-track gold"><div class="progress-fill" id="nrFill"></div></div>
+            </div>
+          </section>
+
+          <!-- המשימה המרכזית -->
+          <section class="spotlight-box" id="spotlightBox">
+            <div class="spotlight-header">
+              <span class="spotlight-badge"><svg class="ic"><use href="#i-star"/></svg> המוקד המרכזי להיום</span>
+            </div>
+            <div id="spotlightContent" class="spotlight-empty">
+              לחצי על הכוכב ליד משימה כדי להצמיד אותה לכאן כמוקד המרכזי להיום.
+            </div>
+          </section>
+
+          <!-- הוספת משימה -->
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h3>המשימות שלי</h3>
+                <span class="subtitle">בחרי קטגוריה, כתבי משימה ופרקי אותה לצעדים קטנים</span>
+              </div>
+            </div>
+            <form class="add-task-form" id="addTaskForm">
+              <div class="input-wrapper">
+                <span class="input-plus" aria-hidden="true"><svg class="ic"><use href="#i-plus"/></svg></span>
+                <input type="text" id="newTaskInput" placeholder="מה לומדים היום? (לדוגמה: תרגול בשפת C) ולחצי Enter" autocomplete="off" />
+              </div>
+              <button type="submit" class="btn btn-dark btn-add-main"><svg class="ic"><use href="#i-plus"/></svg> הוספה</button>
+            </form>
+            <div class="cat-picker" id="catPicker" role="radiogroup" aria-label="קטגוריה"></div>
+            <div class="cat-filter" id="catFilter"></div>
+            <section class="tasks-list" id="tasksList"></section>
+          </section>
+        </main>
+
+        <!-- מסך 2: מבט-על שנתי -->
+        <main class="container container-wide hidden" id="yearlyView">
+          <div class="year-header">
+            <div class="year-nav">
+              <button class="btn btn-icon" id="btnPrevYear" title="שנה קודמת"><svg class="ic"><use href="#i-chev-r"/></svg></button>
+              <h2 id="yearTitle">2026</h2>
+              <button class="btn btn-icon" id="btnNextYear" title="שנה הבאה"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+            </div>
+            <div class="legend">
+              <span><i class="dot dot-active"></i> יש משימות</span>
+              <span><i class="dot dot-done"></i> הושלם</span>
+            </div>
           </div>
+          <div class="months-grid" id="monthsGrid"></div>
+        </main>
 
-          <button class="btn btn-ghost btn-util" id="btnToggleParking">
-            <span>חניית מחשבות</span>
-            <span class="badge" id="parkingBadge">0</span>
-          </button>
-          <button
-            class="btn btn-ghost btn-util"
-            id="btnOpenSettings"
-            title="התראות"
-          >
-            התראות
-          </button>
-          <button
-            class="btn btn-ghost btn-util"
-            id="btnToggleTheme"
-            title="מצב בהיר / כהה"
-          >
-            מצב כהה
-          </button>
-        </div>
-      </div>
-    </header>
+        <!-- מסך 3: נקודות ופינוקים -->
+        <main class="container container-wide hidden" id="rewardsView">
+          <section class="rewards-hero">
+            <div class="ring-wrap">
+              <svg class="ring" viewBox="0 0 120 120">
+                <circle class="ring-bg" cx="60" cy="60" r="52"/>
+                <circle class="ring-fg" id="ringFg" cx="60" cy="60" r="52"/>
+              </svg>
+              <div class="ring-center">
+                <strong id="heroPoints">0</strong>
+                <small>נקודות</small>
+              </div>
+            </div>
+            <div class="hero-text">
+              <span class="kicker"><svg class="ic"><use href="#i-sparkles"/></svg> תגמול על התמדה</span>
+              <h2 id="heroTitle">כל צעד קטן נספר</h2>
+              <p class="subtitle" id="heroSub"></p>
+              <div class="rules">
+                <span class="rule tone-blue">משימה <b>+10</b></span>
+                <span class="rule tone-violet">צעד קטן <b>+3</b></span>
+                <span class="rule tone-green">25 דק׳ מיקוד <b>+15</b></span>
+                <span class="rule tone-amber">יום סגור <b>+20</b></span>
+              </div>
+            </div>
+          </section>
 
-    <!-- באנר הפסקה עדין -->
-    <div class="break-banner hidden" id="breakBanner">
-      <div class="break-banner-inner">
-        <div class="break-message">
-          <span class="break-pill">הפסקת רענון</span>
-          <span id="breakBannerText"
-            >עבדת ברצף 50 דקות — זמן טוב להפסקה קצרה של 5–10 דקות.</span
-          >
-        </div>
-        <div class="break-actions">
-          <button class="btn btn-primary btn-sm" id="btnTakeBreak">
-            קחי הפסקה עכשיו
-          </button>
-          <button class="btn btn-ghost btn-sm" id="btnSnoozeBreak">
-            אני בשוונג, המשך עוד 15 דקות
-          </button>
-        </div>
+          <div class="rewards-cols">
+            <section class="panel">
+              <div class="panel-head">
+                <div>
+                  <h3>הפינוקים שלי</h3>
+                  <span class="subtitle">כל פינוק נפתח כשמגיעים לרף הנקודות שלו</span>
+                </div>
+              </div>
+              <div class="rewards-grid" id="rewardsGrid"></div>
+              <form class="add-reward-form" id="addRewardForm">
+                <input type="text" id="rewardTitleInput" placeholder="פינוק חדש (לדוגמה: גלידה בחוץ)" autocomplete="off" />
+                <input type="number" id="rewardCostInput" placeholder="רף" min="10" step="10" />
+                <button type="submit" class="btn btn-dark"><svg class="ic"><use href="#i-plus"/></svg></button>
+              </form>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head">
+                <div>
+                  <h3>פעילות אחרונה</h3>
+                  <span class="subtitle">מאיפה הגיעו הנקודות</span>
+                </div>
+              </div>
+              <ul class="points-log" id="pointsLog"></ul>
+            </section>
+          </div>
+        </main>
       </div>
     </div>
 
-    <!-- מסך 1: היום שלי -->
-    <main class="container" id="dailyView">
-      <section class="date-header">
-        <div class="date-controls">
-          <div class="date-nav-pills">
-            <button class="btn btn-icon" id="btnPrevDay" title="יום קודם">
-              →
-            </button>
-            <button class="btn btn-icon" id="btnNextDay" title="יום הבא">
-              ←
-            </button>
-          </div>
-          <div class="date-title-wrap">
-            <h1 id="currentDateTitle">היום</h1>
-            <span class="subtitle" id="currentDateSub"></span>
-          </div>
-          <button class="btn btn-ghost btn-sm" id="btnGoToday">
-            חזרה להיום
-          </button>
-        </div>
-
-        <div class="daily-progress-card">
-          <div class="progress-label">
-            <span>התקדמות יומית</span>
-            <span class="progress-percent" id="dailyProgressText">0%</span>
-          </div>
-          <div class="progress-track">
-            <div class="progress-fill" id="dailyProgressFill"></div>
-          </div>
-          <div class="points-subrow">
-            <span class="today-points-chip" id="todayPointsChip"
-              >🌟 היום: 0 נק׳</span
-            >
-            <span class="milestone-hint" id="milestoneHint"
-              >יעד פינוק: 50 נק׳ 🎁</span
-            >
-          </div>
-        </div>
-      </section>
-
-      <!-- המשימה האחת החשובה להיום -->
-      <section class="spotlight-box" id="spotlightBox">
-        <div class="spotlight-header">
-          <span class="spotlight-badge">★ המוקד המרכזי להיום (+20 נק׳)</span>
-        </div>
-        <div id="spotlightContent" class="spotlight-empty">
-          לחצי על הכוכב (☆) ליד משימה כדי להצמיד אותה לכאן כמוקד המרכזי להיום.
-        </div>
-      </section>
-
-      <!-- הוספת משימה חדשה -->
-      <form class="add-task-form" id="addTaskForm">
-        <div class="input-wrapper">
-          <span class="input-plus" aria-hidden="true">+</span>
-          <input
-            type="text"
-            id="newTaskInput"
-            placeholder="מה לומדים היום? (כל משימה שווה 15 נק׳ + בונוס על צעדים)..."
-            autocomplete="off"
-          />
-        </div>
-        <button type="submit" class="btn btn-primary btn-add-main">הוספה</button>
-      </form>
-
-      <!-- רשימת המשימות ותת-המשימות -->
-      <section class="tasks-list" id="tasksList"></section>
-    </main>
-
-    <!-- מסך 2: מבט-על שנתי -->
-    <main class="container container-wide hidden" id="yearlyView">
-      <div class="year-header">
-        <div class="year-nav">
-          <button class="btn btn-icon" id="btnPrevYear" title="שנה קודמת">
-            →
-          </button>
-          <h1 id="yearTitle">2026</h1>
-          <button class="btn btn-icon" id="btnNextYear" title="שנה הבאה">
-            ←
-          </button>
-        </div>
-        <div class="legend">
-          <span><i class="dot dot-active"></i> יש משימות</span>
-          <span><i class="dot dot-done"></i> הושלם</span>
-        </div>
-      </div>
-      <div class="months-grid" id="monthsGrid"></div>
-    </main>
-
-    <!-- מסך 3: מצב מנהרה -->
+    <!-- מצב מנהרה -->
     <section class="tunnel-overlay hidden" id="tunnelView">
       <div class="tunnel-card">
         <div class="tunnel-top">
-          <span class="tunnel-tag">מצב מנהרה — צעד אחד בכל פעם</span>
+          <span class="tunnel-tag"><svg class="ic"><use href="#i-target"/></svg> מצב מנהרה: צעד אחד בכל פעם</span>
           <div class="tunnel-timer-mini">
             <span id="tunnelTimerDisplay" class="timer-display">00:00</span>
-            <button class="btn btn-sm btn-primary" id="btnTunnelTimerToggle">
-              התחילי
-            </button>
+            <button class="btn btn-sm btn-dark" id="btnTunnelTimerToggle">התחילי</button>
           </div>
           <button class="btn btn-ghost btn-sm" id="btnExitTunnel">
-            חזרה לכל היום ✕
+            חזרה לכל היום <svg class="ic"><use href="#i-x"/></svg>
           </button>
         </div>
         <div id="tunnelContent"></div>
@@ -224,28 +332,17 @@
         <div>
           <span class="drawer-kicker">ניקוי רעשי רקע</span>
           <h2>חניית מחשבות</h2>
-          <p class="subtitle">
-            קפצה מחשבה באמצע הלימודים? פרסי אותה כאן וחזרי מיד למשימה.
-          </p>
+          <p class="subtitle">קפצה מחשבה באמצע הלימודים? פרקי אותה כאן וחזרי מיד למשימה.</p>
         </div>
-        <button class="btn btn-icon" id="btnCloseParking" title="סגירה">
-          ✕
-        </button>
+        <button class="btn btn-icon" id="btnCloseParking" title="סגירה"><svg class="ic"><use href="#i-x"/></svg></button>
       </div>
-
       <form class="parking-form" id="parkingForm">
-        <input
-          type="text"
-          id="parkingInput"
-          placeholder="רשמי מחשבה ולחצי Enter..."
-          autocomplete="off"
-        />
+        <input type="text" id="parkingInput" placeholder="רשמי מחשבה ולחצי Enter" autocomplete="off" />
       </form>
-
       <ul class="parking-list" id="parkingList"></ul>
     </aside>
 
-    <!-- חלונית הגדרת התראות -->
+    <!-- חלונית התראות -->
     <div class="modal-backdrop hidden" id="settingsModal">
       <div class="modal-card">
         <div class="modal-header">
@@ -253,403 +350,38 @@
             <span class="drawer-kicker">הגדרות מיקוד</span>
             <h2>התראות מערכת בדפדפן</h2>
           </div>
-          <button class="btn btn-icon" id="btnCloseSettings" title="סגירה">
-            ✕
-          </button>
+          <button class="btn btn-icon" id="btnCloseSettings" title="סגירה"><svg class="ic"><use href="#i-x"/></svg></button>
         </div>
-
         <div class="settings-body">
-          <p class="subtitle">
-            אשרי התראות כדי ש-Windows יקפיץ תזכורת רגועה בסיום טיימר הלימודים
-            גם כשהחלון ממוזער.
-          </p>
+          <p class="subtitle">אשרי התראות כדי ש-Windows יקפיץ תזכורת רגועה בסיום טיימר הלימודים, גם כשהחלון ממוזער.</p>
           <div class="setting-footer">
-            <button class="btn btn-primary" id="btnEnableBrowserNotifs">
-              אשרי התראות ב-Windows
-            </button>
-            <button class="btn btn-ghost" id="btnSendTestToast">
-              שלחי התראת בדיקה
-            </button>
+            <button class="btn btn-dark" id="btnEnableBrowserNotifs">אשרי התראות ב-Windows</button>
+            <button class="btn btn-ghost" id="btnSendTestToast">שלחי התראת בדיקה</button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- חלונית חגיגת פינוק לאחר כמות מורכבת -->
-    <div
-      class="modal-backdrop treat-backdrop hidden"
-      id="treatModal"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="treatModalTitle"
-    >
-      <div class="modal-card treat-card">
-        <div class="treat-glow" aria-hidden="true"></div>
-        <span class="treat-kicker" id="treatReasonBadge"
-          >✨ השלמת כמות מורכבת!</span
-        >
-        <div class="treat-emoji" aria-hidden="true">🎉🍓☕</div>
-        <h2 class="treat-title" id="treatModalTitle">
-          לכי תפנקי את עצמך במשהו
-        </h2>
-        <p class="treat-subtitle" id="treatModalDesc">
-          עמדת באתגר מורכב וצברת נקודות למידה מרשימות! מגיע לך רגע של פינוק
-          והתרעננות אמיתית.
-        </p>
-
-        <div class="treat-ideas" aria-label="רעיונות לפינוק מהיר">
-          <button type="button" class="treat-chip">☕ קפה / משקה מפנק</button>
-          <button type="button" class="treat-chip">🍫 משהו מתוק טעים</button>
-          <button type="button" class="treat-chip">🌿 15 דק׳ הפסקה בכיף</button>
-          <button type="button" class="treat-chip">🎧 שיר אהוב והתמתחות</button>
+    <!-- חלונית פינוק -->
+    <div class="modal-backdrop hidden" id="rewardModal">
+      <div class="modal-card reward-card">
+        <div class="gift-anim" aria-hidden="true">
+          <svg class="ic"><use href="#i-gift"/></svg>
         </div>
-
-        <button
-          type="button"
-          class="btn btn-primary treat-close-btn"
-          id="btnCloseTreatModal"
-        >
-          איזה כיף, מגיע לי! 💖
-        </button>
+        <span class="kicker gold" id="rewardKicker">הגעת לרף חדש</span>
+        <h2 id="rewardTitle">מגיע לך פינוק</h2>
+        <p id="rewardMsg"></p>
+        <div class="reward-chip" id="rewardChip"></div>
+        <div class="setting-footer center">
+          <button class="btn btn-dark" id="btnRewardOk">תודה, אני הולכת להתפנק</button>
+          <button class="btn btn-ghost" id="btnRewardLater">אחר כך</button>
+        </div>
       </div>
     </div>
 
+    <div class="toast-stack" id="toastStack"></div>
+    <canvas id="confetti" aria-hidden="true"></canvas>
+
     <script src="renderer.js"></script>
-
-    <!-- מנוע צבירת נקודות, אנימציות והודעת פינוק -->
-    <script>
-      (function () {
-        const POINTS_KEY = "studyPlanner_gamification_v1";
-        const BASE_TASK_PTS = 15;
-        const STAR_BONUS_PTS = 5;
-        const SUBTASK_PTS = 5;
-        const COMPLEX_TASK_BONUS = 10;
-        const MILESTONE_STEP = 50;
-
-        let state = loadState();
-
-        function loadState() {
-          try {
-            const raw = localStorage.getItem(POINTS_KEY);
-            if (raw) {
-              const parsed = JSON.parse(raw);
-              return {
-                bonusPoints: Number(parsed.bonusPoints) || 0,
-                celebratedKeys: Array.isArray(parsed.celebratedKeys)
-                  ? parsed.celebratedKeys
-                  : [],
-              };
-            }
-          } catch (_) {}
-          return { bonusPoints: 0, celebratedKeys: [] };
-        }
-
-        function saveState() {
-          try {
-            localStorage.setItem(POINTS_KEY, JSON.stringify(state));
-          } catch (_) {}
-        }
-
-        function spawnFloatingPoints(x, y, text) {
-          const el = document.createElement("div");
-          el.className = "floating-points";
-          el.textContent = text;
-          el.style.left = `${Math.max(24, Math.min(window.innerWidth - 110, x))}px`;
-          el.style.top = `${Math.max(24, y - 10)}px`;
-          document.body.appendChild(el);
-          setTimeout(() => el.remove(), 1150);
-        }
-
-        function launchConfetti() {
-          const layer = document.getElementById("confettiLayer");
-          if (!layer) return;
-          const colors = [
-            "#2EC4B6",
-            "#FF8A7A",
-            "#9B87F5",
-            "#FFD166",
-            "#72EFDD",
-            "#F7A8B8",
-          ];
-          for (let i = 0; i < 48; i++) {
-            const piece = document.createElement("span");
-            piece.className = "confetti-piece";
-            piece.style.left = `${Math.random() * 100}%`;
-            piece.style.backgroundColor = colors[i % colors.length];
-            piece.style.animationDelay = `${Math.random() * 0.55}s`;
-            piece.style.animationDuration = `${2.2 + Math.random() * 1.4}s`;
-            piece.style.transform = `rotate(${Math.random() * 360}deg)`;
-            layer.appendChild(piece);
-            setTimeout(() => piece.remove(), 3800);
-          }
-        }
-
-        function showTreatModal(reasonText, detailText) {
-          const modal = document.getElementById("treatModal");
-          const reasonEl = document.getElementById("treatReasonBadge");
-          const descEl = document.getElementById("treatModalDesc");
-          if (!modal) return;
-          if (reasonEl && reasonText) reasonEl.textContent = reasonText;
-          if (descEl && detailText) descEl.textContent = detailText;
-          modal.classList.remove("hidden");
-          launchConfetti();
-        }
-
-        function pulsePointsPill() {
-          const pill = document.getElementById("pointsPill");
-          if (!pill) return;
-          pill.classList.remove("points-bump");
-          void pill.offsetWidth;
-          pill.classList.add("points-bump");
-        }
-
-        function computeTaskCardPoints(card) {
-          const subtasks = Array.from(card.querySelectorAll(".subtask-item"));
-          const isStarred = Boolean(card.querySelector(".star-btn.active"));
-          const isComplex = subtasks.length >= 2;
-          const mainCb = card.querySelector(
-            '.task-main-left input[type="checkbox"]'
-          );
-          const mainDone = Boolean(mainCb && mainCb.checked);
-
-          let earned = 0;
-          let possible = BASE_TASK_PTS + (isStarred ? STAR_BONUS_PTS : 0);
-
-          if (mainDone) {
-            earned += possible;
-          }
-
-          let doneSubCount = 0;
-          subtasks.forEach((sub) => {
-            possible += SUBTASK_PTS;
-            const cb = sub.querySelector('input[type="checkbox"]');
-            if (cb && cb.checked) {
-              earned += SUBTASK_PTS;
-              doneSubCount++;
-            }
-          });
-
-          if (isComplex) {
-            possible += COMPLEX_TASK_BONUS;
-            if (mainDone && doneSubCount === subtasks.length) {
-              earned += COMPLEX_TASK_BONUS;
-            }
-          }
-
-          return {
-            earned,
-            possible,
-            isComplex,
-            isStarred,
-            subtaskCount: subtasks.length,
-            doneSubCount,
-            mainDone,
-          };
-        }
-
-        let isDecorating = false;
-
-        function decorateAndSyncPoints(triggerCelebrationCheck = false) {
-          if (isDecorating) return;
-          isDecorating = true;
-
-          try {
-            const tasksList = document.getElementById("tasksList");
-            if (!tasksList) return;
-
-            const cards = Array.from(tasksList.querySelectorAll(".task-card"));
-            let todayEarned = 0;
-            let completedComplexTasks = 0;
-            let completedTasksCount = 0;
-
-            cards.forEach((card, idx) => {
-              card.style.setProperty("--stagger", `${Math.min(idx, 8) * 45}ms`);
-              const stats = computeTaskCardPoints(card);
-              todayEarned += stats.earned;
-              if (stats.mainDone) completedTasksCount++;
-              if (
-                stats.isComplex &&
-                stats.mainDone &&
-                stats.doneSubCount === stats.subtaskCount
-              ) {
-                completedComplexTasks++;
-              }
-
-              // הוספת תגית נקודות לכרטיס משימה
-              const actions = card.querySelector(".task-actions");
-              if (actions) {
-                let badge = actions.querySelector(".task-pts-badge");
-                if (!badge) {
-                  badge = document.createElement("span");
-                  badge.className = "task-pts-badge";
-                  actions.prepend(badge);
-                }
-                const allDone =
-                  stats.mainDone && stats.doneSubCount === stats.subtaskCount;
-                badge.classList.toggle("earned", allDone);
-                badge.classList.toggle("complex", stats.isComplex && !allDone);
-                badge.textContent = allDone
-                  ? `✓ +${stats.possible} נק׳`
-                  : stats.isComplex
-                    ? `⚡ ${stats.possible} נק׳`
-                    : `+${stats.possible} נק׳`;
-              }
-
-              // הוספת תגית נקודות לכל תת-משימה
-              const subItems = Array.from(
-                card.querySelectorAll(".subtask-item")
-              );
-              subItems.forEach((sub) => {
-                const cb = sub.querySelector('input[type="checkbox"]');
-                const done = Boolean(cb && cb.checked);
-                let subBadge = sub.querySelector(".subtask-pts-badge");
-                if (!subBadge) {
-                  subBadge = document.createElement("span");
-                  subBadge.className = "subtask-pts-badge";
-                  const delBtn = sub.querySelector(".delete-btn");
-                  if (delBtn) {
-                    sub.insertBefore(subBadge, delBtn);
-                  } else {
-                    sub.appendChild(subBadge);
-                  }
-                }
-                subBadge.classList.toggle("earned", done);
-                subBadge.textContent = done
-                  ? `✓ +${SUBTASK_PTS}`
-                  : `+${SUBTASK_PTS} נק׳`;
-              });
-            });
-
-            const totalDisplay = document.getElementById("totalPointsDisplay");
-            const todayChip = document.getElementById("todayPointsChip");
-            const milestoneHint = document.getElementById("milestoneHint");
-
-            const displayTotal = todayEarned + state.bonusPoints;
-            if (totalDisplay) totalDisplay.textContent = displayTotal;
-            if (todayChip)
-              todayChip.textContent = `🌟 היום: ${todayEarned} נק׳`;
-
-            const nextMilestone =
-              (Math.floor(todayEarned / MILESTONE_STEP) + 1) * MILESTONE_STEP;
-            const remaining = Math.max(0, nextMilestone - todayEarned);
-            if (milestoneHint) {
-              milestoneHint.textContent =
-                todayEarned >= MILESTONE_STEP && remaining === MILESTONE_STEP
-                  ? `הגעת ל-${todayEarned} נק׳! 🎁`
-                  : `עוד ${remaining} נק׳ לפינוק 🎁`;
-            }
-
-            if (triggerCelebrationCheck) {
-              const dateSub =
-                document.getElementById("currentDateSub")?.textContent ||
-                "today";
-              const milestoneLevel = Math.floor(todayEarned / MILESTONE_STEP);
-
-              if (milestoneLevel >= 1) {
-                const mKey = `${dateSub}_pts_${milestoneLevel * MILESTONE_STEP}`;
-                if (!state.celebratedKeys.includes(mKey)) {
-                  state.celebratedKeys.push(mKey);
-                  saveState();
-                  showTreatModal(
-                    `🏆 צברת ${milestoneLevel * MILESTONE_STEP} נקודות למידה!`,
-                    `עמדת בכמות משימות מורכבת ומרשימה (${completedTasksCount} משימות הושלמו). המוח שלך עבד מצוין — לכי תפנקי את עצמך במשהו!`
-                  );
-                  return;
-                }
-              }
-
-              if (completedComplexTasks >= 1) {
-                const cKey = `${dateSub}_complex_${completedComplexTasks}`;
-                if (!state.celebratedKeys.includes(cKey)) {
-                  state.celebratedKeys.push(cKey);
-                  saveState();
-                  showTreatModal(
-                    "⚡ השלמת משימה מורכבת במלואה!",
-                    `פירקת משימה מורכבת לצעדים והשלמת את כולה (${todayEarned} נק׳ היום). מגיע לך לעצור רגע — לכי תפנקי את עצמך במשהו!`
-                  );
-                }
-              }
-            }
-          } finally {
-            isDecorating = false;
-          }
-        }
-
-        // האזנה ללחיצות על תיבות סימון (Capture Phase) להצגת אנימציית נקודות
-        document.addEventListener(
-          "click",
-          function (e) {
-            const target = e.target;
-            if (
-              target &&
-              target.matches &&
-              target.matches('input[type="checkbox"]')
-            ) {
-              const isInsideTasks =
-                target.closest("#tasksList") || target.closest("#tunnelView");
-              if (!isInsideTasks) return;
-
-              if (target.checked) {
-                const rect = target.getBoundingClientRect();
-                const isSubtask = Boolean(target.closest(".subtask-item"));
-                const card = target.closest(".task-card");
-                const isStarred = Boolean(
-                  card && card.querySelector(".star-btn.active")
-                );
-                const pts = isSubtask
-                  ? SUBTASK_PTS
-                  : BASE_TASK_PTS + (isStarred ? STAR_BONUS_PTS : 0);
-
-                spawnFloatingPoints(
-                  rect.left + rect.width / 2,
-                  rect.top,
-                  `+${pts} נק׳ ✨`
-                );
-                pulsePointsPill();
-
-                setTimeout(() => decorateAndSyncPoints(true), 80);
-              } else {
-                setTimeout(() => decorateAndSyncPoints(false), 80);
-              }
-            }
-          },
-          true
-        );
-
-        // סגירת חלונית הפינוק ובחירת צ'יפ פינוק
-        document
-          .getElementById("btnCloseTreatModal")
-          ?.addEventListener("click", () => {
-            document.getElementById("treatModal")?.classList.add("hidden");
-          });
-
-        document.getElementById("treatModal")?.addEventListener("click", (e) => {
-          if (e.target.id === "treatModal") {
-            e.target.classList.add("hidden");
-          }
-          if (e.target.classList.contains("treat-chip")) {
-            document
-              .querySelectorAll(".treat-chip")
-              .forEach((c) => c.classList.remove("selected"));
-            e.target.classList.add("selected");
-          }
-        });
-
-        // מעקב אחר שינויים ברשימת המשימות
-        const observer = new MutationObserver(() => {
-          decorateAndSyncPoints(false);
-        });
-
-        window.addEventListener("DOMContentLoaded", () => {
-          const tasksList = document.getElementById("tasksList");
-          if (tasksList) {
-            observer.observe(tasksList, { childList: true, subtree: true });
-          }
-          decorateAndSyncPoints(false);
-        });
-
-        setTimeout(() => decorateAndSyncPoints(false), 250);
-      })();
-    </script>
   </body>
 </html>

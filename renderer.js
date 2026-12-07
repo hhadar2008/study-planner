@@ -1,16 +1,73 @@
 const STORAGE_KEY = "study_planner_pwa_v1";
 
+/* ==================== קבועים ==================== */
+const CATEGORIES = [
+  { id: "study", label: "לימוד", icon: "i-book" },
+  { id: "write", label: "סיכום וכתיבה", icon: "i-pen" },
+  { id: "practice", label: "תרגול ומבחנים", icon: "i-target" },
+  { id: "personal", label: "אישי", icon: "i-user" },
+  { id: "health", label: "מנוחה ובריאות", icon: "i-heart" },
+];
+
+const POINTS = { task: 10, sub: 3, focus: 15, dayBonus: 20, comeback: 5 };
+const FOCUS_BLOCK = 25 * 60;
+
+const DEFAULT_REWARDS = [
+  { title: "כוס קפה טובה בבית הקפה האהוב", cost: 100 },
+  { title: "ערב סרט בלי רגשות אשמה", cost: 250 },
+  { title: "ארוחה טובה בחוץ", cost: 450 },
+  { title: "קנייה קטנה שרצית מזמן", cost: 700 },
+  { title: "יום חופש מלא מלימודים", cost: 1000 },
+  { title: "יום כיף עם חברות", cost: 1500 },
+];
+
+const TREAT_MESSAGES = [
+  "עבדת קשה בתקופה האחרונה. מגיע לך פינוק, באמת.",
+  "אחרי תקופה לא קלה, זה הזמן לעצור לרגע ולפנק את עצמך.",
+  "ההתמדה שלך הביאה אותך עד לכאן. תיהני מזה בלב שלם.",
+  "לא ויתרת גם כשהיה קשה. הפינוק הזה הוא שלך.",
+  "צעד אחרי צעד, בלי רעש. הגיע הזמן לחגוג קצת.",
+];
+
+const SMALL_WINS = [
+  "יופי של התקדמות, ממשיכים ככה.",
+  "עוד צעד קטן מאחורייך.",
+  "רואים את ההשקעה. כל הכבוד.",
+  "הקצב שלך מצוין היום.",
+];
+
+const DAY_LINES = [
+  "משימה אחת בכל פעם. זה מספיק.",
+  "התחלה קטנה עדיפה על תוכנית מושלמת.",
+  "מה הצעד הכי קטן שאפשר לעשות עכשיו?",
+  "היום לא צריך להיות מושלם, רק להתקדם.",
+];
+
+const HEBREW_DAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
+const HEBREW_MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
+
+/* ==================== מצב ==================== */
 let appData = {
   days: {},
   parkingLot: [],
   darkMode: false,
+  points: 0,
+  pointsLog: [],
+  pointsByDay: {},
+  focus: {},
+  rewards: [],
+  lastCat: "study",
+  lastActive: null,
 };
 
 let selectedDate = new Date();
 let selectedYear = selectedDate.getFullYear();
 let tunnelTaskId = null;
+let activeFilter = "all";
+let currentView = "daily";
+let pendingRewards = [];
 
-// מצב טיימר לימודים
+// טיימר
 let timerMode = "flow";
 let timerRunning = false;
 let timerInterval = null;
@@ -19,35 +76,35 @@ let flowBreakLimit = 50 * 60;
 let countdownMinutes = 50;
 let remainingSeconds = 50 * 60;
 
-const HEBREW_DAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
-const HEBREW_MONTHS = [
-  "ינואר",
-  "פברואר",
-  "מרץ",
-  "אפריל",
-  "מאי",
-  "יוני",
-  "יולי",
-  "אוגוסט",
-  "ספטמבר",
-  "אוקטובר",
-  "נובמבר",
-  "דצמבר",
-];
+const $ = (id) => document.getElementById(id);
+const icon = (name, cls = "ic") => `<svg class="${cls}"><use href="#${name}"/></svg>`;
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const uid = () => String(Date.now()) + Math.random().toString(36).slice(2, 6);
 
+/* ==================== אחסון ==================== */
 function loadData() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw);
+      const p = JSON.parse(raw);
       appData = {
-        days: parsed.days || {},
-        parkingLot: parsed.parkingLot || [],
-        darkMode: Boolean(parsed.darkMode),
+        days: p.days || {},
+        parkingLot: p.parkingLot || [],
+        darkMode: Boolean(p.darkMode),
+        points: Number(p.points) || 0,
+        pointsLog: p.pointsLog || [],
+        pointsByDay: p.pointsByDay || {},
+        focus: p.focus || {},
+        rewards: p.rewards || [],
+        lastCat: p.lastCat || "study",
+        lastActive: p.lastActive || null,
       };
     }
   } catch (err) {
     console.error("Failed to load from localStorage:", err);
+  }
+  if (!appData.rewards.length) {
+    appData.rewards = DEFAULT_REWARDS.map((r) => ({ id: uid(), ...r, notified: false, claimed: false }));
   }
 }
 
@@ -59,6 +116,7 @@ function persist() {
   }
 }
 
+/* ==================== עזרים ==================== */
 function sendBrowserNotification(title, body) {
   if (!("Notification" in window)) return;
   if (Notification.permission === "granted") {
@@ -81,18 +139,16 @@ function formatClock(totalSeconds) {
 }
 
 function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+  return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function getDayRecord(dateKey) {
-  if (!appData.days[dateKey]) {
-    appData.days[dateKey] = { tasks: [] };
-  }
+  if (!appData.days[dateKey]) appData.days[dateKey] = { tasks: [] };
   return appData.days[dateKey];
+}
+
+function getCat(id) {
+  return CATEGORIES.find((c) => c.id === id) || CATEGORIES[0];
 }
 
 function calculateTaskProgress(task) {
@@ -103,66 +159,296 @@ function calculateTaskProgress(task) {
   return task.done ? 100 : 0;
 }
 
-// לוגיקת טיימר לימודים
+function daysBetween(aKey, bKey) {
+  const [ay, am, ad] = aKey.split("-").map(Number);
+  const [by, bm, bd] = bKey.split("-").map(Number);
+  return Math.round((new Date(by, bm - 1, bd) - new Date(ay, am - 1, ad)) / 86400000);
+}
+
+function calcStreak() {
+  const d = new Date();
+  const hasDone = (date) =>
+    (appData.days[formatDateKey(date)]?.tasks || []).some((t) => calculateTaskProgress(t) === 100);
+  if (!hasDone(d)) d.setDate(d.getDate() - 1);
+  let streak = 0;
+  while (hasDone(d) && streak < 3650) {
+    streak++;
+    d.setDate(d.getDate() - 1);
+  }
+  return streak;
+}
+
+function sortedRewards() {
+  return [...appData.rewards].sort((a, b) => a.cost - b.cost);
+}
+
+function nextReward() {
+  return sortedRewards().find((r) => appData.points < r.cost) || null;
+}
+
+/* ==================== אנימציות ==================== */
+function showToast(text, iconName = "i-sparkles") {
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.innerHTML = `<span class="t-ic">${icon(iconName)}</span><span>${escapeHtml(text)}</span>`;
+  $("toastStack").appendChild(el);
+  setTimeout(() => {
+    el.classList.add("out");
+    setTimeout(() => el.remove(), 380);
+  }, 3400);
+}
+
+function floatPoints(amount, originEl) {
+  const el = document.createElement("div");
+  el.className = "float-points" + (amount < 0 ? " minus" : "");
+  el.textContent = (amount > 0 ? "+" : "") + amount;
+  let x = window.innerWidth / 2;
+  let y = window.innerHeight / 2;
+  if (originEl && originEl.getBoundingClientRect) {
+    const r = originEl.getBoundingClientRect();
+    if (r.width) {
+      x = r.left + r.width / 2;
+      y = r.top;
+    }
+  }
+  el.style.left = x - 14 + "px";
+  el.style.top = y - 10 + "px";
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1150);
+}
+
+function popNumber(el) {
+  if (!el) return;
+  el.classList.remove("pop");
+  void el.offsetWidth;
+  el.classList.add("pop");
+}
+
+const confettiCanvas = $("confetti");
+const cctx = confettiCanvas.getContext("2d");
+let confettiParts = [];
+let confettiRunning = false;
+
+function launchConfetti(count = 140) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  confettiCanvas.width = window.innerWidth;
+  confettiCanvas.height = window.innerHeight;
+  const colors = ["#3b82f6", "#d98a0b", "#18a058", "#7c4dde", "#db3a7d", "#f3b341"];
+  for (let i = 0; i < count; i++) {
+    confettiParts.push({
+      x: window.innerWidth / 2 + (Math.random() - 0.5) * 200,
+      y: window.innerHeight * 0.38,
+      vx: (Math.random() - 0.5) * 14,
+      vy: -Math.random() * 13 - 4,
+      size: Math.random() * 7 + 4,
+      rot: Math.random() * Math.PI,
+      vr: (Math.random() - 0.5) * 0.3,
+      color: pick(colors),
+      life: 0,
+      shape: Math.random() > 0.5 ? "rect" : "circle",
+    });
+  }
+  if (!confettiRunning) {
+    confettiRunning = true;
+    requestAnimationFrame(tickConfetti);
+  }
+}
+
+function tickConfetti() {
+  cctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+  confettiParts.forEach((p) => {
+    p.vy += 0.32;
+    p.vx *= 0.99;
+    p.x += p.vx;
+    p.y += p.vy;
+    p.rot += p.vr;
+    p.life++;
+    cctx.save();
+    cctx.translate(p.x, p.y);
+    cctx.rotate(p.rot);
+    cctx.globalAlpha = Math.max(0, 1 - p.life / 160);
+    cctx.fillStyle = p.color;
+    if (p.shape === "rect") cctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+    else {
+      cctx.beginPath();
+      cctx.arc(0, 0, p.size / 3, 0, Math.PI * 2);
+      cctx.fill();
+    }
+    cctx.restore();
+  });
+  confettiParts = confettiParts.filter((p) => p.life < 160 && p.y < confettiCanvas.height + 40);
+  if (confettiParts.length) requestAnimationFrame(tickConfetti);
+  else {
+    confettiRunning = false;
+    cctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+  }
+}
+
+/* ==================== מערכת נקודות ==================== */
+function addPoints(amount, reason, opts = {}) {
+  if (!amount) return;
+  const before = appData.points;
+  appData.points = Math.max(0, appData.points + amount);
+  const todayKey = formatDateKey(new Date());
+  appData.pointsByDay[todayKey] = (appData.pointsByDay[todayKey] || 0) + amount;
+  appData.pointsLog.unshift({
+    id: uid(),
+    amount,
+    reason,
+    icon: opts.icon || "i-check",
+    tone: opts.tone || "blue",
+    ts: Date.now(),
+  });
+  appData.pointsLog = appData.pointsLog.slice(0, 80);
+
+  floatPoints(amount, opts.origin);
+  const mini = $("pointsMini");
+  mini.classList.remove("bump");
+  void mini.offsetWidth;
+  mini.classList.add("bump");
+
+  if (amount > 0) {
+    const unlockedNow = checkRewards();
+    if (!unlockedNow && Math.floor(before / 50) < Math.floor(appData.points / 50)) {
+      showToast(`${appData.points} נקודות. ${pick(SMALL_WINS)}`, "i-trophy");
+    }
+  }
+}
+
+function checkRewards() {
+  let any = false;
+  sortedRewards().forEach((r) => {
+    if (appData.points >= r.cost && !r.notified) {
+      r.notified = true;
+      pendingRewards.push(r);
+      any = true;
+    }
+  });
+  if (any) setTimeout(showNextRewardModal, 450);
+  return any;
+}
+
+function showNextRewardModal() {
+  if (!$("rewardModal").classList.contains("hidden")) return;
+  const r = pendingRewards.shift();
+  if (!r) return;
+  $("rewardKicker").innerHTML = `${icon("i-sparkles")} הגעת ל-${r.cost} נקודות`;
+  $("rewardTitle").textContent = "מגיע לך פינוק";
+  $("rewardMsg").textContent = pick(TREAT_MESSAGES);
+  $("rewardChip").innerHTML = `${icon("i-gift")} ${escapeHtml(r.title)}`;
+  $("rewardModal").dataset.rewardId = r.id;
+  $("rewardModal").classList.remove("hidden");
+  launchConfetti();
+  sendBrowserNotification("מגיע לך פינוק", `${r.title}. ${pick(TREAT_MESSAGES)}`);
+}
+
+function closeRewardModal(claim) {
+  const id = $("rewardModal").dataset.rewardId;
+  const r = appData.rewards.find((x) => x.id === id);
+  if (r && claim) r.claimed = true;
+  $("rewardModal").classList.add("hidden");
+  persist();
+  renderAll();
+  if (pendingRewards.length) setTimeout(showNextRewardModal, 400);
+}
+
+// מסנכרן נקודות של משימה ותת-משימות לפי מצב הסימון
+function syncTaskAwards(task, dayRecord, origin) {
+  let delta = 0;
+  if (task.done && !task.awarded) { delta += POINTS.task; task.awarded = true; }
+  if (!task.done && task.awarded) { delta -= POINTS.task; task.awarded = false; }
+  (task.subtasks || []).forEach((s) => {
+    if (s.done && !s.awarded) { delta += POINTS.sub; s.awarded = true; }
+    if (!s.done && s.awarded) { delta -= POINTS.sub; s.awarded = false; }
+  });
+  if (delta) {
+    addPoints(delta, delta > 0 ? `הושלם: ${task.title}` : `בוטל סימון: ${task.title}`, {
+      icon: getCat(task.category).icon,
+      tone: delta > 0 ? "green" : "pink",
+      origin,
+    });
+  }
+
+  const tasks = dayRecord.tasks;
+  const allDone = tasks.length >= 3 && tasks.every((t) => calculateTaskProgress(t) === 100);
+  if (allDone && !dayRecord.bonus) {
+    dayRecord.bonus = true;
+    setTimeout(() => {
+      addPoints(POINTS.dayBonus, "בונוס: כל משימות היום הושלמו", { icon: "i-trophy", tone: "amber" });
+      showToast("סגרת את כל המשימות של היום. איזה יום!", "i-trophy");
+      launchConfetti(90);
+      persist();
+      renderAll();
+    }, 500);
+  } else if (!allDone && dayRecord.bonus) {
+    dayRecord.bonus = false;
+    addPoints(-POINTS.dayBonus, "בונוס יום בוטל", { icon: "i-trophy", tone: "pink" });
+  }
+}
+
+/* ==================== טיימר ==================== */
 function updateTimerUI() {
-  const secondsToShow =
-    timerMode === "flow" ? elapsedSeconds : remainingSeconds;
+  const secondsToShow = timerMode === "flow" ? elapsedSeconds : remainingSeconds;
   const formatted = formatClock(secondsToShow);
+  $("timerDisplay").textContent = formatted;
+  $("tunnelTimerDisplay").textContent = formatted;
+  $("timerDot").classList.toggle("running", timerRunning);
 
-  document.getElementById("timerDisplay").textContent = formatted;
-  document.getElementById("tunnelTimerDisplay").textContent = formatted;
-
-  const mainBtn = document.getElementById("btnTimerToggle");
-  const tunnelBtn = document.getElementById("btnTunnelTimerToggle");
-
+  const mainBtn = $("btnTimerToggle");
+  const tunnelBtn = $("btnTunnelTimerToggle");
   if (timerRunning) {
-    mainBtn.textContent = "השהיה";
+    mainBtn.innerHTML = `${icon("i-pause")} השהיה`;
     tunnelBtn.textContent = "השהיה";
   } else {
-    mainBtn.textContent =
-      secondsToShow > 0 && timerMode === "flow" ? "המשיכי" : "התחילי ללמוד";
+    const label = secondsToShow > 0 && timerMode === "flow" ? "המשיכי" : "התחילי ללמוד";
+    mainBtn.innerHTML = `${icon("i-play")} ${label}`;
     tunnelBtn.textContent = "התחילי";
+  }
+}
+
+function tickFocus() {
+  const key = formatDateKey(new Date());
+  appData.focus[key] = (appData.focus[key] || 0) + 1;
+  if (appData.focus[key] % FOCUS_BLOCK === 0) {
+    addPoints(POINTS.focus, "25 דקות מיקוד", { icon: "i-clock", tone: "green", origin: $("timerDisplay") });
+    persist();
+    renderStats();
+  } else if (appData.focus[key] % 15 === 0) {
+    persist();
+    if (currentView === "daily") renderStats();
   }
 }
 
 function setTimerRunning(running) {
   timerRunning = running;
-
   if (timerInterval) {
     clearInterval(timerInterval);
     timerInterval = null;
   }
-
   if (timerRunning) {
     timerInterval = setInterval(() => {
+      tickFocus();
       if (timerMode === "flow") {
         elapsedSeconds += 1;
         if (elapsedSeconds === flowBreakLimit) {
-          triggerBreakReminder(
-            `עבדת ברצף ${Math.round(elapsedSeconds / 60)} דקות — זמן טוב להפסקה קצרה של 5–10 דקות.`,
-          );
+          triggerBreakReminder(`עבדת ברצף ${Math.round(elapsedSeconds / 60)} דקות. זה זמן טוב להפסקה קצרה של 5 עד 10 דקות.`);
         }
       } else {
-        if (remainingSeconds > 0) {
-          remainingSeconds -= 1;
-        }
+        if (remainingSeconds > 0) remainingSeconds -= 1;
         if (remainingSeconds === 0) {
           setTimerRunning(false);
-          triggerBreakReminder(
-            `סיימת סשן של ${countdownMinutes} דקות! קחי הפסקה קצרה להתרעננות.`,
-          );
+          triggerBreakReminder(`סיימת סשן של ${countdownMinutes} דקות! קחי הפסקה קצרה להתרעננות.`);
         }
       }
       updateTimerUI();
     }, 1000);
   }
-
   updateTimerUI();
 }
 
 function triggerBreakReminder(message) {
-  document.getElementById("breakBannerText").textContent = message;
-  document.getElementById("breakBanner").classList.remove("hidden");
+  $("breakBannerText").textContent = message;
+  $("breakBanner").classList.remove("hidden");
   sendBrowserNotification("זמן להפסקה קצרה", message);
 }
 
@@ -171,49 +457,33 @@ function resetTimer() {
   elapsedSeconds = 0;
   flowBreakLimit = 50 * 60;
   remainingSeconds = countdownMinutes * 60;
-  document.getElementById("breakBanner").classList.add("hidden");
+  $("breakBanner").classList.add("hidden");
   updateTimerUI();
 }
 
-document.getElementById("btnTimerToggle").addEventListener("click", () => {
-  setTimerRunning(!timerRunning);
-});
+$("btnTimerToggle").addEventListener("click", () => setTimerRunning(!timerRunning));
+$("btnTunnelTimerToggle").addEventListener("click", () => setTimerRunning(!timerRunning));
+$("btnTimerReset").addEventListener("click", resetTimer);
 
-document
-  .getElementById("btnTunnelTimerToggle")
-  .addEventListener("click", () => {
-    setTimerRunning(!timerRunning);
-  });
-
-document.getElementById("btnTimerReset").addEventListener("click", () => {
-  resetTimer();
-});
-
-document.getElementById("timerModeSelect").addEventListener("change", (e) => {
+$("timerModeSelect").addEventListener("change", (e) => {
   timerMode = e.target.value;
-  document
-    .getElementById("countdownPresets")
-    .classList.toggle("hidden", timerMode !== "countdown");
+  $("countdownPresets").classList.toggle("hidden", timerMode !== "countdown");
   resetTimer();
 });
 
-document.getElementById("countdownPresets").addEventListener("click", (e) => {
+$("countdownPresets").addEventListener("click", (e) => {
   const btn = e.target.closest(".preset-btn");
   if (!btn) return;
-  document
-    .querySelectorAll(".preset-btn")
-    .forEach((b) => b.classList.remove("active"));
+  document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
   btn.classList.add("active");
   countdownMinutes = Number(btn.dataset.mins);
   resetTimer();
 });
 
-document.getElementById("btnTakeBreak").addEventListener("click", () => {
-  resetTimer();
-});
+$("btnTakeBreak").addEventListener("click", resetTimer);
 
-document.getElementById("btnSnoozeBreak").addEventListener("click", () => {
-  document.getElementById("breakBanner").classList.add("hidden");
+$("btnSnoozeBreak").addEventListener("click", () => {
+  $("breakBanner").classList.add("hidden");
   if (timerMode === "flow") {
     flowBreakLimit = elapsedSeconds + 15 * 60;
   } else {
@@ -223,346 +493,430 @@ document.getElementById("btnSnoozeBreak").addEventListener("click", () => {
   updateTimerUI();
 });
 
-// רינדור הממשקים
+/* ==================== רינדור ==================== */
 function renderAll() {
   document.body.classList.toggle("dark", Boolean(appData.darkMode));
-  document.getElementById("btnToggleTheme").textContent = appData.darkMode
-    ? "מצב בהיר"
-    : "מצב כהה";
-  document.getElementById("parkingBadge").textContent =
-    appData.parkingLot.length;
+  $("parkingBadge").textContent = appData.parkingLot.length;
+  $("sidePoints").textContent = appData.points;
+  $("navRewardDot").classList.toggle("hidden", !appData.rewards.some((r) => appData.points >= r.cost && !r.claimed));
 
+  renderGreeting();
   renderDailyView();
   renderYearlyView();
+  renderRewardsView();
   renderParkingLot();
   renderTunnelView();
   updateTimerUI();
+}
+
+function renderGreeting() {
+  const h = new Date().getHours();
+  const g = h >= 5 && h < 12 ? "בוקר טוב" : h >= 12 && h < 17 ? "צהריים טובים" : h >= 17 && h < 22 ? "ערב טוב" : "לילה טוב";
+  $("greetTitle").textContent = g;
+  if (!$("greetSub").dataset.set) {
+    $("greetSub").textContent = pick(DAY_LINES);
+    $("greetSub").dataset.set = "1";
+  }
+}
+
+function renderStats() {
+  const dateKey = formatDateKey(selectedDate);
+  const tasks = getDayRecord(dateKey).tasks;
+  const done = tasks.filter((t) => calculateTaskProgress(t) === 100).length;
+  let dailyPct = 0;
+  if (tasks.length) dailyPct = Math.round(tasks.reduce((a, t) => a + calculateTaskProgress(t), 0) / tasks.length);
+
+  const setNum = (id, val) => {
+    const el = $(id);
+    if (el.textContent !== String(val)) {
+      el.textContent = val;
+      popNumber(el.closest(".stat-num") || el);
+    }
+  };
+  setNum("statDone", done);
+  $("statTotal").textContent = tasks.length;
+  $("dailyProgressText").textContent = `${dailyPct}% מהיום`;
+  $("dailyProgressFill").style.width = `${dailyPct}%`;
+  setNum("statPointsToday", Math.max(0, appData.pointsByDay[dateKey] || 0));
+  $("statPointsTotal").textContent = `סה"כ ${appData.points} נקודות`;
+  setNum("statFocus", Math.floor((appData.focus[dateKey] || 0) / 60));
+  const streak = calcStreak();
+  setNum("statStreak", streak);
+  $("statStreakFoot").textContent = streak >= 3 ? "רצף יפה, שמרי עליו" : "כל יום עם משימה שהושלמה";
+  $("navTodayCount").textContent = getDayRecord(formatDateKey(new Date())).tasks.filter((t) => calculateTaskProgress(t) < 100).length;
+
+  const nr = nextReward();
+  if (nr) {
+    const prev = sortedRewards().filter((r) => r.cost <= appData.points).pop();
+    const base = prev ? prev.cost : 0;
+    const pct = Math.min(100, Math.round(((appData.points - base) / (nr.cost - base)) * 100));
+    $("nrTitle").textContent = `הפינוק הבא: ${nr.title}`;
+    $("nrRemain").textContent = `עוד ${nr.cost - appData.points} נקודות`;
+    $("nrFill").style.width = `${pct}%`;
+  } else {
+    $("nrTitle").textContent = "פתחת את כל הפינוקים";
+    $("nrRemain").textContent = "הוסיפי פינוק חדש";
+    $("nrFill").style.width = "100%";
+  }
+}
+
+function renderCatControls(tasks) {
+  $("catPicker").innerHTML = CATEGORIES.map(
+    (c) => `<button type="button" class="cat-chip cat-${c.id} ${appData.lastCat === c.id ? "active" : ""}" data-cat="${c.id}" role="radio" aria-checked="${appData.lastCat === c.id}">${icon(c.icon)}${c.label}</button>`,
+  ).join("");
+
+  const counts = {};
+  tasks.forEach((t) => (counts[t.category || "study"] = (counts[t.category || "study"] || 0) + 1));
+  const used = CATEGORIES.filter((c) => counts[c.id]);
+  if (used.length < 2) {
+    $("catFilter").classList.add("hidden");
+    activeFilter = "all";
+    return;
+  }
+  $("catFilter").classList.remove("hidden");
+  $("catFilter").innerHTML =
+    `<button type="button" class="cat-chip ${activeFilter === "all" ? "active" : ""}" style="--c: var(--text); --c-soft: var(--surface-3)" data-filter="all">הכול <span class="cnt">${tasks.length}</span></button>` +
+    used
+      .map((c) => `<button type="button" class="cat-chip cat-${c.id} ${activeFilter === c.id ? "active" : ""}" data-filter="${c.id}">${icon(c.icon)}${c.label} <span class="cnt">${counts[c.id]}</span></button>`)
+      .join("");
+}
+
+function subtaskHtml(task, sub, big = false) {
+  return `
+    <li class="subtask-item" ${big ? 'style="font-size:18px;padding:6px 8px;"' : ""}>
+      <label class="subtask-left">
+        <input type="checkbox" data-action="toggle-sub" data-task-id="${task.id}" data-sub-id="${sub.id}" ${sub.done ? "checked" : ""} />
+        <span class="${sub.done ? "completed-text" : ""}">${escapeHtml(sub.title)}</span>
+      </label>
+      ${big ? "" : `<button class="icon-btn danger" data-action="delete-sub" data-task-id="${task.id}" data-sub-id="${sub.id}" title="מחיקת צעד">${icon("i-x")}</button>`}
+    </li>`;
 }
 
 function renderDailyView() {
   const dateKey = formatDateKey(selectedDate);
   const todayKey = formatDateKey(new Date());
   const dayName = HEBREW_DAYS[selectedDate.getDay()];
-  const fullDate = `${selectedDate.getDate()} ב${HEBREW_MONTHS[selectedDate.getMonth()]} ${selectedDate.getFullYear()}`;
+  $("currentDateTitle").textContent = dateKey === todayKey ? `היום, יום ${dayName}` : `יום ${dayName}`;
+  $("currentDateSub").textContent = `${selectedDate.getDate()} ב${HEBREW_MONTHS[selectedDate.getMonth()]} ${selectedDate.getFullYear()}`;
+  $("btnGoToday").classList.toggle("hidden", dateKey === todayKey);
 
-  document.getElementById("currentDateTitle").textContent =
-    dateKey === todayKey ? `היום — יום ${dayName}` : `יום ${dayName}`;
-  document.getElementById("currentDateSub").textContent = fullDate;
+  const tasks = getDayRecord(dateKey).tasks;
+  renderStats();
+  renderCatControls(tasks);
 
-  const dayRecord = getDayRecord(dateKey);
-  const tasks = dayRecord.tasks;
-
-  let dailyPct = 0;
-  if (tasks.length > 0) {
-    const sum = tasks.reduce((acc, t) => acc + calculateTaskProgress(t), 0);
-    dailyPct = Math.round(sum / tasks.length);
-  }
-  document.getElementById("dailyProgressText").textContent = `${dailyPct}%`;
-  document.getElementById("dailyProgressFill").style.width = `${dailyPct}%`;
-
-  const spotlightEl = document.getElementById("spotlightContent");
+  const spotlightEl = $("spotlightContent");
   const topTask = tasks.find((t) => t.isTopPriority);
   if (topTask) {
+    const c = getCat(topTask.category);
     spotlightEl.className = "spotlight-task-title";
     spotlightEl.innerHTML = `
-      <span class="${topTask.done ? "completed-text" : ""}">${escapeHtml(topTask.title)}</span>
-      <button class="btn btn-sm btn-ghost" data-action="tunnel" data-id="${topTask.id}">התמקדי עכשיו</button>
-    `;
+      <span style="display:flex;align-items:center;gap:10px" class="cat-${c.id}">
+        <span class="task-cat-icon">${icon(c.icon)}</span>
+        <span class="${topTask.done ? "completed-text" : ""}">${escapeHtml(topTask.title)}</span>
+      </span>
+      <button class="btn btn-sm btn-dark" data-action="tunnel" data-id="${topTask.id}">${icon("i-target")} התמקדי עכשיו</button>`;
   } else {
     spotlightEl.className = "spotlight-empty";
-    spotlightEl.textContent =
-      "לחצי על הכוכב (☆) ליד משימה כדי להצמיד אותה לכאן כמוקד המרכזי להיום.";
+    spotlightEl.textContent = "לחצי על הכוכב ליד משימה כדי להצמיד אותה לכאן כמוקד המרכזי להיום.";
   }
 
-  const listEl = document.getElementById("tasksList");
+  const listEl = $("tasksList");
+  const visible = tasks.filter((t) => activeFilter === "all" || (t.category || "study") === activeFilter);
   if (tasks.length === 0) {
     listEl.innerHTML = `
       <div class="empty-state">
-        אין עדיין משימות ליום הזה. הוסיפי משימה אחת למעלה ופרקי אותה לצעדים קטנים.
-      </div>
-    `;
+        ${icon("i-sparkles")}
+        <div>אין עדיין משימות ליום הזה. הוסיפי משימה אחת למעלה ופרקי אותה לצעדים קטנים.</div>
+      </div>`;
     return;
   }
 
-  listEl.innerHTML = tasks
-    .map((task) => {
+  listEl.innerHTML = visible
+    .map((task, i) => {
+      const c = getCat(task.category);
       const pct = calculateTaskProgress(task);
-      const subtasksHtml = (task.subtasks || [])
-        .map(
-          (sub) => `
-          <li class="subtask-item">
-            <label class="subtask-left">
-              <input type="checkbox" data-action="toggle-sub" data-task-id="${task.id}" data-sub-id="${sub.id}" ${sub.done ? "checked" : ""} />
-              <span class="${sub.done ? "completed-text" : ""}">${escapeHtml(sub.title)}</span>
-            </label>
-            <button class="delete-btn" data-action="delete-sub" data-task-id="${task.id}" data-sub-id="${sub.id}" title="מחק תת-משימה">✕</button>
-          </li>
-        `,
-        )
-        .join("");
-
+      const subs = task.subtasks || [];
+      const subDone = subs.filter((s) => s.done).length;
+      const potential = POINTS.task + subs.length * POINTS.sub;
       return `
-        <article class="task-card">
-          <div class="task-top">
-            <div class="task-main-left">
-              <input type="checkbox" data-action="toggle-task" data-id="${task.id}" ${task.done ? "checked" : ""} />
+      <article class="task-card cat-${c.id} ${pct === 100 ? "is-done" : ""}" data-card="${task.id}" style="animation-delay:${i * 0.04}s">
+        <div class="task-top">
+          <div class="task-main-left">
+            <input type="checkbox" data-action="toggle-task" data-id="${task.id}" ${task.done ? "checked" : ""} aria-label="סימון משימה" />
+            <span class="task-cat-icon">${icon(c.icon)}</span>
+            <div class="task-text">
               <span class="task-title ${task.done ? "completed-text" : ""}">${escapeHtml(task.title)}</span>
-            </div>
-            <div class="task-actions">
-              <button class="star-btn ${task.isTopPriority ? "active" : ""}" data-action="star" data-id="${task.id}" title="סמן כמשימה המרכזית להיום">
-                ${task.isTopPriority ? "★" : "☆"}
-              </button>
-              <button class="btn btn-sm btn-ghost" data-action="tunnel" data-id="${task.id}">מיקוד</button>
-              <button class="delete-btn" data-action="delete-task" data-id="${task.id}" title="מחק משימה">✕</button>
+              <span class="task-meta"><span class="tag">${c.label}</span>${subs.length ? `<span>${subDone}/${subs.length} צעדים</span>` : ""}<span>${potential} נק׳</span></span>
             </div>
           </div>
-
-          <div class="progress-track">
-            <div class="progress-fill" style="width: ${pct}%"></div>
+          <div class="task-actions">
+            <button class="icon-btn star ${task.isTopPriority ? "active" : ""}" data-action="star" data-id="${task.id}" title="סמני כמשימה המרכזית להיום">${icon("i-star")}</button>
+            <button class="icon-btn" data-action="tunnel" data-id="${task.id}" title="מצב מנהרה">${icon("i-target")}</button>
+            <button class="icon-btn danger" data-action="delete-task" data-id="${task.id}" title="מחיקת משימה">${icon("i-trash")}</button>
           </div>
-
-          <ul class="subtasks-list">${subtasksHtml}</ul>
-
-          <form class="add-subtask-form" data-task-id="${task.id}">
-            <input type="text" placeholder="+ הוסיפי צעד קטן (תת-משימה) ולחצי Enter..." autocomplete="off" />
-          </form>
-        </article>
-      `;
+        </div>
+        ${subs.length ? `<div class="task-progress"><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div><span>${pct}%</span></div>` : ""}
+        <ul class="subtasks-list">${subs.map((s) => subtaskHtml(task, s)).join("")}</ul>
+        <form class="add-subtask-form" data-task-id="${task.id}">
+          <input type="text" placeholder="+ הוסיפי צעד קטן (תת-משימה) ולחצי Enter" autocomplete="off" />
+        </form>
+      </article>`;
     })
     .join("");
 }
 
 function renderYearlyView() {
-  document.getElementById("yearTitle").textContent = selectedYear;
-  const grid = document.getElementById("monthsGrid");
-  const todayKey = formatDateKey(new Date());
+  $("yearTitle").textContent = selectedYear;
+  const now = new Date();
+  const todayKey = formatDateKey(now);
 
-  grid.innerHTML = HEBREW_MONTHS.map((monthName, monthIdx) => {
+  $("monthsGrid").innerHTML = HEBREW_MONTHS.map((monthName, monthIdx) => {
     const firstDay = new Date(selectedYear, monthIdx, 1).getDay();
     const daysInMonth = new Date(selectedYear, monthIdx + 1, 0).getDate();
-
-    let cells = ["א", "ב", "ג", "ד", "ה", "ו", "ש"]
-      .map((w) => `<div class="weekday-label">${w}</div>`)
-      .join("");
-
-    for (let i = 0; i < firstDay; i++) {
-      cells += `<div></div>`;
-    }
-
+    let cells = ["א", "ב", "ג", "ד", "ה", "ו", "ש"].map((w) => `<div class="weekday-label">${w}</div>`).join("");
+    for (let i = 0; i < firstDay; i++) cells += `<div></div>`;
     for (let day = 1; day <= daysInMonth; day++) {
-      const d = new Date(selectedYear, monthIdx, day);
-      const key = formatDateKey(d);
+      const key = formatDateKey(new Date(selectedYear, monthIdx, day));
       const tasks = appData.days[key]?.tasks || [];
-      let dotHtml = '<span class="day-dot"></span>';
-
-      if (tasks.length > 0) {
+      let cls = "";
+      let dot = '<span class="day-dot"></span>';
+      if (tasks.length) {
         const allDone = tasks.every((t) => calculateTaskProgress(t) === 100);
-        dotHtml = `<span class="day-dot ${allDone ? "dot-done" : "dot-active"}"></span>`;
+        cls = allDone ? "has-done" : "has-active";
+        dot = `<span class="day-dot ${allDone ? "dot-done" : "dot-active"}"></span>`;
       }
-
-      cells += `
-        <button class="day-cell ${key === todayKey ? "today" : ""}" data-date="${key}">
-          <span>${day}</span>
-          ${dotHtml}
-        </button>
-      `;
+      cells += `<button class="day-cell ${cls} ${key === todayKey ? "today" : ""}" data-date="${key}"><span>${day}</span>${dot}</button>`;
     }
-
+    const isCurrent = selectedYear === now.getFullYear() && monthIdx === now.getMonth();
     return `
-      <div class="month-card">
+      <div class="month-card ${isCurrent ? "current" : ""}" style="animation-delay:${monthIdx * 0.03}s">
         <div class="month-name">${monthName}</div>
         <div class="days-grid">${cells}</div>
-      </div>
-    `;
+      </div>`;
   }).join("");
 }
 
+function renderRewardsView() {
+  const pts = appData.points;
+  $("heroPoints").textContent = pts;
+  const list = sortedRewards();
+  const nr = nextReward();
+  const prev = list.filter((r) => r.cost <= pts).pop();
+  const base = prev ? prev.cost : 0;
+  const pct = nr ? (pts - base) / (nr.cost - base) : 1;
+  $("ringFg").style.strokeDashoffset = String(327 - 327 * Math.min(1, Math.max(0, pct)));
+
+  const unlocked = list.filter((r) => pts >= r.cost && !r.claimed).length;
+  if (nr) {
+    $("heroTitle").textContent = unlocked ? `יש לך ${unlocked === 1 ? "פינוק אחד שמחכה" : unlocked + " פינוקים שמחכים"}` : "כל צעד קטן נספר";
+    $("heroSub").textContent = `עוד ${nr.cost - pts} נקודות עד "${nr.title}".`;
+  } else {
+    $("heroTitle").textContent = "פתחת את כל הפינוקים";
+    $("heroSub").textContent = "הוסיפי פינוק חדש עם רף גבוה יותר כדי להמשיך.";
+  }
+
+  $("rewardsGrid").innerHTML = list
+    .map((r, i) => {
+      const isUnlocked = pts >= r.cost;
+      const state = r.claimed ? "claimed" : isUnlocked ? "unlocked" : "";
+      const p = Math.min(100, Math.round((pts / r.cost) * 100));
+      let action = "";
+      if (r.claimed) action = `<button class="btn btn-ghost" data-action="unclaim-reward" data-id="${r.id}">${icon("i-check")} מומש</button>`;
+      else if (isUnlocked) action = `<button class="btn btn-dark" data-action="claim-reward" data-id="${r.id}">${icon("i-gift")} מימשתי</button>`;
+      return `
+        <div class="reward-item ${state}" style="animation-delay:${i * 0.04}s">
+          <button class="icon-btn danger r-del" data-action="delete-reward" data-id="${r.id}" title="מחיקה">${icon("i-x")}</button>
+          <span class="r-icon">${icon(r.claimed ? "i-check" : isUnlocked ? "i-gift" : "i-lock")}</span>
+          <span class="r-title">${escapeHtml(r.title)}</span>
+          <span class="r-cost">${r.cost} נקודות</span>
+          ${isUnlocked ? "" : `<div class="progress-track gold"><div class="progress-fill" style="width:${p}%"></div></div>`}
+          ${action ? `<div class="r-actions">${action}</div>` : ""}
+        </div>`;
+    })
+    .join("");
+
+  const toneVar = { blue: "blue", green: "green", amber: "amber", violet: "violet", pink: "pink" };
+  $("pointsLog").innerHTML = appData.pointsLog.length
+    ? appData.pointsLog
+        .slice(0, 40)
+        .map((l) => {
+          const t = toneVar[l.tone] || "blue";
+          const when = new Date(l.ts).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+          return `
+          <li>
+            <span class="pl-ic" style="background:var(--${t}-soft);color:var(--${t})">${icon(l.icon || "i-check")}</span>
+            <span class="pl-text">${escapeHtml(l.reason)}<small>${when}</small></span>
+            <span class="pl-amt ${l.amount > 0 ? "plus" : "minus"}">${l.amount > 0 ? "+" : ""}${l.amount}</span>
+          </li>`;
+        })
+        .join("")
+    : `<li class="subtitle">עוד אין פעילות. סמני משימה ראשונה כדי לצבור נקודות.</li>`;
+}
+
 function renderTunnelView() {
-  const overlay = document.getElementById("tunnelView");
+  const overlay = $("tunnelView");
   if (!tunnelTaskId) {
     overlay.classList.add("hidden");
     return;
   }
-
-  const dateKey = formatDateKey(selectedDate);
-  const task = getDayRecord(dateKey).tasks.find((t) => t.id === tunnelTaskId);
+  const task = getDayRecord(formatDateKey(selectedDate)).tasks.find((t) => t.id === tunnelTaskId);
   if (!task) {
     tunnelTaskId = null;
     overlay.classList.add("hidden");
     return;
   }
-
   overlay.classList.remove("hidden");
+  const c = getCat(task.category);
   const pct = calculateTaskProgress(task);
-  const subtasksHtml = (task.subtasks || [])
-    .map(
-      (sub) => `
-      <li class="subtask-item" style="font-size: 18px; padding: 6px 0;">
-        <label class="subtask-left">
-          <input type="checkbox" data-action="toggle-sub" data-task-id="${task.id}" data-sub-id="${sub.id}" ${sub.done ? "checked" : ""} />
-          <span class="${sub.done ? "completed-text" : ""}">${escapeHtml(sub.title)}</span>
-        </label>
-      </li>
-    `,
-    )
-    .join("");
-
-  document.getElementById("tunnelContent").innerHTML = `
-    <h2 style="font-size: 26px; margin-bottom: 14px;" class="${task.done ? "completed-text" : ""}">
-      ${escapeHtml(task.title)}
-    </h2>
-    <div class="progress-track" style="height: 10px; margin-bottom: 18px;">
-      <div class="progress-fill" style="width: ${pct}%"></div>
-    </div>
-    <ul class="subtasks-list" style="padding-right: 4px;">${subtasksHtml}</ul>
-    <form class="add-subtask-form" style="padding-right: 0; margin-top: 16px;" data-task-id="${task.id}">
-      <input type="text" placeholder="+ הוסיפי צעד קטן למשימה זו..." autocomplete="off" />
-    </form>
-  `;
+  $("tunnelContent").innerHTML = `
+    <div class="cat-${c.id}">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+        <span class="task-cat-icon">${icon(c.icon)}</span>
+        <h2 style="font-size:26px" class="${task.done ? "completed-text" : ""}">${escapeHtml(task.title)}</h2>
+      </div>
+      <div class="progress-track" style="height:10px;margin-bottom:18px"><div class="progress-fill" style="width:${pct}%;background:var(--c)"></div></div>
+      <ul class="subtasks-list">${(task.subtasks || []).map((s) => subtaskHtml(task, s, true)).join("")}</ul>
+      <form class="add-subtask-form" style="margin-top:16px" data-task-id="${task.id}">
+        <input type="text" placeholder="+ הוסיפי צעד קטן למשימה זו" autocomplete="off" />
+      </form>
+    </div>`;
 }
 
 function renderParkingLot() {
-  const list = document.getElementById("parkingList");
-  if (appData.parkingLot.length === 0) {
+  const list = $("parkingList");
+  if (!appData.parkingLot.length) {
     list.innerHTML = `<li class="subtitle">אין מחשבות ממתינות כרגע.</li>`;
     return;
   }
-
   list.innerHTML = appData.parkingLot
     .map(
       (item) => `
       <li class="parking-item">
         <span>${escapeHtml(item.text)}</span>
         <div class="parking-item-actions">
-          <button class="btn btn-sm btn-ghost" data-action="promote-parking" data-id="${item.id}" title="העבר למשימות היום">+ להיום</button>
-          <button class="delete-btn" data-action="delete-parking" data-id="${item.id}">✕</button>
+          <button class="btn btn-sm btn-ghost" data-action="promote-parking" data-id="${item.id}" title="העברה למשימות היום">${icon("i-plus")} להיום</button>
+          <button class="icon-btn danger" data-action="delete-parking" data-id="${item.id}">${icon("i-x")}</button>
         </div>
-      </li>
-    `,
+      </li>`,
     )
     .join("");
 }
 
-// אירועי ניווט
-document.getElementById("btnViewDaily").addEventListener("click", () => {
-  document.getElementById("dailyView").classList.remove("hidden");
-  document.getElementById("yearlyView").classList.add("hidden");
-  document.getElementById("btnViewDaily").className = "btn btn-primary";
-  document.getElementById("btnViewYearly").className = "btn btn-ghost";
-});
+/* ==================== ניווט ==================== */
+function switchView(view) {
+  currentView = view;
+  $("dailyView").classList.toggle("hidden", view !== "daily");
+  $("yearlyView").classList.toggle("hidden", view !== "yearly");
+  $("rewardsView").classList.toggle("hidden", view !== "rewards");
+  document.querySelectorAll(".nav-item[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  if (view === "yearly") renderYearlyView();
+  if (view === "rewards") renderRewardsView();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
 
-document.getElementById("btnViewYearly").addEventListener("click", () => {
+$("btnViewDaily").addEventListener("click", () => switchView("daily"));
+$("btnViewYearly").addEventListener("click", () => {
   selectedYear = selectedDate.getFullYear();
-  document.getElementById("yearlyView").classList.remove("hidden");
-  document.getElementById("dailyView").classList.add("hidden");
-  document.getElementById("btnViewYearly").className = "btn btn-primary";
-  document.getElementById("btnViewDaily").className = "btn btn-ghost";
-  renderYearlyView();
+  switchView("yearly");
 });
+$("btnViewRewards").addEventListener("click", () => switchView("rewards"));
+$("pointsMini").addEventListener("click", () => switchView("rewards"));
+$("nextRewardCard").addEventListener("click", () => switchView("rewards"));
 
-document.getElementById("btnPrevDay").addEventListener("click", () => {
+$("btnPrevDay").addEventListener("click", () => {
   selectedDate.setDate(selectedDate.getDate() - 1);
   renderDailyView();
 });
-
-document.getElementById("btnNextDay").addEventListener("click", () => {
+$("btnNextDay").addEventListener("click", () => {
   selectedDate.setDate(selectedDate.getDate() + 1);
   renderDailyView();
 });
-
-document.getElementById("btnGoToday").addEventListener("click", () => {
+$("btnGoToday").addEventListener("click", () => {
   selectedDate = new Date();
   renderDailyView();
 });
-
-document.getElementById("btnPrevYear").addEventListener("click", () => {
+$("btnPrevYear").addEventListener("click", () => {
   selectedYear -= 1;
   renderYearlyView();
 });
-
-document.getElementById("btnNextYear").addEventListener("click", () => {
+$("btnNextYear").addEventListener("click", () => {
   selectedYear += 1;
   renderYearlyView();
 });
 
-document.getElementById("monthsGrid").addEventListener("click", (e) => {
+$("monthsGrid").addEventListener("click", (e) => {
   const cell = e.target.closest(".day-cell");
   if (!cell) return;
   const [y, m, d] = cell.dataset.date.split("-").map(Number);
   selectedDate = new Date(y, m - 1, d);
-  document.getElementById("btnViewDaily").click();
+  activeFilter = "all";
+  switchView("daily");
   renderDailyView();
 });
 
-document.getElementById("btnToggleTheme").addEventListener("click", () => {
+$("btnToggleTheme").addEventListener("click", () => {
   appData.darkMode = !appData.darkMode;
   persist();
   renderAll();
 });
 
-document.getElementById("btnToggleParking").addEventListener("click", () => {
-  document.getElementById("parkingDrawer").classList.toggle("hidden");
-});
-
-document.getElementById("btnCloseParking").addEventListener("click", () => {
-  document.getElementById("parkingDrawer").classList.add("hidden");
-});
-
-document.getElementById("btnExitTunnel").addEventListener("click", () => {
+$("btnToggleParking").addEventListener("click", () => $("parkingDrawer").classList.toggle("hidden"));
+$("btnCloseParking").addEventListener("click", () => $("parkingDrawer").classList.add("hidden"));
+$("btnExitTunnel").addEventListener("click", () => {
   tunnelTaskId = null;
   renderTunnelView();
 });
 
-// התראות דפדפן
-document.getElementById("btnOpenSettings").addEventListener("click", () => {
-  document.getElementById("settingsModal").classList.remove("hidden");
+$("btnRewardOk").addEventListener("click", () => closeRewardModal(true));
+$("btnRewardLater").addEventListener("click", () => closeRewardModal(false));
+
+/* ==================== התראות ==================== */
+$("btnOpenSettings").addEventListener("click", () => $("settingsModal").classList.remove("hidden"));
+$("btnCloseSettings").addEventListener("click", () => $("settingsModal").classList.add("hidden"));
+
+$("btnEnableBrowserNotifs").addEventListener("click", async () => {
+  if (!("Notification" in window)) return;
+  const permission = await Notification.requestPermission();
+  if (permission === "granted") sendBrowserNotification("התראות אושרו!", "מעולה. תקבלי התראה בסיום טיימר הלימודים.");
 });
 
-document.getElementById("btnCloseSettings").addEventListener("click", () => {
-  document.getElementById("settingsModal").classList.add("hidden");
+$("btnSendTestToast").addEventListener("click", async () => {
+  if ("Notification" in window && Notification.permission !== "granted") await Notification.requestPermission();
+  sendBrowserNotification("בדיקת התראה - מתכנן לימודים", "ההתראות פעילות ועובדות תקין!");
 });
 
-document
-  .getElementById("btnEnableBrowserNotifs")
-  .addEventListener("click", async () => {
-    if (!("Notification" in window)) return;
-    const permission = await Notification.requestPermission();
-    if (permission === "granted") {
-      sendBrowserNotification(
-        "התראות אושרו!",
-        "מעולה — תקבלי התראה בסיום טיימר הלימודים.",
-      );
-    }
-  });
+/* ==================== משימות ==================== */
+$("catPicker").addEventListener("click", (e) => {
+  const chip = e.target.closest("[data-cat]");
+  if (!chip) return;
+  appData.lastCat = chip.dataset.cat;
+  persist();
+  renderCatControls(getDayRecord(formatDateKey(selectedDate)).tasks);
+  $("newTaskInput").focus();
+});
 
-document
-  .getElementById("btnSendTestToast")
-  .addEventListener("click", async () => {
-    if ("Notification" in window && Notification.permission !== "granted") {
-      await Notification.requestPermission();
-    }
-    sendBrowserNotification(
-      "בדיקת התראה — מתכנן לימודים",
-      "ההתראות פעילות ועובדות תקין!",
-    );
-  });
+$("catFilter").addEventListener("click", (e) => {
+  const chip = e.target.closest("[data-filter]");
+  if (!chip) return;
+  activeFilter = chip.dataset.filter;
+  renderDailyView();
+});
 
-// משימות ותת-משימות
-document.getElementById("addTaskForm").addEventListener("submit", (e) => {
+$("addTaskForm").addEventListener("submit", (e) => {
   e.preventDefault();
-  const input = document.getElementById("newTaskInput");
+  const input = $("newTaskInput");
   const title = input.value.trim();
   if (!title) return;
-
   const dayRecord = getDayRecord(formatDateKey(selectedDate));
   dayRecord.tasks.push({
-    id: String(Date.now()),
+    id: uid(),
     title,
+    category: appData.lastCat,
     done: false,
     isTopPriority: dayRecord.tasks.length === 0,
     subtasks: [],
   });
-
+  if (activeFilter !== "all" && activeFilter !== appData.lastCat) activeFilter = "all";
   input.value = "";
   persist();
   renderAll();
@@ -575,130 +929,164 @@ document.addEventListener("submit", (e) => {
   const input = e.target.querySelector("input");
   const title = input.value.trim();
   if (!title) return;
-
-  const task = getDayRecord(formatDateKey(selectedDate)).tasks.find(
-    (t) => t.id === taskId,
-  );
+  const dayRecord = getDayRecord(formatDateKey(selectedDate));
+  const task = dayRecord.tasks.find((t) => t.id === taskId);
   if (task) {
-    task.subtasks.push({
-      id: String(Date.now()),
-      title,
-      done: false,
-    });
+    task.subtasks.push({ id: uid(), title, done: false });
     task.done = false;
+    syncTaskAwards(task, dayRecord);
     persist();
     renderAll();
+    const again = document.querySelector(`.add-subtask-form[data-task-id="${taskId}"] input`);
+    if (again) again.focus();
   }
 });
 
 document.addEventListener("click", (e) => {
   const target = e.target.closest("[data-action]");
-  if (!target) return;
-
+  if (!target || target.tagName === "INPUT") return;
   const action = target.dataset.action;
-  const dateKey = formatDateKey(selectedDate);
-  const dayRecord = getDayRecord(dateKey);
+  const dayRecord = getDayRecord(formatDateKey(selectedDate));
 
   if (action === "star") {
     const id = target.dataset.id;
-    dayRecord.tasks.forEach((t) => {
-      t.isTopPriority = t.id === id ? !t.isTopPriority : false;
-    });
-    persist();
-    renderAll();
+    dayRecord.tasks.forEach((t) => (t.isTopPriority = t.id === id ? !t.isTopPriority : false));
   } else if (action === "tunnel") {
     tunnelTaskId = target.dataset.id;
     renderTunnelView();
+    return;
   } else if (action === "delete-task") {
+    const card = target.closest(".task-card");
     const id = target.dataset.id;
-    dayRecord.tasks = dayRecord.tasks.filter((t) => t.id !== id);
-    persist();
-    renderAll();
-  } else if (action === "delete-sub") {
-    const task = dayRecord.tasks.find((t) => t.id === target.dataset.taskId);
-    if (task) {
-      task.subtasks = task.subtasks.filter(
-        (s) => s.id !== target.dataset.subId,
-      );
+    const finish = () => {
+      dayRecord.tasks = dayRecord.tasks.filter((t) => t.id !== id);
       persist();
       renderAll();
-    }
+    };
+    if (card) {
+      card.style.transition = "opacity .25s, transform .25s";
+      card.style.opacity = "0";
+      card.style.transform = "translateX(-20px)";
+      setTimeout(finish, 240);
+    } else finish();
+    return;
+  } else if (action === "delete-sub") {
+    const task = dayRecord.tasks.find((t) => t.id === target.dataset.taskId);
+    if (task) task.subtasks = task.subtasks.filter((s) => s.id !== target.dataset.subId);
   } else if (action === "delete-parking") {
-    appData.parkingLot = appData.parkingLot.filter(
-      (p) => p.id !== target.dataset.id,
-    );
-    persist();
-    renderAll();
+    appData.parkingLot = appData.parkingLot.filter((p) => p.id !== target.dataset.id);
   } else if (action === "promote-parking") {
     const item = appData.parkingLot.find((p) => p.id === target.dataset.id);
     if (item) {
-      dayRecord.tasks.push({
-        id: String(Date.now()),
-        title: item.text,
-        done: false,
-        isTopPriority: false,
-        subtasks: [],
-      });
-      appData.parkingLot = appData.parkingLot.filter(
-        (p) => p.id !== target.dataset.id,
-      );
-      persist();
-      renderAll();
+      dayRecord.tasks.push({ id: uid(), title: item.text, category: appData.lastCat, done: false, isTopPriority: false, subtasks: [] });
+      appData.parkingLot = appData.parkingLot.filter((p) => p.id !== target.dataset.id);
+      showToast("המחשבה עברה למשימות היום", "i-check");
     }
-  }
+  } else if (action === "claim-reward" || action === "unclaim-reward") {
+    const r = appData.rewards.find((x) => x.id === target.dataset.id);
+    if (r) r.claimed = action === "claim-reward";
+    if (action === "claim-reward") {
+      launchConfetti(70);
+      showToast("תיהני! הפינוק הזה מגיע לך.", "i-gift");
+    }
+  } else if (action === "delete-reward") {
+    appData.rewards = appData.rewards.filter((x) => x.id !== target.dataset.id);
+  } else return;
+
+  persist();
+  renderAll();
 });
 
 document.addEventListener("change", (e) => {
   const action = e.target.dataset.action;
   if (!action) return;
-
   const dayRecord = getDayRecord(formatDateKey(selectedDate));
+  const origin = e.target;
+  const rect = origin.getBoundingClientRect();
+  const fakeOrigin = { getBoundingClientRect: () => rect };
 
   if (action === "toggle-task") {
     const task = dayRecord.tasks.find((t) => t.id === e.target.dataset.id);
-    if (task) {
-      task.done = e.target.checked;
-      if (task.subtasks) {
-        task.subtasks.forEach((s) => (s.done = task.done));
-      }
-      persist();
-      renderAll();
+    if (!task) return;
+    task.done = e.target.checked;
+    if (task.subtasks) task.subtasks.forEach((s) => (s.done = task.done));
+    syncTaskAwards(task, dayRecord, fakeOrigin);
+    persist();
+    renderAll();
+    if (task.done) {
+      const card = document.querySelector(`[data-card="${task.id}"]`);
+      if (card) card.classList.add("just-done");
     }
   } else if (action === "toggle-sub") {
     const task = dayRecord.tasks.find((t) => t.id === e.target.dataset.taskId);
-    if (task) {
-      const sub = task.subtasks.find((s) => s.id === e.target.dataset.subId);
-      if (sub) {
-        sub.done = e.target.checked;
-        task.done =
-          task.subtasks.length > 0 && task.subtasks.every((s) => s.done);
-        persist();
-        renderAll();
-      }
-    }
+    if (!task) return;
+    const sub = task.subtasks.find((s) => s.id === e.target.dataset.subId);
+    if (!sub) return;
+    sub.done = e.target.checked;
+    task.done = task.subtasks.length > 0 && task.subtasks.every((s) => s.done);
+    syncTaskAwards(task, dayRecord, fakeOrigin);
+    persist();
+    renderAll();
   }
 });
 
-document.getElementById("parkingForm").addEventListener("submit", (e) => {
+$("parkingForm").addEventListener("submit", (e) => {
   e.preventDefault();
-  const input = document.getElementById("parkingInput");
+  const input = $("parkingInput");
   const text = input.value.trim();
   if (!text) return;
-
-  appData.parkingLot.unshift({ id: String(Date.now()), text });
+  appData.parkingLot.unshift({ id: uid(), text });
   input.value = "";
   persist();
   renderAll();
 });
 
-// אתחול ורישום Service Worker לעדכונים אוטומטיים
+$("addRewardForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const title = $("rewardTitleInput").value.trim();
+  const cost = Math.max(10, Math.round(Number($("rewardCostInput").value) || 0));
+  if (!title || !$("rewardCostInput").value) {
+    showToast("כתבי שם לפינוק ורף נקודות", "i-gift");
+    return;
+  }
+  appData.rewards.push({ id: uid(), title, cost, notified: appData.points >= cost, claimed: false });
+  $("rewardTitleInput").value = "";
+  $("rewardCostInput").value = "";
+  persist();
+  renderAll();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  $("settingsModal").classList.add("hidden");
+  $("parkingDrawer").classList.add("hidden");
+  if (!$("rewardModal").classList.contains("hidden")) closeRewardModal(false);
+});
+
+/* ==================== אתחול ==================== */
 loadData();
+
+(function welcomeBack() {
+  const todayKey = formatDateKey(new Date());
+  if (appData.lastActive && appData.lastActive !== todayKey) {
+    const gap = daysBetween(appData.lastActive, todayKey);
+    if (gap >= 3) {
+      setTimeout(() => {
+        showToast("טוב שחזרת. מתחילים מצעד קטן אחד, בלי לחץ.", "i-heart");
+        addPoints(POINTS.comeback, "בונוס חזרה", { icon: "i-heart", tone: "pink" });
+        persist();
+        renderAll();
+      }, 900);
+    }
+  }
+  appData.lastActive = todayKey;
+  persist();
+})();
+
 renderAll();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch((err) => {
-      console.error("SW registration failed:", err);
-    });
+    navigator.serviceWorker.register("./sw.js").catch((err) => console.error("SW registration failed:", err));
   });
 }
