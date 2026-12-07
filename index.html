@@ -3,70 +3,89 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#4A7C9B" />
-    <title>מתכנן לימודים</title>
+    <meta name="theme-color" content="#2F6F5E" />
+    <title>מתכנן לימודים — מרחב למידה ממוקד</title>
     <link rel="manifest" href="manifest.json" />
     <link rel="icon" href="icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <!-- סרגל ניווט וטיימר עליון -->
     <header class="topbar" id="topbar">
-      <div class="nav-group">
-        <button class="btn btn-primary" id="btnViewDaily">היום שלי</button>
-        <button class="btn btn-ghost" id="btnViewYearly">מבט-על שנתי</button>
-      </div>
-
-      <!-- טיימר לימודים קומפקטי ורגוע -->
-      <div class="timer-bar" id="timerBar">
-        <select id="timerModeSelect" class="timer-select" title="סוג טיימר">
-          <option value="flow">ספירה עולה (Flow)</option>
-          <option value="countdown">ספירה לאחור</option>
-        </select>
-
-        <div class="preset-group hidden" id="countdownPresets">
-          <button class="preset-btn" data-mins="25">25</button>
-          <button class="preset-btn" data-mins="45">45</button>
-          <button class="preset-btn active" data-mins="50">50</button>
+      <div class="topbar-inner">
+        <div class="nav-group nav-segmented" aria-label="תצוגות ראשיות">
+          <button class="btn btn-primary" id="btnViewDaily">היום שלי</button>
+          <button class="btn btn-ghost" id="btnViewYearly">מבט-על שנתי</button>
         </div>
 
-        <span class="timer-display" id="timerDisplay">00:00</span>
+        <!-- טיימר לימודים קומפקטי ורגוע -->
+        <div class="timer-bar" id="timerBar" aria-label="טיימר מיקוד">
+          <span class="timer-dot" aria-hidden="true"></span>
+          <select id="timerModeSelect" class="timer-select" title="סוג טיימר">
+            <option value="flow">ספירה עולה (Flow)</option>
+            <option value="countdown">ספירה לאחור</option>
+          </select>
 
-        <button class="btn btn-primary btn-sm" id="btnTimerToggle">
-          התחילי ללמוד
-        </button>
-        <button
-          class="btn btn-ghost btn-sm"
-          id="btnTimerReset"
-          title="איפוס טיימר"
-        >
-          איפוס
-        </button>
-      </div>
+          <div class="preset-group hidden" id="countdownPresets">
+            <button class="preset-btn" data-mins="25">25 דק׳</button>
+            <button class="preset-btn" data-mins="45">45 דק׳</button>
+            <button class="preset-btn active" data-mins="50">50 דק׳</button>
+          </div>
 
-      <div class="nav-group">
-        <button class="btn btn-ghost" id="btnToggleParking">
-          חניית מחשבות <span class="badge" id="parkingBadge">0</span>
-        </button>
-        <button class="btn btn-ghost" id="btnOpenSettings" title="התראות">
-          התראות
-        </button>
-        <button
-          class="btn btn-ghost"
-          id="btnToggleTheme"
-          title="מצב בהיר / כהה"
-        >
-          מצב כהה
-        </button>
+          <span class="timer-display" id="timerDisplay">00:00</span>
+
+          <div class="timer-controls">
+            <button class="btn btn-primary btn-sm" id="btnTimerToggle">
+              התחילי ללמוד
+            </button>
+            <button
+              class="btn btn-ghost btn-sm"
+              id="btnTimerReset"
+              title="איפוס טיימר"
+            >
+              איפוס
+            </button>
+          </div>
+        </div>
+
+        <div class="nav-group utility-group">
+          <button class="btn btn-ghost btn-util" id="btnToggleParking">
+            <span>חניית מחשבות</span>
+            <span class="badge" id="parkingBadge">0</span>
+          </button>
+          <button
+            class="btn btn-ghost btn-util"
+            id="btnOpenSettings"
+            title="התראות"
+          >
+            התראות
+          </button>
+          <button
+            class="btn btn-ghost btn-util"
+            id="btnToggleTheme"
+            title="מצב בהיר / כהה"
+          >
+            מצב כהה
+          </button>
+        </div>
       </div>
     </header>
 
     <!-- באנר הפסקה עדין -->
     <div class="break-banner hidden" id="breakBanner">
       <div class="break-banner-inner">
-        <span id="breakBannerText"
-          >עבדת ברצף 50 דקות — זמן טוב להפסקה קצרה של 5–10 דקות.</span
-        >
+        <div class="break-message">
+          <span class="break-pill">הפסקת רענון</span>
+          <span id="breakBannerText"
+            >עבדת ברצף 50 דקות — זמן טוב להפסקה קצרה של 5–10 דקות.</span
+          >
+        </div>
         <div class="break-actions">
           <button class="btn btn-primary btn-sm" id="btnTakeBreak">
             קחי הפסקה עכשיו
@@ -82,16 +101,18 @@
     <main class="container" id="dailyView">
       <section class="date-header">
         <div class="date-controls">
-          <button class="btn btn-icon" id="btnPrevDay" title="יום קודם">
-            →
-          </button>
+          <div class="date-nav-pills">
+            <button class="btn btn-icon" id="btnPrevDay" title="יום קודם">
+              →
+            </button>
+            <button class="btn btn-icon" id="btnNextDay" title="יום הבא">
+              ←
+            </button>
+          </div>
           <div class="date-title-wrap">
             <h1 id="currentDateTitle">היום</h1>
             <span class="subtitle" id="currentDateSub"></span>
           </div>
-          <button class="btn btn-icon" id="btnNextDay" title="יום הבא">
-            ←
-          </button>
           <button class="btn btn-ghost btn-sm" id="btnGoToday">
             חזרה להיום
           </button>
@@ -100,7 +121,7 @@
         <div class="daily-progress-card">
           <div class="progress-label">
             <span>התקדמות יומית</span>
-            <span id="dailyProgressText">0%</span>
+            <span class="progress-percent" id="dailyProgressText">0%</span>
           </div>
           <div class="progress-track">
             <div class="progress-fill" id="dailyProgressFill"></div>
@@ -110,7 +131,9 @@
 
       <!-- המשימה האחת החשובה להיום -->
       <section class="spotlight-box" id="spotlightBox">
-        <div class="spotlight-header">★ המשימה האחת החשובה להיום</div>
+        <div class="spotlight-header">
+          <span class="spotlight-badge">★ המוקד המרכזי להיום</span>
+        </div>
         <div id="spotlightContent" class="spotlight-empty">
           לחצי על הכוכב (☆) ליד משימה כדי להצמיד אותה לכאן כמוקד המרכזי להיום.
         </div>
@@ -118,13 +141,16 @@
 
       <!-- הוספת משימה חדשה -->
       <form class="add-task-form" id="addTaskForm">
-        <input
-          type="text"
-          id="newTaskInput"
-          placeholder="הוסיפי משימה חדשה להיום (לדוגמה: תרגול בשפת C) ולחצי Enter..."
-          autocomplete="off"
-        />
-        <button type="submit" class="btn btn-primary">הוספה</button>
+        <div class="input-wrapper">
+          <span class="input-plus" aria-hidden="true">+</span>
+          <input
+            type="text"
+            id="newTaskInput"
+            placeholder="מה לומדים היום? (לדוגמה: תרגול בשפת C) — לחצי Enter להוספה..."
+            autocomplete="off"
+          />
+        </div>
+        <button type="submit" class="btn btn-primary btn-add-main">הוספה</button>
       </form>
 
       <!-- רשימת המשימות ותת-המשימות -->
@@ -132,11 +158,17 @@
     </main>
 
     <!-- מסך 2: מבט-על שנתי -->
-    <main class="container hidden" id="yearlyView">
+    <main class="container container-wide hidden" id="yearlyView">
       <div class="year-header">
-        <button class="btn btn-icon" id="btnPrevYear">→</button>
-        <h1 id="yearTitle">2026</h1>
-        <button class="btn btn-icon" id="btnNextYear">←</button>
+        <div class="year-nav">
+          <button class="btn btn-icon" id="btnPrevYear" title="שנה קודמת">
+            →
+          </button>
+          <h1 id="yearTitle">2026</h1>
+          <button class="btn btn-icon" id="btnNextYear" title="שנה הבאה">
+            ←
+          </button>
+        </div>
         <div class="legend">
           <span><i class="dot dot-active"></i> יש משימות</span>
           <span><i class="dot dot-done"></i> הושלם</span>
@@ -156,7 +188,7 @@
               התחילי
             </button>
           </div>
-          <button class="btn btn-ghost" id="btnExitTunnel">
+          <button class="btn btn-ghost btn-sm" id="btnExitTunnel">
             חזרה לכל היום ✕
           </button>
         </div>
@@ -168,12 +200,13 @@
     <aside class="parking-drawer hidden" id="parkingDrawer">
       <div class="parking-header">
         <div>
+          <span class="drawer-kicker">ניקוי רעשי רקע</span>
           <h2>חניית מחשבות</h2>
           <p class="subtitle">
             קפצה מחשבה באמצע הלימודים? פרסי אותה כאן וחזרי מיד למשימה.
           </p>
         </div>
-        <button class="btn btn-icon" id="btnCloseParking">✕</button>
+        <button class="btn btn-icon" id="btnCloseParking" title="סגירה">✕</button>
       </div>
 
       <form class="parking-form" id="parkingForm">
@@ -192,19 +225,21 @@
     <div class="modal-backdrop hidden" id="settingsModal">
       <div class="modal-card">
         <div class="modal-header">
-          <h2>התראות מערכת בדפדפן</h2>
-          <button class="btn btn-icon" id="btnCloseSettings">✕</button>
+          <div>
+            <span class="drawer-kicker">הגדרות מיקוד</span>
+            <h2>התראות מערכת בדפדפן</h2>
+          </div>
+          <button class="btn btn-icon" id="btnCloseSettings" title="סגירה">
+            ✕
+          </button>
         </div>
 
         <div class="settings-body">
           <p class="subtitle">
-            אשרי התראות כדי ש-Windows יקפיץ תזכורת בסיום טיימר הלימודים גם
-            כשהחלון ממוזער.
+            אשרי התראות כדי ש-Windows יקפיץ תזכורת רגועה בסיום טיימר הלימודים
+            גם כשהחלון ממוזער.
           </p>
-          <div
-            class="setting-footer"
-            style="justify-content: flex-start; gap: 10px"
-          >
+          <div class="setting-footer">
             <button class="btn btn-primary" id="btnEnableBrowserNotifs">
               אשרי התראות ב-Windows
             </button>

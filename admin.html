@@ -4,31 +4,39 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>לוח בקרה למנהלת — מתכנן לימודים</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
     <style>
       :root {
-        --bg: #0f172a;
-        --card: #1e293b;
-        --border: #334155;
-        --text: #f8fafc;
-        --muted: #94a3b8;
-        --accent: #6366f1;
-        --accent-hover: #4f46e5;
-        --success: #10b981;
-        --danger: #ef4444;
+        --bg: #121518;
+        --card: #191e23;
+        --surface-alt: #222930;
+        --border: rgba(237, 241, 245, 0.1);
+        --text: #edf1f5;
+        --muted: #939ea9;
+        --accent: #52a68f;
+        --accent-hover: #64b8a1;
+        --accent-soft: rgba(82, 166, 143, 0.14);
+        --success: #55b392;
+        --danger: #e06c75;
       }
       * {
         box-sizing: border-box;
-        font-family:
-          system-ui,
-          -apple-system,
-          sans-serif;
+        font-family: "Heebo", system-ui, -apple-system, sans-serif;
       }
       body {
         margin: 0;
         background: var(--bg);
+        background-image: radial-gradient(#21272e 1px, transparent 1px);
+        background-size: 22px 22px;
         color: var(--text);
         min-height: 100vh;
-        padding: 24px 16px;
+        padding: 28px 18px;
+        -webkit-font-smoothing: antialiased;
       }
       .container {
         max-width: 960px;
@@ -40,10 +48,11 @@
         border-radius: 16px;
         padding: 24px;
         margin-bottom: 20px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
       }
       .login-box {
-        max-width: 400px;
-        margin: 60px auto;
+        max-width: 420px;
+        margin: 70px auto;
       }
       h1,
       h2,
@@ -55,6 +64,7 @@
         margin-bottom: 6px;
         color: var(--muted);
         font-size: 0.9rem;
+        font-weight: 500;
       }
       input[type="email"],
       input[type="password"],
@@ -62,33 +72,46 @@
       textarea,
       select {
         width: 100%;
-        padding: 12px;
-        border-radius: 10px;
+        padding: 12px 14px;
+        border-radius: 12px;
         border: 1px solid var(--border);
-        background: #0f172a;
+        background: var(--bg);
         color: var(--text);
-        font-size: 1rem;
+        font-size: 0.98rem;
         margin-bottom: 14px;
+        outline: none;
+        transition: border-color 0.16s, box-shadow 0.16s;
+      }
+      input:focus,
+      textarea:focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px var(--accent-soft);
       }
       button {
         background: var(--accent);
-        color: white;
+        color: #0e1714;
         border: none;
         padding: 11px 18px;
         border-radius: 10px;
         font-size: 0.95rem;
-        font-weight: 600;
+        font-weight: 700;
         cursor: pointer;
-        transition: background 0.2s;
+        transition: background 0.18s, transform 0.1s;
       }
       button:hover {
         background: var(--accent-hover);
       }
+      button:active {
+        transform: scale(0.98);
+      }
       button.secondary {
-        background: #334155;
+        background: var(--surface-alt);
+        color: var(--text);
+        border: 1px solid var(--border);
+        font-weight: 600;
       }
       button.secondary:hover {
-        background: #475569;
+        background: #2b333c;
       }
       .topbar {
         display: flex;
@@ -98,57 +121,81 @@
         gap: 12px;
         margin-bottom: 24px;
       }
+      .kicker {
+        display: inline-block;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--accent);
+        background: var(--accent-soft);
+        padding: 3px 10px;
+        border-radius: 999px;
+        margin-bottom: 6px;
+      }
       .stats-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
         gap: 16px;
         margin-bottom: 20px;
       }
       .stat-card {
         background: var(--card);
         border: 1px solid var(--border);
-        border-radius: 14px;
-        padding: 18px;
+        border-top: 3px solid var(--accent);
+        border-radius: 16px;
+        padding: 20px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
       }
       .stat-value {
-        font-size: 2rem;
-        font-weight: 700;
-        color: #818cf8;
-        margin: 6px 0;
+        font-size: 2.1rem;
+        font-weight: 800;
+        color: var(--accent);
+        margin: 6px 0 0 0;
+        font-variant-numeric: tabular-nums;
       }
       .stat-label {
         color: var(--muted);
         font-size: 0.9rem;
+        font-weight: 500;
       }
       .toggle-row {
         display: flex;
         align-items: center;
         gap: 10px;
         margin-bottom: 14px;
+        padding: 10px 12px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 10px;
       }
       .toggle-row input {
         width: 18px;
         height: 18px;
         margin: 0;
+        accent-color: var(--accent);
       }
       table {
         width: 100%;
         border-collapse: collapse;
-        font-size: 0.9rem;
+        font-size: 0.92rem;
       }
       th,
       td {
         text-align: right;
-        padding: 10px 8px;
+        padding: 12px 10px;
         border-bottom: 1px solid var(--border);
       }
       th {
         color: var(--muted);
         font-weight: 600;
+        font-size: 0.85rem;
+      }
+      tbody tr:hover {
+        background: rgba(255, 255, 255, 0.02);
       }
       .status-msg {
         margin-top: 10px;
         font-size: 0.9rem;
+        font-weight: 500;
       }
       .error {
         color: var(--danger);
@@ -160,9 +207,13 @@
         display: none;
       }
       a.back-link {
-        color: #818cf8;
+        color: var(--accent);
         text-decoration: none;
-        font-size: 0.9rem;
+        font-size: 0.92rem;
+        font-weight: 600;
+      }
+      a.back-link:hover {
+        text-decoration: underline;
       }
     </style>
   </head>
@@ -170,6 +221,7 @@
     <div class="container">
       <!-- מסך התחברות -->
       <div id="login-view" class="card login-box">
+        <span class="kicker">אזור ניהול</span>
         <h2>כניסת מנהלת</h2>
         <p style="color: var(--muted); font-size: 0.9rem">
           התחברי עם חשבון ה-Admin שיצרת ב-Firebase.
@@ -198,6 +250,7 @@
       <div id="dashboard-view" class="hidden">
         <div class="topbar">
           <div>
+            <span class="kicker">ניהול ומעקב</span>
             <h1 style="margin-bottom: 4px">לוח בקרה — מתכנן לימודים</h1>
             <a href="./index.html" class="back-link">← חזרה לאתר הראשי</a>
           </div>
@@ -331,7 +384,6 @@
       }
 
       async function loadDashboardData() {
-        // טעינת הודעה גלובלית
         try {
           let snap = await getDoc(doc(db, "settings", "announcement"));
           if (!snap.exists())
@@ -348,7 +400,6 @@
           console.warn("Announcement load:", e);
         }
 
-        // טעינת סטטיסטיקות ואירועים
         const collectionsToCheck = ["events", "analytics", "visits"];
         let allEvents = [];
         for (const colName of collectionsToCheck) {
