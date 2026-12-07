@@ -153,6 +153,7 @@
             <span class="kicker">ניהול ומעקב</span>
             <h1>לוח בקרה</h1>
             <a href="./index.html" class="back-link">חזרה לאתר הראשי ←</a>
+            <p class="sub" id="admin-info" style="margin: 6px 0 0; direction: ltr; text-align: right"></p>
           </div>
           <div style="display: flex; gap: 10px">
             <button id="refresh-btn" class="secondary round" title="רענון נתונים"><svg class="ic"><use href="#i-reset"/></svg></button>
@@ -215,10 +216,10 @@
           <div style="overflow-x: auto">
             <table>
               <thead>
-                <tr><th>סוג פעולה</th><th>פרטים</th><th>זמן</th></tr>
+                <tr><th>סוג פעולה</th><th>פרטים</th><th>משתמש</th><th>זמן</th></tr>
               </thead>
               <tbody id="events-tbody">
-                <tr><td colspan="3" style="color: var(--muted)">טוען נתונים...</td></tr>
+                <tr><td colspan="4" style="color: var(--muted)">טוען נתונים...</td></tr>
               </tbody>
             </table>
           </div>
@@ -227,13 +228,16 @@
     </div>
 
     <script type="module">
-      import { auth, db } from "./firebase-config.js";
+      import { firebaseConfig } from "./firebase-config.js";
+      import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
       import {
+        getAuth,
         signInWithEmailAndPassword,
         signOut,
         onAuthStateChanged,
       } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
       import {
+        getFirestore,
         collection,
         getDocs,
         doc,
@@ -241,6 +245,11 @@
         setDoc,
         serverTimestamp,
       } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+      // מופע Firebase נפרד למנהלת: ההתחברות כאן לא מתערבת בהתחברות עם Google באתר הראשי
+      const adminApp = initializeApp(firebaseConfig, "admin");
+      const auth = getAuth(adminApp);
+      const db = getFirestore(adminApp);
 
       const loginView = document.getElementById("login-view");
       const dashboardView = document.getElementById("dashboard-view");
@@ -250,6 +259,7 @@
         if (user) {
           loginView.classList.add("hidden");
           dashboardView.classList.remove("hidden");
+          document.getElementById("admin-info").textContent = `${user.email} · UID: ${user.uid}`;
           await loadDashboardData();
         } else {
           dashboardView.classList.add("hidden");
@@ -265,7 +275,17 @@
         try {
           await signInWithEmailAndPassword(auth, email, password);
         } catch (err) {
-          loginError.textContent = "שגיאת התחברות: בדקי שהאימייל, הסיסמה וה-UID תואמים להגדרות ב-Firebase.";
+          const code = err?.code || "unknown";
+          const msgs = {
+            "auth/invalid-credential": "אימייל או סיסמה שגויים, או שהמשתמשת עוד לא נוצרה ב-Authentication ← Users",
+            "auth/user-not-found": "המשתמשת לא קיימת. יצרי אותה ב-Authentication ← Users",
+            "auth/wrong-password": "הסיסמה שגויה",
+            "auth/invalid-email": "כתובת האימייל לא תקינה",
+            "auth/operation-not-allowed": "צריך להפעיל Email/Password ב-Authentication ← Sign-in method",
+            "auth/too-many-requests": "יותר מדי ניסיונות, נסי שוב בעוד כמה דקות",
+            "auth/network-request-failed": "אין חיבור לאינטרנט",
+          };
+          loginError.textContent = `${msgs[code] || "שגיאת התחברות"} [${code}]`;
         }
       });
 
@@ -312,10 +332,12 @@
           console.warn("Announcement load:", e);
         }
 
+        const usersById = {};
         try {
           const usnap = await getDocs(collection(db, "users"));
           const users = [];
           usnap.forEach((d) => users.push({ id: d.id, ...d.data() }));
+          users.forEach((u) => (usersById[u.id] = u.name || u.email || "משתמש רשום"));
           users.sort((x, y) => (parseDate(y.lastSeen)?.getTime() || 0) - (parseDate(x.lastSeen)?.getTime() || 0));
           countUp(document.getElementById("stat-registered"), users.length);
           const utbody = document.getElementById("users-tbody");
@@ -336,11 +358,14 @@
 
         const collectionsToCheck = ["events", "analytics", "visits"];
         let allEvents = [];
+        let denied = false;
         for (const colName of collectionsToCheck) {
           try {
             const snap = await getDocs(collection(db, colName));
             snap.forEach((d) => allEvents.push({ id: d.id, _col: colName, ...d.data() }));
-          } catch (_) {}
+          } catch (e) {
+            if (e?.code === "permission-denied") denied = true;
+          }
         }
 
         const uniqueSessions = new Set();
@@ -364,7 +389,9 @@
 
         const tbody = document.getElementById("events-tbody");
         if (allEvents.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="3" style="color: var(--muted);">עדיין לא נרשמו אירועים. פתחי את האתר הראשי כדי לרשום ביקור ראשון.</td></tr>';
+          tbody.innerHTML = denied
+            ? '<tr><td colspan="4" style="color: var(--muted);">אין הרשאה לקרוא נתונים. ודאי שה-UID שמוצג למעלה הודבק בחוקי Firestore במקום PASTE_YOUR_UID_HERE ושהחוקים פורסמו (Publish).</td></tr>'
+            : '<tr><td colspan="4" style="color: var(--muted);">עדיין לא נרשמו אירועים. פתחי את האתר הראשי כדי לרשום ביקור ראשון.</td></tr>';
           return;
         }
 
@@ -374,7 +401,9 @@
             const type = ev.event || ev.type || ev.action || ev.name || "ביקור באתר";
             const detail = ev.details || ev.label || ev.page || ev.device || "-";
             const timeStr = ev._parsedDate ? ev._parsedDate.toLocaleString("he-IL") : "-";
-            return `<tr><td>${escapeHtml(type)}</td><td>${escapeHtml(detail)}</td><td>${timeStr}</td></tr>`;
+            const uid = ev.userId ? String(ev.userId) : "";
+            const who = !uid ? "-" : usersById[uid] || (uid.startsWith("v_") ? "אורח" : "מחוברת (לא רשומה)");
+            return `<tr><td>${escapeHtml(type)}</td><td>${escapeHtml(detail)}</td><td>${escapeHtml(who)}</td><td>${timeStr}</td></tr>`;
           })
           .join("");
       }
