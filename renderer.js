@@ -174,14 +174,22 @@ async function handleGoogleAuthClick() {
       "i-check",
     );
   } catch (err) {
-    if (err?.code === "auth/popup-closed-by-user") return;
-    if (err?.code === "auth/unauthorized-domain") {
-      showToast("הדומיין לא מורשה ב-Firebase Authentication", "i-lock");
-    } else if (err?.code === "auth/operation-not-allowed") {
-      showToast("יש להפעיל כניסת Google ב-Firebase Console", "i-lock");
-    } else {
-      showToast("שגיאה בהתחברות עם Google", "i-lock");
-    }
+    const code = err?.code || "unknown";
+    if (
+      code === "auth/popup-closed-by-user" ||
+      code === "auth/cancelled-popup-request"
+    )
+      return;
+    const messages = {
+      "auth/unauthorized-domain":
+        "הדומיין של האתר לא מורשה ב-Firebase (Authentication > Settings > Authorized domains)",
+      "auth/operation-not-allowed":
+        "כניסת Google לא מופעלת ב-Firebase (Authentication > Sign-in method)",
+      "auth/popup-blocked": "הדפדפן חסם את חלון ההתחברות, אפשרי חלונות קופצים",
+      "auth/network-request-failed": "אין חיבור לאינטרנט",
+      "auth/invalid-api-key": "מפתח ה-API ב-firebase-config.js לא תקין",
+    };
+    showToast(`${messages[code] || "שגיאה בהתחברות עם Google"} [${code}]`, "i-lock");
     console.error("Google sign-in error:", err);
   }
 }
@@ -701,6 +709,7 @@ function renderAll() {
   renderGreeting();
   renderDailyView();
   renderYearlyView();
+  renderWeeklyView();
   renderRewardsView();
   renderParkingLot();
   renderTunnelView();
@@ -928,6 +937,117 @@ function renderYearlyView() {
   }).join("");
 }
 
+/* ==================== סיכום שבועי ==================== */
+function startOfWeek(date) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  d.setDate(d.getDate() - d.getDay()); // שבוע מתחיל ביום ראשון
+  return d;
+}
+let selectedWeekStart = startOfWeek(new Date());
+
+function collectWeek(start) {
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+    const key = formatDateKey(date);
+    const tasks = appData.days[key]?.tasks || [];
+    const done = tasks.filter((t) => calculateTaskProgress(t) === 100).length;
+    const pct = tasks.length
+      ? Math.round(tasks.reduce((a, t) => a + calculateTaskProgress(t), 0) / tasks.length)
+      : null;
+    days.push({
+      date,
+      key,
+      tasks,
+      done,
+      pct,
+      focusMin: Math.floor((appData.focus[key] || 0) / 60),
+      points: Math.max(0, appData.pointsByDay[key] || 0),
+    });
+  }
+  const allTasks = days.flatMap((d) => d.tasks);
+  const withTasks = days.filter((d) => d.pct !== null);
+  return {
+    days,
+    allTasks,
+    totalTasks: allTasks.length,
+    doneTasks: days.reduce((a, d) => a + d.done, 0),
+    avgPct: withTasks.length
+      ? Math.round(withTasks.reduce((a, d) => a + d.pct, 0) / withTasks.length)
+      : 0,
+    activeDays: days.filter((d) => d.done > 0 || d.focusMin > 0).length,
+    focusMin: days.reduce((a, d) => a + d.focusMin, 0),
+    points: days.reduce((a, d) => a + d.points, 0),
+  };
+}
+
+function renderWeeklyView() {
+  const w = collectWeek(selectedWeekStart);
+  const prevStart = new Date(selectedWeekStart);
+  prevStart.setDate(prevStart.getDate() - 7);
+  const prev = collectWeek(prevStart);
+  const todayKey = formatDateKey(new Date());
+
+  const first = w.days[0].date;
+  const last = w.days[6].date;
+  const sameMonth = first.getMonth() === last.getMonth();
+  $("weekTitle").textContent = sameMonth
+    ? `${first.getDate()}–${last.getDate()} ב${HEBREW_MONTHS[first.getMonth()]} ${last.getFullYear()}`
+    : `${first.getDate()} ב${HEBREW_MONTHS[first.getMonth()]} – ${last.getDate()} ב${HEBREW_MONTHS[last.getMonth()]} ${last.getFullYear()}`;
+
+  // הודעה מעודדת, בלי האשמות
+  let msg;
+  if (!w.totalTasks && !w.focusMin) {
+    msg = "אין עדיין נתונים לשבוע הזה. אפשר להתחיל ממשימה אחת קטנה.";
+  } else if (prev.doneTasks && w.doneTasks > prev.doneTasks) {
+    msg = `השלמת ${w.doneTasks - prev.doneTasks} משימות יותר מהשבוע הקודם. כל הכבוד.`;
+  } else if (w.activeDays >= 4) {
+    msg = `למדת ב-${w.activeDays} ימים השבוע. זו התמדה אמיתית.`;
+  } else if (w.doneTasks) {
+    msg = `השלמת ${w.doneTasks} משימות השבוע. כל צעד נחשב.`;
+  } else {
+    msg = "שבוע שקט עד עכשיו. מספיק צעד קטן אחד כדי להתחיל.";
+  }
+  $("weekMessage").textContent = msg;
+
+  const diff = (cur, old) =>
+    old || cur ? (cur >= old ? `+${cur - old}` : `${cur - old}`) + " משבוע קודם" : "";
+  const stat = (cls, label, value, foot) =>
+    `<div class="week-stat ${cls}"><span class="ws-label">${label}</span><strong class="ws-num">${value}</strong><small>${foot}</small></div>`;
+  $("weekStats").innerHTML =
+    stat("cat-study", "משימות שהושלמו", `${w.doneTasks}<em>/${w.totalTasks}</em>`, diff(w.doneTasks, prev.doneTasks)) +
+    stat("cat-personal", "ימים פעילים", `${w.activeDays}<em>/7</em>`, diff(w.activeDays, prev.activeDays)) +
+    stat("cat-write", "דקות מיקוד", w.focusMin, diff(w.focusMin, prev.focusMin)) +
+    stat("cat-practice", "נקודות", w.points, diff(w.points, prev.points));
+
+  $("weekMap").innerHTML = w.days
+    .map((d) => {
+      const h = d.pct === null ? 0 : Math.max(d.pct, 4);
+      const cls = d.pct === null ? "empty" : d.pct === 100 ? "full" : "";
+      return `<button class="wm-day ${cls} ${d.key === todayKey ? "today" : ""}" data-date="${d.key}" title="${d.done}/${d.tasks.length} משימות">
+        <span class="wm-pct">${d.pct === null ? "–" : d.pct + "%"}</span>
+        <span class="wm-bar"><span class="wm-fill" style="height:${h}%"></span></span>
+        <span class="wm-name">${HEBREW_DAYS[d.date.getDay()]}</span>
+        <span class="wm-date">${d.date.getDate()}/${d.date.getMonth() + 1}</span>
+        <span class="wm-meta">${d.done}/${d.tasks.length} · ${d.focusMin} דק׳</span>
+      </button>`;
+    })
+    .join("");
+
+  const rows = CATEGORIES.map((c) => {
+    const list = w.allTasks.filter((t) => (t.category || "study") === c.id);
+    if (!list.length) return "";
+    const done = list.filter((t) => calculateTaskProgress(t) === 100).length;
+    const pct = Math.round((list.reduce((a, t) => a + calculateTaskProgress(t), 0) / list.length));
+    return `<div class="wc-row cat-${c.id}">
+      <span class="wc-name">${icon(c.icon)} ${c.label}</span>
+      <div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:var(--c)"></div></div>
+      <span class="wc-num">${done}/${list.length}</span>
+    </div>`;
+  }).join("");
+  $("weekCats").innerHTML = rows || '<p class="week-empty">אין משימות השבוע.</p>';
+}
+
 function renderRewardsView() {
   const pts = appData.points;
   $("heroPoints").textContent = pts;
@@ -1058,11 +1178,13 @@ function switchView(view) {
   currentView = view;
   $("dailyView").classList.toggle("hidden", view !== "daily");
   $("yearlyView").classList.toggle("hidden", view !== "yearly");
+  $("weeklyView").classList.toggle("hidden", view !== "weekly");
   $("rewardsView").classList.toggle("hidden", view !== "rewards");
   document
     .querySelectorAll(".nav-item[data-view]")
     .forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   if (view === "yearly") renderYearlyView();
+  if (view === "weekly") renderWeeklyView();
   if (view === "rewards") renderRewardsView();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -1071,6 +1193,31 @@ $("btnViewDaily").addEventListener("click", () => switchView("daily"));
 $("btnViewYearly").addEventListener("click", () => {
   selectedYear = selectedDate.getFullYear();
   switchView("yearly");
+});
+$("btnViewWeekly").addEventListener("click", () => {
+  selectedWeekStart = startOfWeek(selectedDate);
+  switchView("weekly");
+});
+$("btnPrevWeek").addEventListener("click", () => {
+  selectedWeekStart.setDate(selectedWeekStart.getDate() - 7);
+  renderWeeklyView();
+});
+$("btnNextWeek").addEventListener("click", () => {
+  selectedWeekStart.setDate(selectedWeekStart.getDate() + 7);
+  renderWeeklyView();
+});
+$("btnThisWeek").addEventListener("click", () => {
+  selectedWeekStart = startOfWeek(new Date());
+  renderWeeklyView();
+});
+$("weekMap").addEventListener("click", (e) => {
+  const cell = e.target.closest(".wm-day");
+  if (!cell) return;
+  const [y, m, d] = cell.dataset.date.split("-").map(Number);
+  selectedDate = new Date(y, m - 1, d);
+  activeFilter = "all";
+  switchView("daily");
+  renderDailyView();
 });
 $("btnViewRewards").addEventListener("click", () => switchView("rewards"));
 $("pointsMini").addEventListener("click", () => switchView("rewards"));
