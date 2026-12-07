@@ -1,9 +1,12 @@
 const STORAGE_KEY = "study_planner_pwa_v1";
 
+const DEFAULT_SETTINGS = { awayEnabled: true, awayMinutes: 30, breakMinutes: 50 };
+
 let appData = {
   days: {},
   parkingLot: [],
   darkMode: false,
+  settings: { ...DEFAULT_SETTINGS },
 };
 
 let selectedDate = new Date();
@@ -44,6 +47,7 @@ function loadData() {
         days: parsed.days || {},
         parkingLot: parsed.parkingLot || [],
         darkMode: Boolean(parsed.darkMode),
+        settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
       };
     }
   } catch (err) {
@@ -59,12 +63,15 @@ function persist() {
   }
 }
 
-function sendBrowserNotification(title, body) {
-  if (!("Notification" in window)) return;
-  if (Notification.permission === "granted") {
-    const notif = new Notification(title, { body, icon: "icon.png" });
-    notif.onclick = () => window.focus();
-  }
+async function sendBrowserNotification(title, body, sticky = false) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const opts = { body, icon: "icon.png", badge: "icon.png", tag: "study-planner", renotify: true, requireInteraction: sticky, dir: "rtl", lang: "he" };
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) return reg.showNotification(title, opts);
+  } catch (err) {}
+  const n = new Notification(title, opts);
+  n.onclick = () => window.focus();
 }
 
 function formatDateKey(date) {
@@ -110,6 +117,10 @@ function updateTimerUI() {
   const formatted = formatClock(secondsToShow);
 
   document.getElementById("timerDisplay").textContent = formatted;
+  const studied = getDayRecord(formatDateKey(new Date())).studied || 0;
+  const sm = Math.floor(studied / 60);
+  document.getElementById("studyToday").textContent =
+    sm >= 60 ? `${Math.floor(sm / 60)} שע׳ ${sm % 60} דק׳` : `${sm} דק׳`;
   document.getElementById("tunnelTimerDisplay").textContent = formatted;
 
   const mainBtn = document.getElementById("btnTimerToggle");
@@ -125,51 +136,57 @@ function updateTimerUI() {
   }
 }
 
+let lastTick = 0;
+
+function addStudySeconds(delta) {
+  getDayRecord(formatDateKey(new Date())).studied =
+    (getDayRecord(formatDateKey(new Date())).studied || 0) + delta;
+  persist();
+}
+
 function setTimerRunning(running) {
   timerRunning = running;
-
   if (timerInterval) {
     clearInterval(timerInterval);
     timerInterval = null;
   }
-
   if (timerRunning) {
+    awaySince = null;
+    lastTick = Date.now();
     timerInterval = setInterval(() => {
+      const delta = Math.floor((Date.now() - lastTick) / 1000);
+      if (delta < 1) return;
+      lastTick += delta * 1000;
+      addStudySeconds(delta);
       if (timerMode === "flow") {
-        elapsedSeconds += 1;
-        if (elapsedSeconds === flowBreakLimit) {
-          triggerBreakReminder(
-            `עבדת ברצף ${Math.round(elapsedSeconds / 60)} דקות — זמן טוב להפסקה קצרה של 5–10 דקות.`,
-          );
+        const before = elapsedSeconds;
+        elapsedSeconds += delta;
+        if (before < flowBreakLimit && elapsedSeconds >= flowBreakLimit) {
+          triggerBreakReminder(`עבדת ברצף ${Math.round(elapsedSeconds / 60)} דקות — זמן טוב להפסקה קצרה של 5–10 דקות.`);
         }
       } else {
-        if (remainingSeconds > 0) {
-          remainingSeconds -= 1;
-        }
+        remainingSeconds = Math.max(0, remainingSeconds - delta);
         if (remainingSeconds === 0) {
           setTimerRunning(false);
-          triggerBreakReminder(
-            `סיימת סשן של ${countdownMinutes} דקות! קחי הפסקה קצרה להתרעננות.`,
-          );
+          triggerBreakReminder(`סיימת סשן של ${countdownMinutes} דקות! קחי הפסקה קצרה להתרעננות.`);
         }
       }
       updateTimerUI();
     }, 1000);
   }
-
   updateTimerUI();
 }
 
 function triggerBreakReminder(message) {
   document.getElementById("breakBannerText").textContent = message;
   document.getElementById("breakBanner").classList.remove("hidden");
-  sendBrowserNotification("זמן להפסקה קצרה", message);
+  sendBrowserNotification("זמן להפסקה קצרה", message, true);
 }
 
 function resetTimer() {
   setTimerRunning(false);
   elapsedSeconds = 0;
-  flowBreakLimit = 50 * 60;
+  flowBreakLimit = appData.settings.breakMinutes * 60;
   remainingSeconds = countdownMinutes * 60;
   document.getElementById("breakBanner").classList.add("hidden");
   updateTimerUI();
@@ -227,8 +244,8 @@ document.getElementById("btnSnoozeBreak").addEventListener("click", () => {
 function renderAll() {
   document.body.classList.toggle("dark", Boolean(appData.darkMode));
   document.getElementById("btnToggleTheme").textContent = appData.darkMode
-    ? "מצב בהיר"
-    : "מצב כהה";
+    ? "☀ בהיר"
+    : "🌙 כהה";
   document.getElementById("parkingBadge").textContent =
     appData.parkingLot.length;
 
@@ -248,6 +265,11 @@ function renderDailyView() {
   document.getElementById("currentDateTitle").textContent =
     dateKey === todayKey ? `היום — יום ${dayName}` : `יום ${dayName}`;
   document.getElementById("currentDateSub").textContent = fullDate;
+  const hr = new Date().getHours();
+  document.getElementById("greeting").textContent =
+    dateKey === todayKey
+      ? `${hr < 12 ? "בוקר טוב" : hr < 18 ? "צהריים טובים" : "ערב טוב"} — צעד קטן אחד מספיק כדי להתחיל`
+      : "";
 
   const dayRecord = getDayRecord(dateKey);
   const tasks = dayRecord.tasks;
@@ -284,8 +306,9 @@ function renderDailyView() {
     return;
   }
 
-  listEl.innerHTML = tasks
-    .map((task) => {
+  const ordered = [...tasks.filter((t) => !t.done), ...tasks.filter((t) => t.done)];
+  listEl.innerHTML = ordered
+    .map((task, idx) => {
       const pct = calculateTaskProgress(task);
       const subtasksHtml = (task.subtasks || [])
         .map(
@@ -302,11 +325,12 @@ function renderDailyView() {
         .join("");
 
       return `
-        <article class="task-card">
+        ${idx > 0 && task.done && !ordered[idx - 1].done ? '<div class="section-label">הושלמו ✓</div>' : ""}
+        <article class="task-card ${task.done ? "is-done" : ""}">
           <div class="task-top">
             <div class="task-main-left">
               <input type="checkbox" data-action="toggle-task" data-id="${task.id}" ${task.done ? "checked" : ""} />
-              <span class="task-title ${task.done ? "completed-text" : ""}">${escapeHtml(task.title)}</span>
+              <span class="task-title ${task.done ? "completed-text" : ""}">${escapeHtml(task.title)}</span>${(task.subtasks || []).length ? `<span class="chip">${task.subtasks.filter((s) => s.done).length}/${task.subtasks.length}</span>` : ""}
             </div>
             <div class="task-actions">
               <button class="star-btn ${task.isTopPriority ? "active" : ""}" data-action="star" data-id="${task.id}" title="סמן כמשימה המרכזית להיום">
@@ -693,6 +717,7 @@ document.getElementById("parkingForm").addEventListener("submit", (e) => {
 
 // אתחול ורישום Service Worker לעדכונים אוטומטיים
 loadData();
+flowBreakLimit = appData.settings.breakMinutes * 60;
 renderAll();
 
 if ("serviceWorker" in navigator) {
@@ -702,3 +727,59 @@ if ("serviceWorker" in navigator) {
     });
   });
 }
+
+// תזכורת "חזרי ללמוד": האפליקציה לא בפוקוס/ממוזערת וטיימר הלימודים לא רץ
+let awaySince = null;
+let lastAwayNotif = 0;
+
+function checkAway() {
+  const s = appData.settings;
+  const away = document.hidden || !document.hasFocus();
+  if (!s.awayEnabled || timerRunning || !away) {
+    awaySince = null;
+    return;
+  }
+  const now = Date.now();
+  if (awaySince === null) awaySince = now;
+  const limit = s.awayMinutes * 60000;
+  if (now - awaySince >= limit && now - lastAwayNotif >= limit) {
+    lastAwayNotif = now;
+    sendBrowserNotification("הגיע הזמן לחזור ללמוד", `עברו ${s.awayMinutes} דקות בלי טיימר לימודים פעיל. בואי נחזור — צעד קטן אחד מספיק.`, true);
+  }
+}
+setInterval(checkAway, 15000);
+
+// הגדרות
+const elAway = document.getElementById("setAwayEnabled");
+const elAwayMin = document.getElementById("setAwayMinutes");
+const elBreakMin = document.getElementById("setBreakMinutes");
+
+document.getElementById("btnOpenSettings").addEventListener("click", () => {
+  const s = appData.settings;
+  elAway.checked = s.awayEnabled;
+  elAwayMin.value = s.awayMinutes;
+  elBreakMin.value = s.breakMinutes;
+});
+
+function clampMin(v, fallback) {
+  const n = Math.round(Number(v));
+  return n >= 1 && n <= 240 ? n : fallback;
+}
+
+function saveSettings() {
+  const s = appData.settings;
+  s.awayEnabled = elAway.checked;
+  s.awayMinutes = clampMin(elAwayMin.value, s.awayMinutes);
+  s.breakMinutes = clampMin(elBreakMin.value, s.breakMinutes);
+  if (!timerRunning && elapsedSeconds === 0) flowBreakLimit = s.breakMinutes * 60;
+  persist();
+}
+[elAway, elAwayMin, elBreakMin].forEach((el) => el.addEventListener("change", saveSettings));
+
+// Esc סוגר חלוניות
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  document.getElementById("settingsModal").classList.add("hidden");
+  document.getElementById("parkingDrawer").classList.add("hidden");
+  if (tunnelTaskId) { tunnelTaskId = null; renderTunnelView(); }
+});

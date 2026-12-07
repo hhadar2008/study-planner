@@ -7,14 +7,15 @@
     <title>מתכנן לימודים</title>
     <link rel="manifest" href="manifest.json" />
     <link rel="icon" href="icon.png" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <!-- סרגל ניווט וטיימר עליון -->
     <header class="topbar" id="topbar">
       <div class="nav-group">
-        <button class="btn btn-primary" id="btnViewDaily">היום שלי</button>
-        <button class="btn btn-ghost" id="btnViewYearly">מבט-על שנתי</button>
+        <button class="btn btn-primary" id="btnViewDaily">🏠 היום שלי</button>
+        <button class="btn btn-ghost" id="btnViewYearly">🗓 מבט שנתי</button>
       </div>
 
       <!-- טיימר לימודים קומפקטי ורגוע -->
@@ -46,17 +47,17 @@
 
       <div class="nav-group">
         <button class="btn btn-ghost" id="btnToggleParking">
-          חניית מחשבות <span class="badge" id="parkingBadge">0</span>
+          💭 חניית מחשבות <span class="badge" id="parkingBadge">0</span>
         </button>
-        <button class="btn btn-ghost" id="btnOpenSettings" title="התראות">
-          התראות
+        <button class="btn btn-ghost" id="btnOpenSettings" title="התראות והגדרות">
+          ⚙ הגדרות
         </button>
         <button
           class="btn btn-ghost"
           id="btnToggleTheme"
           title="מצב בהיר / כהה"
         >
-          מצב כהה
+          🌙 כהה
         </button>
       </div>
     </header>
@@ -86,6 +87,7 @@
             →
           </button>
           <div class="date-title-wrap">
+            <p class="greeting" id="greeting"></p>
             <h1 id="currentDateTitle">היום</h1>
             <span class="subtitle" id="currentDateSub"></span>
           </div>
@@ -105,6 +107,10 @@
           <div class="progress-track">
             <div class="progress-fill" id="dailyProgressFill"></div>
           </div>
+          <div class="progress-label study-line">
+            <span>⏱ זמן למידה היום</span>
+            <span id="studyToday">0 דק׳</span>
+          </div>
         </div>
       </section>
 
@@ -121,7 +127,7 @@
         <input
           type="text"
           id="newTaskInput"
-          placeholder="הוסיפי משימה חדשה להיום (לדוגמה: תרגול בשפת C) ולחצי Enter..."
+          placeholder="מה המשימה הבאה? (לדוגמה: תרגול בשפת C)" aria-label="משימה חדשה"
           autocomplete="off"
         />
         <button type="submit" class="btn btn-primary">הוספה</button>
@@ -192,11 +198,23 @@
     <div class="modal-backdrop hidden" id="settingsModal">
       <div class="modal-card">
         <div class="modal-header">
-          <h2>התראות מערכת בדפדפן</h2>
+          <h2>התראות והגדרות</h2>
           <button class="btn btn-icon" id="btnCloseSettings">✕</button>
         </div>
 
         <div class="settings-body">
+          <label class="setting-row">
+            <input type="checkbox" id="setAwayEnabled" />
+            <span>תזכירי לי לחזור ללמוד אם האפליקציה לא בפוקוס וטיימר הלימודים לא רץ</span>
+          </label>
+          <div class="setting-num">
+            <label for="setAwayMinutes">אחרי כמה דקות להזכיר?</label>
+            <input type="number" id="setAwayMinutes" min="1" max="240" />
+          </div>
+          <div class="setting-num">
+            <label for="setBreakMinutes">הצעת הפסקה אחרי (דקות רצף)</label>
+            <input type="number" id="setBreakMinutes" min="1" max="240" />
+          </div>
           <p class="subtitle">
             אשרי התראות כדי ש-Windows יקפיץ תזכורת בסיום טיימר הלימודים גם
             כשהחלון ממוזער.

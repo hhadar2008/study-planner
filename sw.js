@@ -1,4 +1,4 @@
-const CACHE_VERSION = "study-planner-v1.0.0";
+const CACHE_VERSION = "study-planner-v1.2.0";
 const ASSETS = [
   "./",
   "./index.html",
@@ -6,6 +6,8 @@ const ASSETS = [
   "./renderer.js",
   "./manifest.json",
   "./icon.png",
+  "./icon-192.png",
+  "./icon-512.png",
 ];
 
 self.addEventListener("install", (event) => {
@@ -32,6 +34,7 @@ self.addEventListener("activate", (event) => {
 
 // אסטרטגיית Network-First: מושכת מיד גרסה מעודכנת כשיש אינטרנט, ומשתמשת בזיכרון כשאין חיבור
 self.addEventListener("fetch", (event) => {
+  if (event.request.method !== "GET" || !event.request.url.startsWith("http")) return;
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
@@ -42,5 +45,16 @@ self.addEventListener("fetch", (event) => {
         return networkResponse;
       })
       .catch(() => caches.match(event.request)),
+  );
+});
+
+// לחיצה על התראה מחזירה את חלון האפליקציה לפוקוס
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const c of list) if ("focus" in c) return c.focus();
+      return self.clients.openWindow("./index.html");
+    }),
   );
 });
