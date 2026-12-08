@@ -71,6 +71,12 @@
             d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"
           />
         </symbol>
+        <symbol id="i-inbox" viewBox="0 0 24 24">
+          <path d="M22 12h-6l-2 3h-4l-2-3H2" />
+          <path
+            d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"
+          />
+        </symbol>
         <symbol id="i-x" viewBox="0 0 24 24">
           <path d="M18 6 6 18M6 6l12 12" />
         </symbol>
@@ -213,6 +219,13 @@
             ><span>חניית מחשבות</span>
             <span class="nav-count" id="parkingBadge">0</span>
           </button>
+          <button class="nav-item" id="btnToggleInbox">
+            <svg class="ic"><use href="#i-inbox" /></svg
+            ><span>הודעות מהניהול</span>
+            <span class="nav-count nav-count-gold hidden" id="inboxBadge"
+              >0</span
+            >
+          </button>
           <button class="nav-item hidden" id="btnInstallApp">
             <svg class="ic"><use href="#i-plus" /></svg
             ><span>התקנת האפליקציה</span>
@@ -320,9 +333,6 @@
 
         <!-- הודעה גלובלית מלוח הבקרה -->
         <div class="break-banner hidden" id="globalAnnouncement"></div>
-
-        <!-- הודעות אישיות מהמנהלת -->
-        <div class="hidden" id="personalMessages"></div>
 
         <!-- באנר הפסקה -->
         <div class="break-banner hidden" id="breakBanner">
@@ -647,6 +657,23 @@
         />
       </form>
       <ul class="parking-list" id="parkingList"></ul>
+    </aside>
+
+    <!-- מגירת הודעות מהניהול -->
+    <aside class="parking-drawer inbox-drawer hidden" id="inboxDrawer">
+      <div class="parking-header">
+        <div>
+          <span class="drawer-kicker">עדכונים והודעות</span>
+          <h2>הודעות מהניהול</h2>
+          <p class="subtitle">
+            כאן נשמרות הודעות מערכת, הודעות אישיות ובונוסים שקיבלת.
+          </p>
+        </div>
+        <button class="btn btn-icon" id="btnCloseInbox" title="סגירה">
+          <svg class="ic"><use href="#i-x" /></svg>
+        </button>
+      </div>
+      <ul class="inbox-list" id="inboxList"></ul>
     </aside>
 
     <!-- חלונית התראות -->

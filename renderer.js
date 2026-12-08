@@ -141,27 +141,103 @@ async function logActivity(type, details = "-", overrideUid = null) {
   }
 }
 
-async function loadGlobalAnnouncement() {
+/* ==================== הודעה גלובלית: מוצגת פעם אחת בלבד ==================== */
+// כל שליחה מלוח הבקרה מקבלת מזהה (id). ההודעה מוצגת למשתמשת פעם אחת,
+// נרשמת כ"נראתה" (בדפדפן ובתיבת ההודעות שלה ב-Firestore, כך שזה עובד גם בין מכשירים),
+// ואז הבאנר נעלם והיא נשמרת בתיבת ההודעות.
+const ANN_SEEN_PREFIX = "sp_ann_seen_";
+let annCheckBusy = false;
+
+function hashText(str) {
+  let h = 0;
+  for (const ch of str) h = (h * 31 + ch.charCodeAt(0)) | 0;
+  return "t" + Math.abs(h).toString(36);
+}
+
+function hideGlobalAnnouncement() {
   const banner = $("globalAnnouncement");
   if (!banner) return;
+  banner.classList.add("hidden");
+  banner.innerHTML = "";
+}
+
+$("globalAnnouncement")?.addEventListener("click", (e) => {
+  if (e.target.closest("[data-ann-ok]")) hideGlobalAnnouncement();
+});
+
+async function loadGlobalAnnouncement(user = auth.currentUser) {
+  const banner = $("globalAnnouncement");
+  if (!banner || !user || annCheckBusy) return;
+  annCheckBusy = true;
   try {
     let snap = await getDoc(doc(db, "settings", "announcement"));
     if (!snap.exists()) snap = await getDoc(doc(db, "announcements", "global"));
-    if (snap.exists()) {
-      const data = snap.data();
-      const isActive = Boolean(data.active ?? data.enabled);
-      const msg = (data.text || data.message || "").trim();
-      if (isActive && msg) {
-        banner.innerHTML = `<div class="break-banner-inner"><div class="break-message"><span class="break-pill">${icon("i-bell")} הודעת מערכת</span><span>${escapeHtml(msg)}</span></div></div>`;
-        banner.classList.remove("hidden");
+    if (!snap.exists()) return;
+
+    const data = snap.data();
+    const msg = String(data.text || data.message || "").trim();
+    if (!Boolean(data.active ?? data.enabled) || !msg) return;
+
+    const annId = String(
+      data.id || data.updatedAt?.toMillis?.() || hashText(msg),
+    );
+    const seenKey = ANN_SEEN_PREFIX + user.uid;
+    if (localStorage.getItem(seenKey) === annId) return;
+
+    // כבר נראתה במכשיר אחר?
+    const itemRef = doc(db, "users", user.uid, "inbox", "ann_" + annId);
+    try {
+      if ((await getDoc(itemRef)).exists()) {
+        localStorage.setItem(seenKey, annId);
         return;
       }
+    } catch (_) {
+      /* ממשיכים: נסמוך על הסימון המקומי */
     }
-    banner.classList.add("hidden");
+
+    // מסמנים כ"נראתה" לפני ההצגה, כדי שרענון לא יציג אותה שוב
+    localStorage.setItem(seenKey, annId);
+    banner.innerHTML = `<div class="break-banner-inner">
+      <div class="break-message"><span class="break-pill">${icon("i-bell")} הודעת מערכת</span><span>${escapeHtml(msg)}</span></div>
+      <div class="break-actions"><button class="btn btn-dark btn-sm" data-ann-ok>הבנתי</button></div>
+    </div>`;
+    banner.classList.remove("hidden");
+    sendBrowserNotification("הודעת מערכת", msg);
+
+    try {
+      await setDoc(itemRef, {
+        type: "announcement",
+        text: msg,
+        status: "unread",
+        annId,
+        createdAt: serverTimestamp(),
+      });
+    } catch (err) {
+      console.warn("Saving announcement to inbox failed:", err);
+      localInbox.push({
+        id: "local_" + annId,
+        local: true,
+        type: "announcement",
+        text: msg,
+        status: "unread",
+        createdAt: new Date(),
+      });
+      renderInbox();
+    }
   } catch (err) {
     console.warn("Announcement fetch failed:", err);
+  } finally {
+    annCheckBusy = false;
   }
 }
+
+let lastAnnCheck = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !auth.currentUser) return;
+  if (Date.now() - lastAnnCheck < 60000) return; // לא בודקים יותר מפעם בדקה
+  lastAnnCheck = Date.now();
+  loadGlobalAnnouncement(auth.currentUser);
+});
 
 const googleProvider = new GoogleAuthProvider();
 
@@ -316,49 +392,148 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-/* ==================== תיבת הודעות מהמנהלת ==================== */
-// בונוס נקודות והודעה אישית מגיעים כמסמכים ב-users/{uid}/inbox
+/* ==================== תיבת הודעות מהניהול ==================== */
+// users/{uid}/inbox: הודעות אישיות (message), בונוסים (bonus) והודעות מערכת שכבר הוצגו (announcement).
+// סטטוסים: pending (חדש) / unread (הודעת מערכת חדשה) -> read / applied -> dismissed (נמחק על ידה, נשמר רק לצורכי מעקב)
 let inboxUnsub = null;
 const inboxSeen = new Set();
-let personalMsgs = [];
+let inboxItems = [];
+let localInbox = []; // גיבוי: הודעות מערכת שלא הצלחנו לשמור ב-Firestore
+let inboxNewIds = new Set();
 
-function renderPersonalMessages() {
-  const box = $("personalMessages");
-  if (!box) return;
-  box.innerHTML = personalMsgs
-    .map(
-      (m) => `<div class="break-banner"><div class="break-banner-inner">
-        <div class="break-message"><span class="break-pill">${icon("i-heart")} הודעה אישית</span><span>${escapeHtml(m.text)}</span></div>
-        <div class="break-actions"><button class="btn btn-dark btn-sm" data-msg-id="${escapeHtml(m.id)}">הבנתי</button></div>
-      </div></div>`,
+const inboxTime = (it) => {
+  const c = it.createdAt;
+  const d = c?.toDate ? c.toDate() : c instanceof Date ? c : null;
+  return d ? d.getTime() : Date.now();
+};
+const isUnread = (it) =>
+  (it.type === "message" && it.status === "pending") ||
+  (it.type === "announcement" && it.status === "unread");
+const visibleInbox = () =>
+  [...inboxItems, ...localInbox]
+    .filter(
+      (it) =>
+        it.status !== "dismissed" &&
+        !(it.type === "bonus" && it.status !== "applied"),
     )
+    .sort((a, b) => inboxTime(b) - inboxTime(a));
+
+function renderInbox() {
+  const items = visibleInbox();
+  const unread = items.filter(isUnread).length;
+  const badge = $("inboxBadge");
+  if (badge) {
+    badge.textContent = unread;
+    badge.classList.toggle("hidden", !unread);
+  }
+  const list = $("inboxList");
+  if (!list) return;
+  if (!items.length) {
+    list.innerHTML = '<li class="inbox-empty">אין הודעות כרגע.</li>';
+    return;
+  }
+  list.innerHTML = items
+    .map((it) => {
+      const [ic, label] =
+        it.type === "bonus"
+          ? ["i-gift", "בונוס נקודות"]
+          : it.type === "announcement"
+            ? ["i-bell", "הודעת מערכת"]
+            : ["i-heart", "הודעה אישית"];
+      const body =
+        it.type === "bonus"
+          ? `${Number(it.amount) > 0 ? "+" : ""}${Number(it.amount)} נקודות${it.reason ? ` · ${escapeHtml(it.reason)}` : ""}`
+          : escapeHtml(it.text || "");
+      const when = new Date(inboxTime(it)).toLocaleString("he-IL", {
+        day: "numeric",
+        month: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      const isNew = isUnread(it) || inboxNewIds.has(it.id);
+      return `<li class="inbox-item ${isNew ? "is-new" : ""}">
+        <div class="inbox-item-top">
+          <span class="inbox-kind">${icon(ic)} ${label}</span>
+          <button class="btn btn-icon btn-sm" data-inbox-del="${escapeHtml(it.id)}" title="מחיקה">${icon("i-trash")}</button>
+        </div>
+        <div class="inbox-text">${body}</div>
+        <div class="inbox-date">${escapeHtml(when)}</div>
+      </li>`;
+    })
     .join("");
-  box.classList.toggle("hidden", !personalMsgs.length);
 }
 
-$("personalMessages")?.addEventListener("click", async (e) => {
-  const btn = e.target.closest("[data-msg-id]");
+$("inboxList")?.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-inbox-del]");
   if (!btn) return;
-  const msg = personalMsgs.find((m) => m.id === btn.dataset.msgId);
-  if (!msg) return;
-  personalMsgs = personalMsgs.filter((m) => m.id !== msg.id);
-  renderPersonalMessages();
+  const id = btn.dataset.inboxDel;
+  const local = localInbox.find((m) => m.id === id);
+  if (local) {
+    localInbox = localInbox.filter((m) => m.id !== id);
+    renderInbox();
+    return;
+  }
+  const item = inboxItems.find((m) => m.id === id);
+  if (!item) return;
+  item.status = "dismissed";
+  renderInbox();
   try {
-    await updateDoc(msg.ref, { status: "read", appliedAt: serverTimestamp() });
+    await updateDoc(item.ref, {
+      status: "dismissed",
+      dismissedAt: serverTimestamp(),
+    });
   } catch (err) {
-    console.warn("Mark message read failed:", err);
+    console.warn("Inbox dismiss failed:", err);
   }
 });
 
+// פתיחת התיבה מסמנת הכול כנקרא (ההדגשה נשארת עד לסגירה)
+function markInboxRead() {
+  const unread = visibleInbox().filter(isUnread);
+  if (!unread.length) return;
+  const batch = writeBatch(db);
+  let remote = 0;
+  unread.forEach((it) => {
+    inboxNewIds.add(it.id);
+    it.status = "read";
+    if (!it.local) {
+      batch.update(it.ref, { status: "read", appliedAt: serverTimestamp() });
+      remote++;
+    }
+  });
+  renderInbox();
+  if (remote) {
+    batch.commit().catch((err) => console.warn("Mark read failed:", err));
+  }
+}
+
+const inboxDrawerOpen = () => !$("inboxDrawer").classList.contains("hidden");
+
+function openInbox() {
+  $("parkingDrawer").classList.add("hidden");
+  $("inboxDrawer").classList.remove("hidden");
+  markInboxRead();
+}
+function closeInbox() {
+  $("inboxDrawer").classList.add("hidden");
+  inboxNewIds.clear();
+  renderInbox();
+}
+$("btnToggleInbox")?.addEventListener("click", () =>
+  inboxDrawerOpen() ? closeInbox() : openInbox(),
+);
+$("btnCloseInbox")?.addEventListener("click", closeInbox);
+
 async function handleInboxItem(docSnap) {
+  const data = docSnap.data();
+  if (data.status !== "pending") return;
   if (inboxSeen.has(docSnap.id)) return;
   inboxSeen.add(docSnap.id);
-  const data = docSnap.data();
+
   if (data.type === "message") {
     const text = String(data.text || "").trim();
     if (!text) return;
-    personalMsgs.push({ id: docSnap.id, ref: docSnap.ref, text });
-    renderPersonalMessages();
+    showToast("הודעה חדשה מהניהול", "i-bell");
     sendBrowserNotification("הודעה אישית", text);
     return;
   }
@@ -396,16 +571,16 @@ async function handleInboxItem(docSnap) {
 
 function startInbox(user) {
   stopInbox();
-  const q = query(
-    collection(db, "users", user.uid, "inbox"),
-    where("status", "==", "pending"),
-  );
   inboxUnsub = onSnapshot(
-    q,
-    (snap) =>
+    collection(db, "users", user.uid, "inbox"),
+    (snap) => {
+      inboxItems = snap.docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() }));
       snap.docChanges().forEach((ch) => {
         if (ch.type === "added") handleInboxItem(ch.doc);
-      }),
+      });
+      renderInbox();
+      if (inboxDrawerOpen()) markInboxRead();
+    },
     (err) => console.warn("Inbox listener failed:", err),
   );
 }
@@ -414,8 +589,11 @@ function stopInbox() {
   if (inboxUnsub) inboxUnsub();
   inboxUnsub = null;
   inboxSeen.clear();
-  personalMsgs = [];
-  renderPersonalMessages();
+  inboxItems = [];
+  localInbox = [];
+  inboxNewIds.clear();
+  hideGlobalAnnouncement();
+  renderInbox();
 }
 
 // ביקור נרשם פעם אחת בסשן, רק אחרי ש-Firebase קבע אם יש משתמשת מחוברת,
@@ -444,6 +622,7 @@ onAuthStateChanged(auth, (user) => {
   if (user) {
     registerUser(user).then(() => scheduleSync(2000));
     startInbox(user);
+    loadGlobalAnnouncement(user);
   } else {
     stopInbox();
   }
@@ -1533,9 +1712,10 @@ $("monthsGrid").addEventListener("click", (e) => {
   }),
 );
 
-$("btnToggleParking").addEventListener("click", () =>
-  $("parkingDrawer").classList.toggle("hidden"),
-);
+$("btnToggleParking").addEventListener("click", () => {
+  if (inboxDrawerOpen()) closeInbox();
+  $("parkingDrawer").classList.toggle("hidden");
+});
 $("btnCloseParking").addEventListener("click", () =>
   $("parkingDrawer").classList.add("hidden"),
 );
@@ -1777,6 +1957,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   $("settingsModal").classList.add("hidden");
   $("parkingDrawer").classList.add("hidden");
+  if (inboxDrawerOpen()) closeInbox();
   if (!$("rewardModal").classList.contains("hidden")) closeRewardModal(false);
 });
 
@@ -1804,7 +1985,6 @@ loadData();
 })();
 
 renderAll();
-loadGlobalAnnouncement();
 
 
 if ("serviceWorker" in navigator) {

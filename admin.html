@@ -396,14 +396,14 @@
         <section data-page="messages" class="hidden">
         <div class="card">
           <h3><svg class="ic"><use href="#i-send"/></svg> הודעה גלובלית למשתמשות</h3>
-          <p class="sub">הודעה פעילה תוצג בראש האתר לכל מי שפותחת את מתכנן הלימודים. להודעה אישית, פתחי משתמשת מהטבלה למעלה.</p>
+          <p class="sub">ההודעה מוצגת לכל משתמשת פעם אחת בלבד, בכניסה הבאה שלה לאתר, ואז היא נעלמת מראש הדף ונשמרת בתיבת ההודעות שלה. כל שליחה נחשבת הודעה חדשה, גם אם הטקסט זהה. להודעה אישית, פתחי משתמשת בלשונית &quot;משתמשות&quot;.</p>
           <div class="toggle-row">
             <input type="checkbox" id="ann-active" />
-            <label for="ann-active" style="margin: 0; color: var(--text)">הצג הודעה באתר</label>
+            <label for="ann-active" style="margin: 0; color: var(--text)">הודעה פעילה (תישלח בשמירה)</label>
           </div>
           <label for="ann-text">תוכן ההודעה</label>
           <textarea id="ann-text" rows="2" placeholder="לדוגמה: גרסה חדשה זמינה! נוספה אפשרות לסינון משימות לפי קטגוריה."></textarea>
-          <button id="save-ann-btn">שמירת הודעה</button>
+          <button id="save-ann-btn"><svg class="ic"><use href="#i-send"/></svg> שליחת הודעה</button>
           <div id="ann-status" class="status-msg"></div>
         </div>
 
@@ -498,7 +498,7 @@
         </div>
         <div id="compose-msg-fields" class="hidden">
           <label for="msg-text">תוכן ההודעה האישית</label>
-          <textarea id="msg-text" rows="4" maxlength="500" placeholder="ההודעה תוצג לה בראש האתר בפעם הבאה שהיא פותחת אותו."></textarea>
+          <textarea id="msg-text" rows="4" maxlength="500" placeholder="ההודעה תגיע לתיבת ההודעות שלה באתר בפעם הבאה שהיא פותחת אותו."></textarea>
         </div>
         <div style="display: flex; gap: 8px">
           <button id="compose-send">שליחה</button>
@@ -911,7 +911,7 @@
         if (comp) return openCompose(comp.dataset.compose, openUserId);
         if (e.target.closest("[data-export-user]")) return exportUser(openUserId);
         const delMsg = e.target.closest("[data-del-inbox]");
-        if (delMsg && confirm("לבטל את הפריט הזה? הוא עדיין לא הוצג למשתמשת.")) {
+        if (delMsg && confirm("לבטל את הפריט הזה? המשתמשת עדיין לא קיבלה אותו או קראה אותו.")) {
           await deleteDoc(doc(db, "users", openUserId, "inbox", delMsg.dataset.delInbox));
           renderUserPanel();
         }
@@ -1025,15 +1025,15 @@
           body.innerHTML = '<div class="empty">עדיין לא נשלחו אליה בונוסים או הודעות.</div>';
           return;
         }
-        const statusLabel = { pending: ["ממתין להצגה", "amber"], applied: ["הוענק", "green"], read: ["נקרא", "green"] };
+        const statusLabel = { pending: ["טרם נקראה", "amber"], unread: ["טרם נקראה", "amber"], applied: ["הוענק", "green"], read: ["נקראה", "green"], dismissed: ["נמחקה על ידה", "pink"] };
         body.innerHTML = `<div style="overflow-x:auto"><table><thead><tr><th>נשלח</th><th>סוג</th><th>תוכן</th><th>סטטוס</th><th></th></tr></thead><tbody>
           ${items
             .map((i) => {
-              const [sl, sc] = statusLabel[i.status] || [i.status, ""];
+              const [sl, sc] = i.type === "bonus" && i.status === "pending" ? ["ממתין להענקה", "amber"] : statusLabel[i.status] || [i.status, ""];
               const content = i.type === "bonus"
                 ? `<span class="${i.amount >= 0 ? "amt-plus" : "amt-minus"}">${i.amount > 0 ? "+" : ""}${i.amount}</span> נקודות${i.reason ? ` · ${escapeHtml(i.reason)}` : ""}`
                 : escapeHtml(i.text);
-              return `<tr><td>${fmtDT(parseDate(i.createdAt))}</td><td>${i.type === "bonus" ? "בונוס" : "הודעה"}</td><td>${content}</td><td><span class="pill ${sc}">${sl}</span>${i.appliedAt ? `<div class="count-line" style="margin:2px 0 0">${fmtDT(parseDate(i.appliedAt))}</div>` : ""}</td>
+              return `<tr><td>${fmtDT(parseDate(i.createdAt))}</td><td>${i.type === "bonus" ? "בונוס" : i.type === "announcement" ? "הודעה גלובלית" : "הודעה אישית"}</td><td>${content}</td><td><span class="pill ${sc}">${sl}</span>${i.appliedAt ? `<div class="count-line" style="margin:2px 0 0">${fmtDT(parseDate(i.appliedAt))}</div>` : ""}</td>
               <td>${i.status === "pending" ? `<button class="secondary small danger" data-del-inbox="${escapeHtml(i.id)}" title="ביטול">${icon("i-trash")}</button>` : ""}</td></tr>`;
             })
             .join("")}
@@ -1085,7 +1085,7 @@
             status: "pending",
             createdAt: serverTimestamp(),
           });
-          setStatus(status, composeMode === "bonus" ? "הבונוס נשלח. הוא יתווסף לנקודות שלה בפעם הבאה שתפתח את האתר." : "ההודעה נשלחה. היא תוצג לה בפעם הבאה שתפתח את האתר.", "ok");
+          setStatus(status, composeMode === "bonus" ? "הבונוס נשלח. הוא יתווסף לנקודות שלה בפעם הבאה שתפתח את האתר." : "ההודעה נשלחה. היא תופיע בתיבת ההודעות שלה בפעם הבאה שתפתח את האתר.", "ok");
           if (openUserId === composeUid && openTab === "inbox") renderUserPanel();
           setTimeout(closeCompose, 1400);
         } catch (err) {
@@ -1105,17 +1105,22 @@
       $("save-ann-btn").addEventListener("click", async () => {
         const status = $("ann-status");
         setStatus(status, "שומר...");
+        const active = $("ann-active").checked;
+        const text = $("ann-text").value.trim();
+        if (active && !text) return setStatus(status, "כתבי את תוכן ההודעה לפני השליחה.", "error");
         const payload = {
-          active: $("ann-active").checked,
-          enabled: $("ann-active").checked,
-          text: $("ann-text").value.trim(),
-          message: $("ann-text").value.trim(),
+          active,
+          enabled: active,
+          text,
+          message: text,
           updatedAt: serverTimestamp(),
         };
+        // מזהה חדש בכל שליחה: לפיו האתר יודע אם משתמשת כבר ראתה את ההודעה
+        if (active) payload.id = Date.now().toString(36);
         try {
           await setDoc(doc(db, "settings", "announcement"), payload, { merge: true });
           await setDoc(doc(db, "announcements", "global"), payload, { merge: true });
-          setStatus(status, "ההודעה נשמרה ועודכנה באתר בהצלחה!", "ok");
+          setStatus(status, active ? "ההודעה נשלחה. כל משתמשת תראה אותה פעם אחת בכניסה הבאה לאתר." : "ההודעה כובתה ולא תוצג יותר.", "ok");
         } catch (err) {
           setStatus(status, "שגיאה בשמירה: ודאי שחוקי האבטחה ב-Firestore פורסמו עם ה-UID שלך.", "error");
         }
@@ -1433,9 +1438,9 @@
               name: "בונוסים והודעות",
               rows: inbox.map((i) => ({
                 נשלח: fmtDT(parseDate(i.createdAt)),
-                סוג: i.type === "bonus" ? "בונוס" : "הודעה",
+                סוג: i.type === "bonus" ? "בונוס" : i.type === "announcement" ? "הודעה גלובלית" : "הודעה אישית",
                 תוכן: i.type === "bonus" ? `${i.amount} נקודות${i.reason ? " - " + i.reason : ""}` : i.text,
-                סטטוס: { pending: "ממתין", applied: "הוענק", read: "נקרא" }[i.status] || i.status,
+                סטטוס: { pending: "טרם נקראה", unread: "טרם נקראה", applied: "הוענק", read: "נקראה", dismissed: "נמחקה על ידה" }[i.status] || i.status,
               })),
             },
           ],

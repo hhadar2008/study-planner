@@ -3,51 +3,61 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function isAdmin() {
-      return request.auth != null && request.auth.uid == "PASTE_YOUR_UID_HERE";
+      return request.auth != null
+        && request.auth.uid in [
+          'Nki2VD3YWQROSr1RPFKLIWvgk7H3',
+          'kAdIgbvdAQYXDERGaOagPOZTLTu1'
+        ];
     }
-    function isOwner(userId) {
-      return request.auth != null && request.auth.uid == userId;
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
     }
 
-    // מסמך המשתמשת: פרופיל + סיכום (נקודות, דקות מיקוד, רצף, משימות).
-    // כל משתמשת כותבת וקוראת רק את המסמך של עצמה; המנהלת קוראת הכול.
+    // כל משתמשת קוראת וכותבת רק את המסמך של עצמה; המנהלת קוראת הכול
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
-      allow create, update: if isOwner(userId)
-        && request.resource.data.keys().hasOnly([
-          'name', 'email', 'photoURL', 'lastSeen', 'createdAt',
-          'points', 'focusMinutes', 'focusByDay', 'streak',
-          'tasksTotal', 'tasksDone', 'pointsLog', 'lastSync'
-        ]);
-      allow write: if isAdmin();
+      allow create, update: if isOwner(userId);
+      allow delete: if isAdmin();
 
-      // המשימות והצעדים הקטנים, מסמך לכל יום (מפתח: YYYY-MM-DD)
-      match /days/{dayId} {
+      match /days/{day} {
         allow read, write: if isOwner(userId) || isAdmin();
       }
 
-      // תיבת הודעות: בונוסים והודעות אישיות מהמנהלת.
-      // המנהלת יוצרת; המשתמשת קוראת ויכולה רק לסמן "הוחל" / "נקרא".
-      match /inbox/{msgId} {
+      // תיבת הודעות מהניהול
+      match /inbox/{itemId} {
         allow read: if isOwner(userId) || isAdmin();
-        allow create, delete: if isAdmin();
+
+        // המנהלת שולחת הודעות ובונוסים. המשתמשת יכולה ליצור רק רשומת
+        // "הודעת מערכת שנראתה" (ann_...) עבור עצמה.
+        allow create: if isAdmin()
+          || (isOwner(userId)
+              && itemId.matches('ann_.*')
+              && request.resource.data.type == 'announcement'
+              && request.resource.data.status == 'unread'
+              && request.resource.data.keys().hasOnly(['type', 'text', 'status', 'annId', 'createdAt']));
+
+        // המשתמשת יכולה רק לשנות סטטוס (נקרא / הוענק / נמחק מהתיבה שלה)
         allow update: if isAdmin()
           || (isOwner(userId)
-              && resource.data.status == 'pending'
-              && request.resource.data.status in ['applied', 'read']
-              && request.resource.data.diff(resource.data).affectedKeys()
-                   .hasOnly(['status', 'appliedAt']));
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'appliedAt', 'dismissedAt'])
+              && request.resource.data.status in ['read', 'applied', 'dismissed']);
+
+        allow delete: if isAdmin();
       }
     }
 
-    // יומן פעילות: כל אחד יכול לרשום אירוע, רק המנהלת קוראת ומוחקת
     match /events/{eventId} {
       allow create: if true;
       allow read, delete: if isAdmin();
     }
 
+    // ההודעה הגלובלית: קריאה לכולן, כתיבה למנהלת בלבד
     match /settings/{docId} {
       allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /announcements/{docId} {
+      allow read: if request.auth != null;
       allow write: if isAdmin();
     }
 
