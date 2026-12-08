@@ -418,6 +418,17 @@ function stopInbox() {
   renderPersonalMessages();
 }
 
+// ביקור נרשם פעם אחת בסשן, רק אחרי ש-Firebase קבע אם יש משתמשת מחוברת,
+// כדי שמשתמשת רשומה לא תיספר גם כמבקרת אנונימית.
+function logVisitOnce() {
+  if (sessionStorage.getItem("sp_visit_logged")) return;
+  sessionStorage.setItem("sp_visit_logged", "1");
+  const deviceLabel = /Mobi|Android|iPhone/i.test(navigator.userAgent)
+    ? "נייד"
+    : "מחשב";
+  logActivity("ביקור באתר", deviceLabel);
+}
+
 function updateLoginGate(user) {
   const gate = $("loginGate");
   if (!gate) return;
@@ -429,6 +440,7 @@ function updateLoginGate(user) {
 
 onAuthStateChanged(auth, (user) => {
   updateLoginGate(user);
+  logVisitOnce();
   if (user) {
     registerUser(user).then(() => scheduleSync(2000));
     startInbox(user);
@@ -1794,13 +1806,6 @@ loadData();
 renderAll();
 loadGlobalAnnouncement();
 
-if (!sessionStorage.getItem("sp_visit_logged")) {
-  sessionStorage.setItem("sp_visit_logged", "1");
-  const deviceLabel = /Mobi|Android|iPhone/i.test(navigator.userAgent)
-    ? "נייד"
-    : "מחשב";
-  logActivity("ביקור באתר", deviceLabel);
-}
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

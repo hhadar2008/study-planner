@@ -250,7 +250,12 @@
           <div class="stat-card t-green">
             <div class="stat-icon"><svg class="ic"><use href="#i-users"/></svg></div>
             <div class="stat-value" id="stat-users">-</div>
-            <div class="stat-label">מבקרים / סשנים ייחודיים</div>
+            <div class="stat-label">משתמשות מחוברות שפעלו</div>
+          </div>
+          <div class="stat-card" style="background: var(--violet-soft)">
+            <div class="stat-icon"><svg class="ic"><use href="#i-eye"/></svg></div>
+            <div class="stat-value" id="stat-anon">-</div>
+            <div class="stat-label">מבקרים אנונימיים (לא מחוברים)</div>
           </div>
           <div class="stat-card t-blue">
             <div class="stat-icon"><svg class="ic"><use href="#i-users"/></svg></div>
@@ -276,6 +281,9 @@
               <label for="user-filter">סינון</label>
               <select id="user-filter">
                 <option value="all">כל המשתמשות</option>
+                <option value="daily">יומיות (ב-24 שעות האחרונות)</option>
+                <option value="monthly">חודשיות (עד 30 יום, לא יומיות)</option>
+                <option value="inactive">לא פעילות (מעל 30 יום)</option>
                 <option value="active7">פעילות ב-7 ימים האחרונים</option>
                 <option value="inactive14">לא נכנסו 14 ימים ויותר</option>
                 <option value="streak">עם רצף פעיל</option>
@@ -309,12 +317,13 @@
                   <th class="num">מיקוד</th>
                   <th class="num">רצף</th>
                   <th class="num">משימות</th>
+                  <th>סטטוס</th>
                   <th>כניסה אחרונה</th>
                   <th></th>
                 </tr>
               </thead>
               <tbody id="users-tbody">
-                <tr><td colspan="7" style="color: var(--muted)">טוען נתונים...</td></tr>
+                <tr><td colspan="8" style="color: var(--muted)">טוען נתונים...</td></tr>
               </tbody>
             </table>
           </div>
@@ -583,7 +592,7 @@
           console.warn("Users load:", e);
           users = [];
           $("users-tbody").innerHTML =
-            '<tr><td colspan="7" style="color: var(--muted)">אין הרשאה לקרוא משתמשות. בדקי את חוקי Firestore.</td></tr>';
+            '<tr><td colspan="8" style="color: var(--muted)">אין הרשאה לקרוא משתמשות. בדקי את חוקי Firestore.</td></tr>';
         }
       }
 
@@ -617,10 +626,12 @@
 
       function renderStats() {
         const now = Date.now();
-        const sessions = new Set(allEvents.map((e) => e.userId).filter(Boolean));
+        const ids = new Set(allEvents.map((e) => e.userId).filter(Boolean));
+        const anon = [...ids].filter((i) => i.startsWith("v_")).length;
         const last24 = allEvents.filter((e) => e.date && now - e.date.getTime() <= 86400000).length;
         countUp($("stat-total"), totalEventsCount ?? allEvents.length);
-        countUp($("stat-users"), sessions.size);
+        countUp($("stat-users"), ids.size - anon);
+        countUp($("stat-anon"), anon);
         countUp($("stat-registered"), users.length);
         countUp($("stat-today"), last24);
       }
@@ -628,6 +639,19 @@
       /* ==================== טבלת משתמשות ==================== */
       function userSeen(u) { return parseDate(u.lastSeen); }
       function userHasData(u) { return u.lastSync != null; }
+
+      // סטטוס פעילות לפי כניסה אחרונה:
+      // יומית = ב-24 השעות האחרונות, חודשית = ב-30 הימים האחרונים, אחרת לא פעילה
+      const DAILY_MS = 24 * 3600 * 1000;
+      const MONTHLY_MS = 30 * 24 * 3600 * 1000;
+      function activityStatus(u) {
+        const seen = userSeen(u)?.getTime();
+        if (!seen) return { id: "inactive", label: "לא פעילה", cls: "pink" };
+        const age = Date.now() - seen;
+        if (age <= DAILY_MS) return { id: "daily", label: "יומית", cls: "green" };
+        if (age <= MONTHLY_MS) return { id: "monthly", label: "חודשית", cls: "blue" };
+        return { id: "inactive", label: "לא פעילה", cls: "pink" };
+      }
 
       function getFilteredUsers() {
         const q = $("user-search").value.trim().toLowerCase();
@@ -637,6 +661,7 @@
         let list = users.filter((u) => {
           if (q && !`${u.name || ""} ${u.email || ""}`.toLowerCase().includes(q)) return false;
           const seen = userSeen(u)?.getTime() || 0;
+          if (f === "daily" || f === "monthly" || f === "inactive") return activityStatus(u).id === f;
           if (f === "active7") return now - seen <= 7 * day && seen > 0;
           if (f === "inactive14") return !seen || now - seen >= 14 * day;
           if (f === "streak") return (u.streak || 0) > 0;
@@ -657,10 +682,12 @@
 
       function renderUsers() {
         const list = getFilteredUsers();
-        $("users-count").textContent = `מוצגות ${list.length} מתוך ${users.length}`;
+        const cnt = { daily: 0, monthly: 0, inactive: 0 };
+        users.forEach((u) => cnt[activityStatus(u).id]++);
+        $("users-count").textContent = `מוצגות ${list.length} מתוך ${users.length} · יומיות: ${cnt.daily} · חודשיות: ${cnt.monthly} · לא פעילות: ${cnt.inactive}`;
         const tbody = $("users-tbody");
         if (!list.length) {
-          tbody.innerHTML = `<tr><td colspan="7" style="color: var(--muted)">${users.length ? "אין תוצאות לסינון הזה." : "עדיין אין משתמשות רשומות."}</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="8" style="color: var(--muted)">${users.length ? "אין תוצאות לסינון הזה." : "עדיין אין משתמשות רשומות."}</td></tr>`;
           return;
         }
         tbody.innerHTML = list
@@ -673,6 +700,7 @@
               <td class="num">${hasData ? fmtMinutes(u.focusMinutes) : "-"}</td>
               <td class="num">${hasData ? (streak ? `<span class="pill amber">${streak} ימים</span>` : "0") : "-"}</td>
               <td class="num">${hasData ? `${u.tasksDone || 0}/${u.tasksTotal || 0}` : "-"}</td>
+              <td><span class="pill ${activityStatus(u).cls}">${activityStatus(u).label}</span></td>
               <td>${fmtDT(userSeen(u))}</td>
               <td style="white-space: nowrap">
                 <button class="secondary small" data-open="${escapeHtml(u.id)}">${icon("i-eye")} פרטים</button>
@@ -741,7 +769,7 @@
         const head = `
           <div class="panel-head">
             <div>
-              <h2>${escapeHtml(u.name || "ללא שם")}</h2>
+              <h2>${escapeHtml(u.name || "ללא שם")} <span class="pill ${activityStatus(u).cls}" style="vertical-align: middle">${activityStatus(u).label}</span></h2>
               <div class="mail">${escapeHtml(u.email || "")}</div>
               <div class="count-line" style="margin: 6px 0 0">נרשמה: ${fmtDT(parseDate(u.createdAt))} · כניסה אחרונה: ${fmtDT(userSeen(u))}${hasData ? ` · סנכרון אחרון: ${fmtDT(parseDate(u.lastSync))}` : ""}</div>
             </div>
@@ -1218,6 +1246,7 @@
           "ימי רצף": u.streak ?? "",
           "משימות שהושלמו": u.tasksDone ?? "",
           "סה״כ משימות": u.tasksTotal ?? "",
+          סטטוס: activityStatus(u).label,
           נרשמה: fmtDT(parseDate(u.createdAt)),
           "כניסה אחרונה": fmtDT(userSeen(u)),
           "סנכרון אחרון": fmtDT(parseDate(u.lastSync)),
