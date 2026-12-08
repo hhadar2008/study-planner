@@ -1,21 +1,17 @@
-const CACHE_VERSION = "study-planner-v2.3.0";
-const ASSETS = [
+const CACHE_NAME = "study-planner-v6-2026";
+const STATIC_ASSETS = [
   "./",
   "./index.html",
   "./style.css",
   "./renderer.js",
   "./manifest.json",
-  "./icon.png",
-  "./icon-192.png",
-  "./icon-512.png",
-  "./firebase-config.js",
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_VERSION).then((cache) => cache.addAll(ASSETS)),
-  );
   self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)),
+  );
 });
 
 self.addEventListener("activate", (event) => {
@@ -24,36 +20,38 @@ self.addEventListener("activate", (event) => {
       .keys()
       .then((keys) =>
         Promise.all(
-          keys
-            .filter((key) => key !== CACHE_VERSION)
-            .map((oldKey) => caches.delete(oldKey)),
+          keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)),
         ),
-      ),
+      )
+      .then(() => self.clients.claim()),
   );
-  self.clients.claim();
 });
 
-// אסטרטגיית Network-First: מושכת מיד גרסה מעודכנת כשיש אינטרנט, ומשתמשת בזיכרון כשאין חיבור
-// Network-First: גרסה עדכנית כשיש אינטרנט, ומהזיכרון כשאין.
-// נשמרים רק קבצי האתר וספריות ה-JS של Firebase (כדי שהאפליקציה תיפתח גם offline).
-// בקשות התחברות ו-Firestore עוברות ישירות לרשת.
-const FIREBASE_SCRIPTS = "https://www.gstatic.com/firebasejs/";
-
 self.addEventListener("fetch", (event) => {
-  const req = event.request;
-  if (req.method !== "GET") return;
-  const sameOrigin = new URL(req.url).origin === self.location.origin;
-  if (!sameOrigin && !req.url.startsWith(FIREBASE_SCRIPTS)) return;
+  const url = new URL(event.request.url);
+
+  if (
+    event.request.method !== "GET" ||
+    url.hostname.includes("googleapis.com") ||
+    url.hostname.includes("firebaseapp.com") ||
+    url.hostname.includes("gstatic.com") ||
+    url.hostname.includes("accounts.google.com") ||
+    url.pathname.startsWith("/__/auth")
+  ) {
+    return;
+  }
 
   event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE_VERSION).then((cache) => cache.put(req, copy));
+    fetch(event.request)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200) {
+          const clone = networkResponse.clone();
+          caches
+            .open(CACHE_NAME)
+            .then((cache) => cache.put(event.request, clone));
         }
-        return res;
+        return networkResponse;
       })
-      .catch(() => caches.match(req)),
+      .catch(() => caches.match(event.request)),
   );
 });

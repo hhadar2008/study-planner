@@ -19,6 +19,21 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
+    <div id="inapp-browser-banner" class="inapp-banner hidden">
+      <span>
+        ⚠️ פתחת את האפליקציה מתוך דפדפן פנימי (כמו וואטסאפ או אינסטגרם), ולכן
+        Google חוסם התחברות.
+      </span>
+      <div class="inapp-banner-actions">
+        <button type="button" id="btn-open-chrome" class="inapp-btn hidden">
+          פתיחה ב-Chrome
+        </button>
+        <button type="button" id="btn-copy-app-link" class="inapp-btn">
+          העתיקי קישור לפתיחה ב-Chrome / Safari
+        </button>
+      </div>
+    </div>
+
     <!-- ספריית אייקונים -->
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
       <defs>
@@ -170,9 +185,14 @@
         <p class="gate-checking" id="gateChecking">בודקת התחברות...</p>
         <div id="gateLogin" class="hidden">
           <p>כדי להמשיך, יש להתחבר עם חשבון Google.</p>
-          <button class="btn gate-btn" id="btnGateGoogle">
-            <svg class="ic"><use href="#i-user" /></svg> המשך עם Google
+          <button type="button" class="btn gate-btn" id="btnGateGoogle">
+            <svg class="ic"><use href="#i-user" /></svg>
+            <span id="btnGateGoogleText">המשך עם Google</span>
           </button>
+          <p class="gate-hint">
+            נתקעת בהתחברות? ודאי שהקישור פתוח בדפדפן Chrome או Safari ולא מתוך
+            וואטסאפ.
+          </p>
           <p class="gate-error" id="gateError" role="alert"></p>
         </div>
       </div>
@@ -675,6 +695,53 @@
       </div>
       <ul class="inbox-list" id="inboxList"></ul>
     </aside>
+
+    <!-- חלונית עריכת משימה -->
+    <div class="modal-backdrop hidden" id="editTaskModal">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <span class="drawer-kicker">עדכון משימה</span>
+            <h2>עריכת משימה</h2>
+          </div>
+          <button
+            type="button"
+            class="btn btn-icon"
+            id="btnCloseEditTask"
+            title="סגירה"
+          >
+            <svg class="ic"><use href="#i-x" /></svg>
+          </button>
+        </div>
+        <form id="editTaskForm" class="settings-body">
+          <div>
+            <label class="edit-label" for="editTaskTitle">שם המשימה</label>
+            <input type="text" id="editTaskTitle" required autocomplete="off" />
+          </div>
+          <div>
+            <label class="edit-label">קטגוריה</label>
+            <div class="cat-picker" id="editCatPicker"></div>
+          </div>
+          <div>
+            <label class="edit-label">צעדים קטנים (תת-משימות)</label>
+            <div class="edit-subtasks-list" id="editSubtasksList"></div>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              id="btnAddEditSubtask"
+            >
+              <svg class="ic"><use href="#i-plus" /></svg> הוספת צעד קטן
+            </button>
+          </div>
+          <div class="setting-footer">
+            <button type="submit" class="btn btn-dark">שמירת שינויים</button>
+            <button type="button" class="btn btn-ghost" id="btnCancelEditTask">
+              ביטול
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
 
     <!-- חלונית התראות -->
     <div class="modal-backdrop hidden" id="settingsModal">

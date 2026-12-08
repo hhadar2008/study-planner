@@ -2,6 +2,8 @@ import { auth, db } from "./firebase-config.js";
 import {
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   onAuthStateChanged,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
@@ -10,11 +12,10 @@ import {
   addDoc,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   updateDoc,
   writeBatch,
-  query,
-  where,
   onSnapshot,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
@@ -98,6 +99,8 @@ let appData = {
 let selectedDate = new Date();
 let selectedYear = selectedDate.getFullYear();
 let tunnelTaskId = null;
+let editingTaskId = null;
+let editingTaskCat = "study";
 let activeFilter = "all";
 let currentView = "daily";
 let pendingRewards = [];
@@ -116,6 +119,7 @@ const icon = (name, cls = "ic") =>
   `<svg class="${cls}"><use href="#${name}"/></svg>`;
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const uid = () => String(Date.now()) + Math.random().toString(36).slice(2, 6);
+const cleanForFirestore = (obj) => JSON.parse(JSON.stringify(obj));
 
 /* ==================== Firebase: התחברות ומעקב ==================== */
 function getVisitorId() {
@@ -142,9 +146,6 @@ async function logActivity(type, details = "-", overrideUid = null) {
 }
 
 /* ==================== הודעה גלובלית: מוצגת פעם אחת בלבד ==================== */
-// כל שליחה מלוח הבקרה מקבלת מזהה (id). ההודעה מוצגת למשתמשת פעם אחת,
-// נרשמת כ"נראתה" (בדפדפן ובתיבת ההודעות שלה ב-Firestore, כך שזה עובד גם בין מכשירים),
-// ואז הבאנר נעלם והיא נשמרת בתיבת ההודעות.
 const ANN_SEEN_PREFIX = "sp_ann_seen_";
 let annCheckBusy = false;
 
@@ -184,7 +185,6 @@ async function loadGlobalAnnouncement(user = auth.currentUser) {
     const seenKey = ANN_SEEN_PREFIX + user.uid;
     if (localStorage.getItem(seenKey) === annId) return;
 
-    // כבר נראתה במכשיר אחר?
     const itemRef = doc(db, "users", user.uid, "inbox", "ann_" + annId);
     try {
       if ((await getDoc(itemRef)).exists()) {
@@ -195,7 +195,6 @@ async function loadGlobalAnnouncement(user = auth.currentUser) {
       /* ממשיכים: נסמוך על הסימון המקומי */
     }
 
-    // מסמנים כ"נראתה" לפני ההצגה, כדי שרענון לא יציג אותה שוב
     localStorage.setItem(seenKey, annId);
     banner.innerHTML = `<div class="break-banner-inner">
       <div class="break-message"><span class="break-pill">${icon("i-bell")} הודעת מערכת</span><span>${escapeHtml(msg)}</span></div>
@@ -234,19 +233,94 @@ async function loadGlobalAnnouncement(user = auth.currentUser) {
 let lastAnnCheck = 0;
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible" || !auth.currentUser) return;
-  if (Date.now() - lastAnnCheck < 60000) return; // לא בודקים יותר מפעם בדקה
+  if (Date.now() - lastAnnCheck < 60000) return;
   lastAnnCheck = Date.now();
   loadGlobalAnnouncement(auth.currentUser);
 });
 
+/* ==================== התחברות Google (Popup + Redirect + הגנת דפדפן פנימי) ==================== */
 const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: "select_account" });
+let authInProgress = false;
+
+function isInAppBrowser() {
+  const ua = navigator.userAgent || navigator.vendor || window.opera || "";
+  return /FBAN|FBAV|Instagram|WhatsApp|Line|TikTok|Snapchat|Telegram|wv/i.test(
+    ua,
+  );
+}
+
+function initAuthGuardUI() {
+  const banner = $("inapp-browser-banner");
+  const copyBtn = $("btn-copy-app-link");
+  const chromeBtn = $("btn-open-chrome");
+
+  if (isInAppBrowser()) {
+    banner?.classList.remove("hidden");
+    if ($("gateError")) {
+      $("gateError").textContent =
+        "נראה שפתחת את הקישור מתוך וואטסאפ או אפליקציה אחרת. העתיקי את הקישור למעלה ופתחי ב-Chrome או ב-Safari.";
+    }
+    if (/Android/i.test(navigator.userAgent) && chromeBtn) {
+      chromeBtn.classList.remove("hidden");
+      chromeBtn.onclick = () => {
+        const cleanUrl = window.location.href.replace(/^https?:\/\//, "");
+        window.location.href = `intent://${cleanUrl}#Intent;scheme=https;package=com.android.chrome;end`;
+      };
+    }
+  }
+
+  if (copyBtn) {
+    copyBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+      } catch (_) {
+        const tmp = document.createElement("textarea");
+        tmp.value = window.location.href;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand("copy");
+        tmp.remove();
+      }
+      copyBtn.textContent = "הקישור הועתק! הדביקי בדפדפן ✓";
+    };
+  }
+}
+
+function setAuthButtonsBusy(busy) {
+  authInProgress = busy;
+  const gateBtn = $("btnGateGoogle");
+  const gateTxt = $("btnGateGoogleText");
+  const deskBtn = $("btnGoogleAuth");
+  const topBtn = $("btnGoogleAuthTop");
+
+  if (gateBtn) gateBtn.disabled = busy;
+  if (deskBtn) deskBtn.disabled = busy;
+  if (topBtn) topBtn.disabled = busy;
+  if (gateTxt) gateTxt.textContent = busy ? "מתחברת..." : "המשך עם Google";
+}
 
 async function handleGoogleAuthClick() {
+  if (authInProgress) return;
+
   if (auth.currentUser) {
     await signOut(auth);
     showToast("התנתקת מהחשבון", "i-user");
     return;
   }
+
+  if (isInAppBrowser()) {
+    $("inapp-browser-banner")?.classList.remove("hidden");
+    const msg =
+      "Google חוסם התחברות מתוך דפדפן פנימי (וואטסאפ/אינסטגרם). העתיקי את הקישור מהפס הצהוב למעלה ופתחי ב-Chrome או Safari.";
+    if ($("gateError")) $("gateError").textContent = msg;
+    showToast("יש לפתוח בדפדפן Chrome או Safari", "i-lock");
+    return;
+  }
+
+  if ($("gateError")) $("gateError").textContent = "";
+  setAuthButtonsBusy(true);
+
   try {
     const res = await signInWithPopup(auth, googleProvider);
     const label = res.user.email || res.user.displayName || "משתמשת Google";
@@ -260,23 +334,61 @@ async function handleGoogleAuthClick() {
     if (
       code === "auth/popup-closed-by-user" ||
       code === "auth/cancelled-popup-request"
-    )
+    ) {
       return;
+    }
+    // אם הדפדפן או מצב אפליקציה מותקנת (PWA) חוסמים חלון קופץ -> עוברים אוטומטית ל-Redirect
+    if (
+      code === "auth/popup-blocked" ||
+      code === "auth/operation-not-supported-in-this-environment"
+    ) {
+      try {
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      } catch (redirErr) {
+        console.error("Redirect sign-in error:", redirErr);
+      }
+    }
     const messages = {
       "auth/unauthorized-domain":
         "הדומיין של האתר לא מורשה ב-Firebase (Authentication > Settings > Authorized domains)",
       "auth/operation-not-allowed":
         "כניסת Google לא מופעלת ב-Firebase (Authentication > Sign-in method)",
-      "auth/popup-blocked": "הדפדפן חסם את חלון ההתחברות, אפשרי חלונות קופצים",
-      "auth/network-request-failed": "אין חיבור לאינטרנט",
+      "auth/network-request-failed":
+        "אין חיבור לאינטרנט, בדקי את הרשת ונסי שוב",
       "auth/invalid-api-key": "מפתח ה-API ב-firebase-config.js לא תקין",
+      "auth/account-exists-with-different-credential":
+        "קיים כבר חשבון עם האימייל הזה בשיטת התחברות אחרת",
     };
     const errText = `${messages[code] || "שגיאה בהתחברות עם Google"} [${code}]`;
     showToast(errText, "i-lock");
     if ($("gateError")) $("gateError").textContent = errText;
     console.error("Google sign-in error:", err);
+  } finally {
+    setAuthButtonsBusy(false);
   }
 }
+
+getRedirectResult(auth)
+  .then(async (res) => {
+    if (res?.user) {
+      const label = res.user.email || res.user.displayName || "משתמשת Google";
+      await logActivity("התחברות עם Google", label, res.user.uid);
+      showToast(
+        `מחוברת בתור ${res.user.displayName || res.user.email}`,
+        "i-check",
+      );
+    }
+  })
+  .catch((err) => {
+    if (err && err.code !== "auth/popup-closed-by-user") {
+      console.error("Redirect auth error:", err);
+      if ($("gateError")) {
+        $("gateError").textContent =
+          `שגיאה בהשלמת ההתחברות [${err.code || "error"}]`;
+      }
+    }
+  });
 
 $("btnGoogleAuth")?.addEventListener("click", handleGoogleAuthClick);
 $("btnGoogleAuthTop")?.addEventListener("click", handleGoogleAuthClick);
@@ -301,25 +413,319 @@ async function registerUser(user) {
   }
 }
 
-/* ==================== סנכרון לענן (לצפייה בלוח הבקרה) ==================== */
-// הנתונים נשארים ב-localStorage כמקור האמת; כאן נשלח עותק ל-Firestore:
-//   users/{uid}            - סיכום: נקודות, דקות מיקוד, רצף, משימות
-//   users/{uid}/days/{יום} - המשימות והצעדים הקטנים של אותו יום
+/* ==================== סנכרון מלא של המשתמש מול Firestore ==================== */
+// שומר ומסנכרן בזמן אמת את כל נתוני המשתמשת:
+//   users/{uid}            - נקודות, יומן נקודות, נקודות לפי יום, מיקוד, רצף, פינוקים, חניית מחשבות והגדרות
+//   users/{uid}/days/{יום} - כל המשימות והצעדים הקטנים של כל יום
 let syncTimer = null;
 let syncedUid = null;
 let syncedDays = {};
+let userDocUnsub = null;
+let userDaysUnsub = null;
+let isApplyingRemote = false;
 
-function scheduleSync(delay = 8000) {
-  if (!auth.currentUser || syncTimer) return;
+function scheduleSync(delay = 1500) {
+  if (!auth.currentUser || isApplyingRemote) return;
+  clearTimeout(syncTimer);
   syncTimer = setTimeout(() => {
     syncTimer = null;
     syncToCloud();
   }, delay);
 }
 
+function mergeTasksList(localTasks = [], cloudTasks = []) {
+  const map = new Map();
+  cloudTasks.forEach((t) => {
+    if (t?.id) map.set(t.id, cleanForFirestore(t));
+  });
+  localTasks.forEach((lt) => {
+    if (!lt?.id) return;
+    const ct = map.get(lt.id);
+    if (!ct) {
+      map.set(lt.id, cleanForFirestore(lt));
+      return;
+    }
+    const localNewer = (lt.updatedAt || 0) >= (ct.updatedAt || 0);
+    const primary = localNewer ? lt : ct;
+    const secondary = localNewer ? ct : lt;
+
+    const subMap = new Map();
+    (secondary.subtasks || []).forEach((s) => {
+      if (s?.id) subMap.set(s.id, cleanForFirestore(s));
+    });
+    (primary.subtasks || []).forEach((s) => {
+      if (!s?.id) return;
+      const other = subMap.get(s.id);
+      subMap.set(
+        s.id,
+        cleanForFirestore({
+          ...s,
+          done: Boolean(s.done || other?.done),
+          awarded: Boolean(s.awarded || other?.awarded),
+        }),
+      );
+    });
+
+    const mergedSubs = Array.from(subMap.values());
+    const done =
+      mergedSubs.length > 0
+        ? mergedSubs.every((s) => s.done)
+        : Boolean(lt.done || ct.done);
+
+    map.set(
+      lt.id,
+      cleanForFirestore({
+        ...primary,
+        done,
+        awarded: Boolean(lt.awarded || ct.awarded),
+        subtasks: mergedSubs,
+      }),
+    );
+  });
+  return Array.from(map.values());
+}
+
+function mergeRewardsList(localRewards = [], cloudRewards = []) {
+  const map = new Map();
+  const keyOf = (r) => `${r.title}__${r.cost}`;
+  cloudRewards.forEach((r) => {
+    if (r?.title) map.set(keyOf(r), cleanForFirestore(r));
+  });
+  localRewards.forEach((r) => {
+    if (!r?.title) return;
+    const k = keyOf(r);
+    const existing = map.get(k);
+    if (!existing) {
+      map.set(k, cleanForFirestore(r));
+    } else {
+      map.set(
+        k,
+        cleanForFirestore({
+          ...existing,
+          notified: Boolean(existing.notified || r.notified),
+          claimed: Boolean(existing.claimed || r.claimed),
+        }),
+      );
+    }
+  });
+  return Array.from(map.values());
+}
+
+function mergeParkingList(localList = [], cloudList = []) {
+  const map = new Map();
+  cloudList.forEach((p) => {
+    if (p?.text) map.set(p.id || p.text, cleanForFirestore(p));
+  });
+  localList.forEach((p) => {
+    if (p?.text && !map.has(p.id || p.text)) {
+      map.set(p.id || p.text, cleanForFirestore(p));
+    }
+  });
+  return Array.from(map.values());
+}
+
+async function pullFromCloud(user) {
+  const userRef = doc(db, "users", user.uid);
+  const daysCol = collection(db, "users", user.uid, "days");
+
+  const timeoutPromise = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error("Cloud sync timeout")), 5000),
+  );
+
+  try {
+    const [userSnap, daysSnap] = await Promise.race([
+      Promise.all([getDoc(userRef), getDocs(daysCol)]),
+      timeoutPromise,
+    ]);
+
+    isApplyingRemote = true;
+    const hadLocalTasks = Object.values(appData.days).some(
+      (d) => (d.tasks || []).length > 0,
+    );
+
+    if (userSnap.exists()) {
+      const c = userSnap.data();
+      appData.points = Math.max(appData.points, Number(c.points || 0));
+
+      if (c.focus && typeof c.focus === "object") {
+        for (const [k, sec] of Object.entries(c.focus)) {
+          appData.focus[k] = Math.max(appData.focus[k] || 0, Number(sec || 0));
+        }
+      } else if (c.focusByDay && typeof c.focusByDay === "object") {
+        for (const [k, mins] of Object.entries(c.focusByDay)) {
+          appData.focus[k] = Math.max(
+            appData.focus[k] || 0,
+            Number(mins || 0) * 60,
+          );
+        }
+      }
+
+      if (c.pointsByDay && typeof c.pointsByDay === "object") {
+        for (const [k, pts] of Object.entries(c.pointsByDay)) {
+          appData.pointsByDay[k] = Math.max(
+            appData.pointsByDay[k] || 0,
+            Number(pts || 0),
+          );
+        }
+      }
+
+      if (Array.isArray(c.pointsLog) && c.pointsLog.length) {
+        const logMap = new Map();
+        [...c.pointsLog, ...appData.pointsLog].forEach((item) => {
+          const k = item.id || `${item.ts}_${item.reason}_${item.amount}`;
+          if (!logMap.has(k)) logMap.set(k, item);
+        });
+        appData.pointsLog = Array.from(logMap.values())
+          .sort((a, b) => (b.ts || 0) - (a.ts || 0))
+          .slice(0, 80);
+      }
+
+      if (Array.isArray(c.rewards) && c.rewards.length) {
+        appData.rewards = mergeRewardsList(appData.rewards, c.rewards);
+      }
+
+      if (Array.isArray(c.parkingLot)) {
+        appData.parkingLot = mergeParkingList(appData.parkingLot, c.parkingLot);
+      }
+
+      if (!hadLocalTasks && typeof c.darkMode === "boolean") {
+        appData.darkMode = c.darkMode;
+      }
+      if (c.lastCat) {
+        appData.lastCat = c.lastCat;
+      }
+    }
+
+    if (!daysSnap.empty) {
+      daysSnap.forEach((dSnap) => {
+        const key = dSnap.id;
+        const cDay = dSnap.data();
+        const lDay = appData.days[key] || { tasks: [], bonus: false };
+        const mergedTasks = mergeTasksList(lDay.tasks || [], cDay.tasks || []);
+        const mergedBonus = Boolean(lDay.bonus || cDay.bonus);
+        appData.days[key] = {
+          tasks: mergedTasks,
+          bonus: mergedBonus,
+          updatedAt: Math.max(lDay.updatedAt || 0, cDay.clientUpdatedAt || 0),
+        };
+        syncedDays[key] = JSON.stringify({
+          tasks: mergedTasks,
+          bonus: mergedBonus,
+        });
+      });
+    }
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+    renderAll();
+  } catch (err) {
+    console.warn("Initial cloud pull skipped:", err.message);
+  } finally {
+    isApplyingRemote = false;
+  }
+
+  await syncToCloud();
+  startCloudListeners(user);
+}
+
+function startCloudListeners(user) {
+  stopCloudListeners();
+
+  userDocUnsub = onSnapshot(
+    doc(db, "users", user.uid),
+    (snap) => {
+      if (!snap.exists() || snap.metadata.hasPendingWrites || isApplyingRemote)
+        return;
+      const c = snap.data();
+      isApplyingRemote = true;
+      try {
+        if (typeof c.points === "number") appData.points = c.points;
+        if (c.focus && typeof c.focus === "object") {
+          for (const [k, sec] of Object.entries(c.focus)) {
+            appData.focus[k] = Math.max(
+              appData.focus[k] || 0,
+              Number(sec || 0),
+            );
+          }
+        }
+        if (c.pointsByDay && typeof c.pointsByDay === "object") {
+          appData.pointsByDay = { ...appData.pointsByDay, ...c.pointsByDay };
+        }
+        if (Array.isArray(c.pointsLog)) {
+          appData.pointsLog = c.pointsLog.slice(0, 80);
+        }
+        if (Array.isArray(c.rewards) && c.rewards.length) {
+          appData.rewards = c.rewards;
+        }
+        if (Array.isArray(c.parkingLot)) {
+          appData.parkingLot = c.parkingLot;
+        }
+        if (typeof c.darkMode === "boolean") {
+          appData.darkMode = c.darkMode;
+        }
+        if (c.lastCat) {
+          appData.lastCat = c.lastCat;
+        }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+        renderAll();
+      } finally {
+        isApplyingRemote = false;
+      }
+    },
+    (err) => console.warn("User doc listener error:", err),
+  );
+
+  userDaysUnsub = onSnapshot(
+    collection(db, "users", user.uid, "days"),
+    (snap) => {
+      if (snap.metadata.hasPendingWrites || isApplyingRemote) return;
+      let changed = false;
+      isApplyingRemote = true;
+      try {
+        snap.docChanges().forEach((ch) => {
+          const key = ch.doc.id;
+          if (ch.type === "removed") {
+            delete appData.days[key];
+            delete syncedDays[key];
+            changed = true;
+            return;
+          }
+          const cDay = ch.doc.data();
+          const payload = {
+            tasks: cDay.tasks || [],
+            bonus: Boolean(cDay.bonus),
+          };
+          const json = JSON.stringify(payload);
+          if (syncedDays[key] !== json) {
+            appData.days[key] = {
+              ...payload,
+              updatedAt: cDay.clientUpdatedAt || Date.now(),
+            };
+            syncedDays[key] = json;
+            changed = true;
+          }
+        });
+        if (changed) {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+          renderAll();
+        }
+      } finally {
+        isApplyingRemote = false;
+      }
+    },
+    (err) => console.warn("User days listener error:", err),
+  );
+}
+
+function stopCloudListeners() {
+  if (userDocUnsub) userDocUnsub();
+  if (userDaysUnsub) userDaysUnsub();
+  userDocUnsub = null;
+  userDaysUnsub = null;
+}
+
 async function syncToCloud() {
   const user = auth.currentUser;
-  if (!user) return;
+  if (!user || isApplyingRemote) return;
   if (syncedUid !== user.uid) {
     syncedUid = user.uid;
     syncedDays = {};
@@ -328,17 +734,21 @@ async function syncToCloud() {
     // 1) ימים ששונו מאז הסנכרון האחרון
     const changed = [];
     for (const [key, rec] of Object.entries(appData.days)) {
-      const payload = { tasks: rec.tasks || [], bonus: Boolean(rec.bonus) };
+      const payload = cleanForFirestore({
+        tasks: rec.tasks || [],
+        bonus: Boolean(rec.bonus),
+      });
       const json = JSON.stringify(payload);
       if (syncedDays[key] === json) continue;
       if (syncedDays[key] === undefined && !payload.tasks.length) continue;
-      changed.push({ key, json, payload: JSON.parse(json) });
+      changed.push({ key, json, payload });
     }
     for (let i = 0; i < changed.length; i += 400) {
       const batch = writeBatch(db);
       changed.slice(i, i + 400).forEach((c) => {
         batch.set(doc(db, "users", user.uid, "days", c.key), {
           ...c.payload,
+          clientUpdatedAt: Date.now(),
           updatedAt: serverTimestamp(),
         });
       });
@@ -346,7 +756,7 @@ async function syncToCloud() {
       changed.slice(i, i + 400).forEach((c) => (syncedDays[c.key] = c.json));
     }
 
-    // 2) סיכום
+    // 2) סיכום ומצב מלא של המשתמשת
     let tasksTotal = 0;
     let tasksDone = 0;
     Object.values(appData.days).forEach((rec) =>
@@ -367,18 +777,28 @@ async function syncToCloud() {
 
     await setDoc(
       doc(db, "users", user.uid),
-      {
+      cleanForFirestore({
         points: appData.points,
+        pointsByDay: appData.pointsByDay || {},
+        focus: appData.focus || {},
         focusMinutes,
         focusByDay,
         streak: calcStreak(),
         tasksTotal,
         tasksDone,
-        pointsLog: JSON.parse(JSON.stringify(appData.pointsLog.slice(0, 30))),
-        lastSync: serverTimestamp(),
-      },
+        pointsLog: appData.pointsLog.slice(0, 50),
+        rewards: appData.rewards || [],
+        parkingLot: appData.parkingLot || [],
+        darkMode: Boolean(appData.darkMode),
+        lastCat: appData.lastCat || "study",
+        lastActive: appData.lastActive || formatDateKey(new Date()),
+      }),
       { merge: true },
     );
+
+    await updateDoc(doc(db, "users", user.uid), {
+      lastSync: serverTimestamp(),
+    });
   } catch (err) {
     console.warn("Cloud sync failed:", err);
   }
@@ -393,12 +813,10 @@ document.addEventListener("visibilitychange", () => {
 });
 
 /* ==================== תיבת הודעות מהניהול ==================== */
-// users/{uid}/inbox: הודעות אישיות (message), בונוסים (bonus) והודעות מערכת שכבר הוצגו (announcement).
-// סטטוסים: pending (חדש) / unread (הודעת מערכת חדשה) -> read / applied -> dismissed (נמחק על ידה, נשמר רק לצורכי מעקב)
 let inboxUnsub = null;
 const inboxSeen = new Set();
 let inboxItems = [];
-let localInbox = []; // גיבוי: הודעות מערכת שלא הצלחנו לשמור ב-Firestore
+let localInbox = [];
 let inboxNewIds = new Set();
 
 const inboxTime = (it) => {
@@ -487,7 +905,6 @@ $("inboxList")?.addEventListener("click", async (e) => {
   }
 });
 
-// פתיחת התיבה מסמנת הכול כנקרא (ההדגשה נשארת עד לסגירה)
 function markInboxRead() {
   const unread = visibleInbox().filter(isUnread);
   if (!unread.length) return;
@@ -541,7 +958,6 @@ async function handleInboxItem(docSnap) {
     const amount = Math.round(Number(data.amount));
     if (!amount) return;
     try {
-      // מסמנים כ"הוחל" לפני ההענקה כדי שלא תינתן פעמיים
       await updateDoc(docSnap.ref, {
         status: "applied",
         appliedAt: serverTimestamp(),
@@ -554,7 +970,11 @@ async function handleInboxItem(docSnap) {
     const reason = String(data.reason || "").trim();
     addPoints(
       amount,
-      reason ? `מהמנהלת: ${reason}` : amount > 0 ? "בונוס מהמנהלת" : "התאמת נקודות",
+      reason
+        ? `מהמנהלת: ${reason}`
+        : amount > 0
+          ? "בונוס מהמנהלת"
+          : "התאמת נקודות",
       { icon: "i-gift", tone: amount > 0 ? "amber" : "pink" },
     );
     persist();
@@ -574,7 +994,11 @@ function startInbox(user) {
   inboxUnsub = onSnapshot(
     collection(db, "users", user.uid, "inbox"),
     (snap) => {
-      inboxItems = snap.docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() }));
+      inboxItems = snap.docs.map((d) => ({
+        id: d.id,
+        ref: d.ref,
+        ...d.data(),
+      }));
       snap.docChanges().forEach((ch) => {
         if (ch.type === "added") handleInboxItem(ch.doc);
       });
@@ -596,8 +1020,6 @@ function stopInbox() {
   renderInbox();
 }
 
-// ביקור נרשם פעם אחת בסשן, רק אחרי ש-Firebase קבע אם יש משתמשת מחוברת,
-// כדי שמשתמשת רשומה לא תיספר גם כמבקרת אנונימית.
 function logVisitOnce() {
   if (sessionStorage.getItem("sp_visit_logged")) return;
   sessionStorage.setItem("sp_visit_logged", "1");
@@ -607,7 +1029,17 @@ function logVisitOnce() {
   logActivity("ביקור באתר", deviceLabel);
 }
 
+let authResolved = false;
+const authCheckTimeout = setTimeout(() => {
+  if (!authResolved) {
+    $("gateChecking")?.classList.add("hidden");
+    $("gateLogin")?.classList.remove("hidden");
+  }
+}, 4500);
+
 function updateLoginGate(user) {
+  authResolved = true;
+  clearTimeout(authCheckTimeout);
   const gate = $("loginGate");
   if (!gate) return;
   gate.classList.toggle("hidden", Boolean(user));
@@ -620,10 +1052,13 @@ onAuthStateChanged(auth, (user) => {
   updateLoginGate(user);
   logVisitOnce();
   if (user) {
-    registerUser(user).then(() => scheduleSync(2000));
+    registerUser(user).then(() => pullFromCloud(user));
     startInbox(user);
     loadGlobalAnnouncement(user);
   } else {
+    syncedUid = null;
+    syncedDays = {};
+    stopCloudListeners();
     stopInbox();
   }
   const deskLabel = $("googleAuthLabel");
@@ -641,7 +1076,6 @@ onAuthStateChanged(auth, (user) => {
     if (topBtn) topBtn.title = "התחברות עם Google";
   }
 });
-
 
 /* ==================== התקנת האפליקציה ==================== */
 let deferredInstallPrompt = null;
@@ -1339,6 +1773,7 @@ function renderDailyView() {
           </div>
           <div class="task-actions">
             <button class="icon-btn star ${task.isTopPriority ? "active" : ""}" data-action="star" data-id="${task.id}" title="סמני כמשימה המרכזית להיום">${icon("i-star")}</button>
+            <button class="icon-btn" data-action="edit-task" data-id="${task.id}" title="עריכת משימה">${icon("i-pen")}</button>
             <button class="icon-btn" data-action="tunnel" data-id="${task.id}" title="מצב מנהרה">${icon("i-target")}</button>
             <button class="icon-btn danger" data-action="delete-task" data-id="${task.id}" title="מחיקת משימה">${icon("i-trash")}</button>
           </div>
@@ -1352,6 +1787,122 @@ function renderDailyView() {
     })
     .join("");
 }
+
+/* ==================== עריכת משימה ==================== */
+function renderEditModalCategories() {
+  $("editCatPicker").innerHTML = CATEGORIES.map(
+    (c) =>
+      `<button type="button" class="cat-chip cat-${c.id} ${editingTaskCat === c.id ? "active" : ""}" data-edit-cat="${c.id}">${icon(c.icon)}${c.label}</button>`,
+  ).join("");
+}
+
+function createEditSubtaskRow(sub = null) {
+  const row = document.createElement("div");
+  row.className = "edit-subtask-row";
+  if (sub?.id) row.dataset.subId = sub.id;
+  row.innerHTML = `
+    <input type="text" class="edit-subtask-input" value="${escapeHtml(sub?.title || "")}" placeholder="שם הצעד הקטן..." autocomplete="off" />
+    <button type="button" class="icon-btn danger" data-remove-edit-sub title="מחיקת צעד">${icon("i-x")}</button>
+  `;
+  return row;
+}
+
+function openEditTaskModal(taskId) {
+  const dayRecord = getDayRecord(formatDateKey(selectedDate));
+  const task = dayRecord.tasks.find((t) => t.id === taskId);
+  if (!task) return;
+
+  editingTaskId = taskId;
+  editingTaskCat = task.category || "study";
+  $("editTaskTitle").value = task.title || "";
+  renderEditModalCategories();
+
+  const list = $("editSubtasksList");
+  list.innerHTML = "";
+  (task.subtasks || []).forEach((s) =>
+    list.appendChild(createEditSubtaskRow(s)),
+  );
+
+  $("editTaskModal").classList.remove("hidden");
+  $("editTaskTitle").focus();
+}
+
+function closeEditTaskModal() {
+  editingTaskId = null;
+  $("editTaskModal").classList.add("hidden");
+}
+
+$("editCatPicker").addEventListener("click", (e) => {
+  const chip = e.target.closest("[data-edit-cat]");
+  if (!chip) return;
+  editingTaskCat = chip.dataset.editCat;
+  renderEditModalCategories();
+});
+
+$("btnAddEditSubtask").addEventListener("click", () => {
+  const row = createEditSubtaskRow();
+  $("editSubtasksList").appendChild(row);
+  row.querySelector("input").focus();
+});
+
+$("editSubtasksList").addEventListener("click", (e) => {
+  if (e.target.closest("[data-remove-edit-sub]")) {
+    e.target.closest(".edit-subtask-row")?.remove();
+  }
+});
+
+$("btnCloseEditTask").addEventListener("click", closeEditTaskModal);
+$("btnCancelEditTask").addEventListener("click", closeEditTaskModal);
+$("editTaskModal").addEventListener("mousedown", (e) => {
+  if (e.target === $("editTaskModal")) closeEditTaskModal();
+});
+
+$("editTaskForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!editingTaskId) return;
+
+  const newTitle = $("editTaskTitle").value.trim();
+  if (!newTitle) return;
+
+  const dayRecord = getDayRecord(formatDateKey(selectedDate));
+  const task = dayRecord.tasks.find((t) => t.id === editingTaskId);
+  if (!task) return closeEditTaskModal();
+
+  const oldSubMap = new Map((task.subtasks || []).map((s) => [s.id, s]));
+  const rows = Array.from(
+    $("editSubtasksList").querySelectorAll(".edit-subtask-row"),
+  );
+  const updatedSubtasks = rows
+    .map((row) => {
+      const title = row.querySelector(".edit-subtask-input").value.trim();
+      if (!title) return null;
+      const existing = row.dataset.subId
+        ? oldSubMap.get(row.dataset.subId)
+        : null;
+      return {
+        id: existing?.id || uid(),
+        title,
+        done: Boolean(existing?.done),
+        awarded: Boolean(existing?.awarded),
+      };
+    })
+    .filter(Boolean);
+
+  task.title = newTitle;
+  task.category = editingTaskCat;
+  task.subtasks = updatedSubtasks;
+  task.updatedAt = Date.now();
+  if (updatedSubtasks.length > 0) {
+    task.done = updatedSubtasks.every((s) => s.done);
+  }
+  dayRecord.updatedAt = Date.now();
+
+  syncTaskAwards(task, dayRecord);
+  closeEditTaskModal();
+  persist();
+  renderAll();
+  showToast("המשימה עודכנה", "i-check");
+});
 
 function renderYearlyView() {
   $("yearTitle").textContent = selectedYear;
@@ -1390,7 +1941,7 @@ function renderYearlyView() {
 /* ==================== סיכום שבועי ==================== */
 function startOfWeek(date) {
   const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  d.setDate(d.getDate() - d.getDay()); // שבוע מתחיל ביום ראשון
+  d.setDate(d.getDate() - d.getDay());
   return d;
 }
 let selectedWeekStart = startOfWeek(new Date());
@@ -1398,12 +1949,19 @@ let selectedWeekStart = startOfWeek(new Date());
 function collectWeek(start) {
   const days = [];
   for (let i = 0; i < 7; i++) {
-    const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+    const date = new Date(
+      start.getFullYear(),
+      start.getMonth(),
+      start.getDate() + i,
+    );
     const key = formatDateKey(date);
     const tasks = appData.days[key]?.tasks || [];
     const done = tasks.filter((t) => calculateTaskProgress(t) === 100).length;
     const pct = tasks.length
-      ? Math.round(tasks.reduce((a, t) => a + calculateTaskProgress(t), 0) / tasks.length)
+      ? Math.round(
+          tasks.reduce((a, t) => a + calculateTaskProgress(t), 0) /
+            tasks.length,
+        )
       : null;
     days.push({
       date,
@@ -1445,7 +2003,6 @@ function renderWeeklyView() {
     ? `${first.getDate()}–${last.getDate()} ב${HEBREW_MONTHS[first.getMonth()]} ${last.getFullYear()}`
     : `${first.getDate()} ב${HEBREW_MONTHS[first.getMonth()]} – ${last.getDate()} ב${HEBREW_MONTHS[last.getMonth()]} ${last.getFullYear()}`;
 
-  // הודעה מעודדת, בלי האשמות
   let msg;
   if (!w.totalTasks && !w.focusMin) {
     msg = "אין עדיין נתונים לשבוע הזה. אפשר להתחיל ממשימה אחת קטנה.";
@@ -1461,13 +2018,30 @@ function renderWeeklyView() {
   $("weekMessage").textContent = msg;
 
   const diff = (cur, old) =>
-    old || cur ? (cur >= old ? `+${cur - old}` : `${cur - old}`) + " משבוע קודם" : "";
+    old || cur
+      ? (cur >= old ? `+${cur - old}` : `${cur - old}`) + " משבוע קודם"
+      : "";
   const stat = (cls, label, value, foot) =>
     `<div class="week-stat ${cls}"><span class="ws-label">${label}</span><strong class="ws-num">${value}</strong><small>${foot}</small></div>`;
   $("weekStats").innerHTML =
-    stat("cat-study", "משימות שהושלמו", `${w.doneTasks}<em>/${w.totalTasks}</em>`, diff(w.doneTasks, prev.doneTasks)) +
-    stat("cat-personal", "ימים פעילים", `${w.activeDays}<em>/7</em>`, diff(w.activeDays, prev.activeDays)) +
-    stat("cat-write", "דקות מיקוד", w.focusMin, diff(w.focusMin, prev.focusMin)) +
+    stat(
+      "cat-study",
+      "משימות שהושלמו",
+      `${w.doneTasks}<em>/${w.totalTasks}</em>`,
+      diff(w.doneTasks, prev.doneTasks),
+    ) +
+    stat(
+      "cat-personal",
+      "ימים פעילים",
+      `${w.activeDays}<em>/7</em>`,
+      diff(w.activeDays, prev.activeDays),
+    ) +
+    stat(
+      "cat-write",
+      "דקות מיקוד",
+      w.focusMin,
+      diff(w.focusMin, prev.focusMin),
+    ) +
     stat("cat-practice", "נקודות", w.points, diff(w.points, prev.points));
 
   $("weekMap").innerHTML = w.days
@@ -1488,14 +2062,17 @@ function renderWeeklyView() {
     const list = w.allTasks.filter((t) => (t.category || "study") === c.id);
     if (!list.length) return "";
     const done = list.filter((t) => calculateTaskProgress(t) === 100).length;
-    const pct = Math.round((list.reduce((a, t) => a + calculateTaskProgress(t), 0) / list.length));
+    const pct = Math.round(
+      list.reduce((a, t) => a + calculateTaskProgress(t), 0) / list.length,
+    );
     return `<div class="wc-row cat-${c.id}">
       <span class="wc-name">${icon(c.icon)} ${c.label}</span>
       <div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:var(--c)"></div></div>
       <span class="wc-num">${done}/${list.length}</span>
     </div>`;
   }).join("");
-  $("weekCats").innerHTML = rows || '<p class="week-empty">אין משימות השבוע.</p>';
+  $("weekCats").innerHTML =
+    rows || '<p class="week-empty">אין משימות השבוע.</p>';
 }
 
 function renderRewardsView() {
@@ -1784,7 +2361,9 @@ $("addTaskForm").addEventListener("submit", (e) => {
     done: false,
     isTopPriority: dayRecord.tasks.length === 0,
     subtasks: [],
+    updatedAt: Date.now(),
   });
+  dayRecord.updatedAt = Date.now();
   if (activeFilter !== "all" && activeFilter !== appData.lastCat)
     activeFilter = "all";
   input.value = "";
@@ -1804,6 +2383,8 @@ document.addEventListener("submit", (e) => {
   if (task) {
     task.subtasks.push({ id: uid(), title, done: false });
     task.done = false;
+    task.updatedAt = Date.now();
+    dayRecord.updatedAt = Date.now();
     syncTaskAwards(task, dayRecord);
     persist();
     renderAll();
@@ -1822,9 +2403,14 @@ document.addEventListener("click", (e) => {
 
   if (action === "star") {
     const id = target.dataset.id;
-    dayRecord.tasks.forEach(
-      (t) => (t.isTopPriority = t.id === id ? !t.isTopPriority : false),
-    );
+    dayRecord.tasks.forEach((t) => {
+      t.isTopPriority = t.id === id ? !t.isTopPriority : false;
+      t.updatedAt = Date.now();
+    });
+    dayRecord.updatedAt = Date.now();
+  } else if (action === "edit-task") {
+    openEditTaskModal(target.dataset.id);
+    return;
   } else if (action === "tunnel") {
     tunnelTaskId = target.dataset.id;
     renderTunnelView();
@@ -1834,6 +2420,7 @@ document.addEventListener("click", (e) => {
     const id = target.dataset.id;
     const finish = () => {
       dayRecord.tasks = dayRecord.tasks.filter((t) => t.id !== id);
+      dayRecord.updatedAt = Date.now();
       persist();
       renderAll();
     };
@@ -1846,10 +2433,13 @@ document.addEventListener("click", (e) => {
     return;
   } else if (action === "delete-sub") {
     const task = dayRecord.tasks.find((t) => t.id === target.dataset.taskId);
-    if (task)
+    if (task) {
       task.subtasks = task.subtasks.filter(
         (s) => s.id !== target.dataset.subId,
       );
+      task.updatedAt = Date.now();
+      dayRecord.updatedAt = Date.now();
+    }
   } else if (action === "delete-parking") {
     appData.parkingLot = appData.parkingLot.filter(
       (p) => p.id !== target.dataset.id,
@@ -1864,7 +2454,9 @@ document.addEventListener("click", (e) => {
         done: false,
         isTopPriority: false,
         subtasks: [],
+        updatedAt: Date.now(),
       });
+      dayRecord.updatedAt = Date.now();
       appData.parkingLot = appData.parkingLot.filter(
         (p) => p.id !== target.dataset.id,
       );
@@ -1898,6 +2490,8 @@ document.addEventListener("change", (e) => {
     if (!task) return;
     task.done = e.target.checked;
     if (task.subtasks) task.subtasks.forEach((s) => (s.done = task.done));
+    task.updatedAt = Date.now();
+    dayRecord.updatedAt = Date.now();
     syncTaskAwards(task, dayRecord, fakeOrigin);
     persist();
     renderAll();
@@ -1912,6 +2506,8 @@ document.addEventListener("change", (e) => {
     if (!sub) return;
     sub.done = e.target.checked;
     task.done = task.subtasks.length > 0 && task.subtasks.every((s) => s.done);
+    task.updatedAt = Date.now();
+    dayRecord.updatedAt = Date.now();
     syncTaskAwards(task, dayRecord, fakeOrigin);
     persist();
     renderAll();
@@ -1955,6 +2551,7 @@ $("addRewardForm").addEventListener("submit", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  closeEditTaskModal();
   $("settingsModal").classList.add("hidden");
   $("parkingDrawer").classList.add("hidden");
   if (inboxDrawerOpen()) closeInbox();
@@ -1962,6 +2559,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 /* ==================== אתחול ==================== */
+initAuthGuardUI();
 loadData();
 
 (function welcomeBack() {
@@ -1985,7 +2583,6 @@ loadData();
 })();
 
 renderAll();
-
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
