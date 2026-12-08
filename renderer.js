@@ -1679,7 +1679,41 @@ $("btnSnoozeBreak").addEventListener("click", () => {
 });
 
 /* ==================== רינדור ==================== */
+// עוטף את הרינדור כך שהסמן והטקסט בשדה "הוסיפי צעד קטן" נשמרים (גם כשהרינדור
+// מגיע מסנכרון בענן), וההקלדה הרציפה לא נקטעת
 function renderAll() {
+  const active = document.activeElement;
+  let keep = null;
+  if (
+    active &&
+    active.tagName === "INPUT" &&
+    active.closest(".add-subtask-form")
+  ) {
+    keep = {
+      taskId: active.closest(".add-subtask-form").dataset.taskId,
+      inTunnel: Boolean(active.closest("#tunnelContent")),
+      value: active.value,
+      pos: active.selectionStart,
+    };
+  }
+  renderAllInner();
+  if (keep) {
+    const match = [
+      ...document.querySelectorAll(
+        `.add-subtask-form[data-task-id="${keep.taskId}"] input`,
+      ),
+    ].find((el) => Boolean(el.closest("#tunnelContent")) === keep.inTunnel);
+    if (match) {
+      match.value = keep.value;
+      match.focus({ preventScroll: true });
+      try {
+        match.setSelectionRange(keep.pos, keep.pos);
+      } catch (_) {}
+    }
+  }
+}
+
+function renderAllInner() {
   document.body.classList.toggle("dark", Boolean(appData.darkMode));
   $("parkingBadge").textContent = appData.parkingLot.length;
   $("sidePoints").textContent = appData.points;
@@ -2557,12 +2591,9 @@ document.addEventListener("submit", (e) => {
     task.updatedAt = Date.now();
     dayRecord.updatedAt = Date.now();
     syncTaskAwards(task, dayRecord);
+    input.value = "";
     persist();
-    renderAll();
-    const again = document.querySelector(
-      `.add-subtask-form[data-task-id="${taskId}"] input`,
-    );
-    if (again) again.focus();
+    renderAll(); // הפוקוס חוזר לשדה אוטומטית
   }
 });
 
