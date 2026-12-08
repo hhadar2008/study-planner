@@ -292,6 +292,64 @@ function initAuthGuardUI() {
   }
 }
 
+/* ---- בדיקת זמינות שירותי ההתחברות (סינונים כמו נטפרי חוסמים אותם) ---- */
+function loadScriptProbe(src, testFn, timeout = 6000) {
+  return new Promise((resolve) => {
+    if (testFn()) return resolve(true);
+    const s = document.createElement("script");
+    const timer = setTimeout(() => {
+      s.remove();
+      resolve(false);
+    }, timeout);
+    s.onload = () => {
+      clearTimeout(timer);
+      resolve(Boolean(testFn()));
+    };
+    s.onerror = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    s.src = src;
+    document.head.appendChild(s);
+  });
+}
+
+async function fetchProbe(url, timeout = 6000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeout);
+  try {
+    await fetch(url, { mode: "no-cors", signal: ctrl.signal, cache: "no-store" });
+    return true;
+  } catch (_) {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function googleAuthReachable() {
+  const results = await Promise.all([
+    loadScriptProbe("https://apis.google.com/js/api.js", () => window.gapi),
+    fetchProbe("https://identitytoolkit.googleapis.com/"),
+    fetchProbe("https://securetoken.googleapis.com/"),
+  ]);
+  return results.every(Boolean);
+}
+
+function showGuestOption(msg) {
+  if (msg && $("gateError")) $("gateError").textContent = msg;
+  $("gateChecking")?.classList.add("hidden");
+  $("gateLogin")?.classList.remove("hidden");
+  $("btnGateGuest")?.classList.remove("hidden");
+}
+
+function enterGuestMode() {
+  localStorage.setItem("sp_guest", "1");
+  $("loginGate")?.classList.add("hidden");
+  showToast("נכנסת בלי התחברות. הנתונים נשמרים רק במכשיר הזה", "i-user");
+}
+$("btnGateGuest")?.addEventListener("click", enterGuestMode);
+
 function setAuthButtonsBusy(busy) {
   authInProgress = busy;
   const gateBtn = $("btnGateGoogle");
@@ -310,6 +368,7 @@ async function handleGoogleAuthClick() {
 
   if (auth.currentUser) {
     await signOut(auth);
+    localStorage.removeItem("sp_guest");
     showToast("התנתקת מהחשבון", "i-user");
     return;
   }
@@ -325,6 +384,15 @@ async function handleGoogleAuthClick() {
 
   if ($("gateError")) $("gateError").textContent = "";
   setAuthButtonsBusy(true);
+
+  // לפני שמעבירים לדף של Google: בודקים שהשירותים נגישים ברשת הזו
+  if (!(await googleAuthReachable())) {
+    setAuthButtonsBusy(false);
+    showGuestOption(
+      "נראה שהרשת או הסינון שלך (למשל נטפרי) חוסמים את שירותי ההתחברות של Google. אפשר לבקש מהסינון לפתוח אותם, או להמשיך עכשיו בלי התחברות.",
+    );
+    return;
+  }
 
   try {
     const res = await signInWithPopup(auth, googleProvider);
@@ -370,7 +438,7 @@ async function handleGoogleAuthClick() {
     };
     const errText = `${messages[code] || "שגיאה בהתחברות עם Google"} [${code}]`;
     showToast(errText, "i-lock");
-    if ($("gateError")) $("gateError").textContent = errText;
+    showGuestOption(errText);
     console.error("Google sign-in error:", err);
   } finally {
     setAuthButtonsBusy(false);
@@ -397,7 +465,7 @@ async function handleGoogleAuthClick() {
       if (!auth.currentUser) {
         const msg =
           "ההתחברות לא הושלמה (הדפדפן חסם את החזרה מ-Google). נסי שוב. אם זה חוזר, פתחי את האתר ישירות ב-Chrome/Safari ולא מקישור בתוך אפליקציה.";
-        if ($("gateError")) $("gateError").textContent = msg;
+        showGuestOption(msg);
         showToast("ההתחברות לא הושלמה, נסי שוב", "i-lock");
       }
     }
@@ -1057,6 +1125,11 @@ const authCheckTimeout = setTimeout(() => {
   if (!authResolved) {
     $("gateChecking")?.classList.add("hidden");
     $("gateLogin")?.classList.remove("hidden");
+    if (redirectPending) {
+      showGuestOption(
+        "ההתחברות לא הסתיימה. ייתכן שהרשת חוסמת את Google. אפשר לנסות שוב או להמשיך בלי התחברות.",
+      );
+    }
   }
 }, redirectPending ? 20000 : 4500);
 
@@ -1065,9 +1138,11 @@ function updateLoginGate(user) {
   clearTimeout(authCheckTimeout);
   const gate = $("loginGate");
   if (!gate) return;
-  gate.classList.toggle("hidden", Boolean(user));
+  if (user) localStorage.removeItem("sp_guest");
+  const open = Boolean(user) || localStorage.getItem("sp_guest") === "1";
+  gate.classList.toggle("hidden", open);
   $("gateChecking")?.classList.add("hidden");
-  $("gateLogin")?.classList.toggle("hidden", Boolean(user));
+  $("gateLogin")?.classList.toggle("hidden", open);
   if (user && $("gateError")) $("gateError").textContent = "";
 }
 
