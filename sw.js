@@ -1,4 +1,4 @@
-const CACHE_NAME = "study-planner-v6-2026";
+const CACHE_NAME = "study-planner-v7-2026";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -52,6 +52,9 @@ self.addEventListener("fetch", (event) => {
         }
         return networkResponse;
       })
-      .catch(() => caches.match(event.request)),
+      .catch(
+        () =>
+          caches.match(event.request).then((hit) => hit || Response.error()),
+      ),
   );
 });

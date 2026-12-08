@@ -2618,3 +2618,42 @@ body.dark .ring-bg {
   opacity: 1;
   transform: scale(1.1);
 }
+
+
+/* ==================== גוון שונה לכל כרטיס משימה ==================== */
+.task-card.tone-0 { --c: #3b82f6; }
+.task-card.tone-1 { --c: #7c4dde; }
+.task-card.tone-2 { --c: #d98a0b; }
+.task-card.tone-3 { --c: #18a058; }
+.task-card.tone-4 { --c: #db3a7d; }
+.task-card.tone-5 { --c: #0e9aa7; }
+.task-card.tone-6 { --c: #ea6a2a; }
+.task-card.tone-7 { --c: #4f46e5; }
+.task-card[class*="tone-"] {
+  --c-soft: color-mix(in srgb, var(--c) 18%, var(--surface));
+  --c-tint: color-mix(in srgb, var(--c) 9%, var(--surface));
+  border-color: color-mix(in srgb, var(--c) 24%, transparent);
+}
+
+/* ==================== עריכה בתוך השורה ==================== */
+.inline-edit-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 4px 10px;
+  margin-inline-end: 8px;
+  border: 1.5px solid var(--c, var(--blue));
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  outline: none;
+}
+@media (hover: none) {
+  .subtask-item .icon-btn {
+    opacity: 0.75;
+  }
+}
+.btn-danger-text {
+  color: var(--red);
+  margin-inline-start: auto;
+}

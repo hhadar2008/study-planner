@@ -32,6 +32,7 @@ const CATEGORIES = [
   { id: "health", label: "מנוחה ובריאות", icon: "i-heart" },
 ];
 
+const TONE_COUNT = 8; // מספר הגוונים השונים לכרטיסי משימה
 const POINTS = { task: 10, sub: 3, focus: 15, dayBonus: 20, comeback: 5 };
 const FOCUS_BLOCK = 25 * 60;
 
@@ -242,6 +243,10 @@ document.addEventListener("visibilitychange", () => {
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
 let authInProgress = false;
+const REDIRECT_FLAG = "sp_auth_redirect_pending";
+// האם הגענו עכשיו חזרה מהפניה (redirect) של Google
+const redirectPending =
+  Date.now() - Number(localStorage.getItem(REDIRECT_FLAG) || 0) < 120000;
 
 function isInAppBrowser() {
   const ua = navigator.userAgent || navigator.vendor || window.opera || "";
@@ -340,12 +345,15 @@ async function handleGoogleAuthClick() {
     // אם הדפדפן או מצב אפליקציה מותקנת (PWA) חוסמים חלון קופץ -> עוברים אוטומטית ל-Redirect
     if (
       code === "auth/popup-blocked" ||
-      code === "auth/operation-not-supported-in-this-environment"
+      code === "auth/operation-not-supported-in-this-environment" ||
+      code === "auth/web-storage-unsupported"
     ) {
       try {
+        localStorage.setItem(REDIRECT_FLAG, String(Date.now()));
         await signInWithRedirect(auth, googleProvider);
         return;
       } catch (redirErr) {
+        localStorage.removeItem(REDIRECT_FLAG);
         console.error("Redirect sign-in error:", redirErr);
       }
     }
@@ -369,8 +377,11 @@ async function handleGoogleAuthClick() {
   }
 }
 
-getRedirectResult(auth)
-  .then(async (res) => {
+(async () => {
+  const wasPending = redirectPending;
+  try {
+    const res = await getRedirectResult(auth);
+    localStorage.removeItem(REDIRECT_FLAG);
     if (res?.user) {
       const label = res.user.email || res.user.displayName || "משתמשת Google";
       await logActivity("התחברות עם Google", label, res.user.uid);
@@ -378,9 +389,20 @@ getRedirectResult(auth)
         `מחוברת בתור ${res.user.displayName || res.user.email}`,
         "i-check",
       );
+      return;
     }
-  })
-  .catch((err) => {
+    // חזרנו מההפניה אבל אין משתמשת: הדפדפן כנראה חסם אחסון בין אתרים
+    if (wasPending) {
+      await auth.authStateReady?.();
+      if (!auth.currentUser) {
+        const msg =
+          "ההתחברות לא הושלמה (הדפדפן חסם את החזרה מ-Google). נסי שוב. אם זה חוזר, פתחי את האתר ישירות ב-Chrome/Safari ולא מקישור בתוך אפליקציה.";
+        if ($("gateError")) $("gateError").textContent = msg;
+        showToast("ההתחברות לא הושלמה, נסי שוב", "i-lock");
+      }
+    }
+  } catch (err) {
+    localStorage.removeItem(REDIRECT_FLAG);
     if (err && err.code !== "auth/popup-closed-by-user") {
       console.error("Redirect auth error:", err);
       if ($("gateError")) {
@@ -388,7 +410,8 @@ getRedirectResult(auth)
           `שגיאה בהשלמת ההתחברות [${err.code || "error"}]`;
       }
     }
-  });
+  }
+})();
 
 $("btnGoogleAuth")?.addEventListener("click", handleGoogleAuthClick);
 $("btnGoogleAuthTop")?.addEventListener("click", handleGoogleAuthClick);
@@ -1035,7 +1058,7 @@ const authCheckTimeout = setTimeout(() => {
     $("gateChecking")?.classList.add("hidden");
     $("gateLogin")?.classList.remove("hidden");
   }
-}, 4500);
+}, redirectPending ? 20000 : 4500);
 
 function updateLoginGate(user) {
   authResolved = true;
@@ -1705,6 +1728,7 @@ function subtaskHtml(task, sub, big = false) {
         <input type="checkbox" data-action="toggle-sub" data-task-id="${task.id}" data-sub-id="${sub.id}" ${sub.done ? "checked" : ""} />
         <span class="${sub.done ? "completed-text" : ""}">${escapeHtml(sub.title)}</span>
       </label>
+      ${big ? "" : `<button class="icon-btn" data-action="edit-sub" data-task-id="${task.id}" data-sub-id="${sub.id}" title="עריכת צעד">${icon("i-pen")}</button>`}
       ${big ? "" : `<button class="icon-btn danger" data-action="delete-sub" data-task-id="${task.id}" data-sub-id="${sub.id}" title="מחיקת צעד">${icon("i-x")}</button>`}
     </li>`;
 }
@@ -1760,8 +1784,11 @@ function renderDailyView() {
       const subs = task.subtasks || [];
       const subDone = subs.filter((s) => s.done).length;
       const potential = POINTS.task + subs.length * POINTS.sub;
+      const tone = Number.isInteger(task.tone)
+        ? task.tone % TONE_COUNT
+        : tasks.indexOf(task) % TONE_COUNT;
       return `
-      <article class="task-card cat-${c.id} ${pct === 100 ? "is-done" : ""}" data-card="${task.id}" style="animation-delay:${i * 0.04}s">
+      <article class="task-card cat-${c.id} tone-${tone} ${pct === 100 ? "is-done" : ""}" data-card="${task.id}" style="animation-delay:${i * 0.04}s">
         <div class="task-top">
           <div class="task-main-left">
             <input type="checkbox" data-action="toggle-task" data-id="${task.id}" ${task.done ? "checked" : ""} aria-label="סימון משימה" />
@@ -1787,6 +1814,55 @@ function renderDailyView() {
     })
     .join("");
 }
+
+/* ==================== עריכה בתוך השורה (צעד קטן) ==================== */
+function startInlineSubEdit(taskId, subId, li) {
+  const dayRecord = getDayRecord(formatDateKey(selectedDate));
+  const task = dayRecord.tasks.find((t) => t.id === taskId);
+  const sub = task?.subtasks?.find((s) => s.id === subId);
+  const label = li?.querySelector(".subtask-left");
+  if (!sub || !label) return;
+
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "inline-edit-input";
+  input.value = sub.title;
+  input.setAttribute("aria-label", "עריכת צעד");
+  label.replaceWith(input);
+  input.focus();
+  input.select();
+
+  let finished = false;
+  const finish = (save) => {
+    if (finished) return;
+    finished = true;
+    const v = input.value.trim();
+    if (save && v && v !== sub.title) {
+      sub.title = v;
+      task.updatedAt = Date.now();
+      dayRecord.updatedAt = Date.now();
+      persist();
+    }
+    renderAll();
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      finish(true);
+    } else if (e.key === "Escape") {
+      finish(false);
+    }
+  });
+  input.addEventListener("blur", () => finish(true));
+}
+
+// לחיצה כפולה על שם משימה פותחת את חלונית העריכה
+document.addEventListener("dblclick", (e) => {
+  const title = e.target.closest(".task-card .task-title");
+  if (!title) return;
+  const id = title.closest(".task-card")?.dataset.card;
+  if (id) openEditTaskModal(id);
+});
 
 /* ==================== עריכת משימה ==================== */
 function renderEditModalCategories() {
@@ -1849,6 +1925,18 @@ $("editSubtasksList").addEventListener("click", (e) => {
   if (e.target.closest("[data-remove-edit-sub]")) {
     e.target.closest(".edit-subtask-row")?.remove();
   }
+});
+
+$("btnDeleteEditTask")?.addEventListener("click", () => {
+  if (!editingTaskId) return;
+  if (!confirm("למחוק את המשימה הזו וכל הצעדים שלה?")) return;
+  const dayRecord = getDayRecord(formatDateKey(selectedDate));
+  dayRecord.tasks = dayRecord.tasks.filter((t) => t.id !== editingTaskId);
+  dayRecord.updatedAt = Date.now();
+  closeEditTaskModal();
+  persist();
+  renderAll();
+  showToast("המשימה נמחקה", "i-trash");
 });
 
 $("btnCloseEditTask").addEventListener("click", closeEditTaskModal);
@@ -2354,9 +2442,17 @@ $("addTaskForm").addEventListener("submit", (e) => {
   const title = input.value.trim();
   if (!title) return;
   const dayRecord = getDayRecord(formatDateKey(selectedDate));
+  // גוון הכרטיס החדש שונה מהכרטיס שלפניו
+  const prev = dayRecord.tasks[dayRecord.tasks.length - 1];
+  const prevTone = prev
+    ? Number.isInteger(prev.tone)
+      ? prev.tone
+      : (dayRecord.tasks.length - 1) % TONE_COUNT
+    : -1;
   dayRecord.tasks.push({
     id: uid(),
     title,
+    tone: (prevTone + 1) % TONE_COUNT,
     category: appData.lastCat,
     done: false,
     isTopPriority: dayRecord.tasks.length === 0,
@@ -2410,6 +2506,13 @@ document.addEventListener("click", (e) => {
     dayRecord.updatedAt = Date.now();
   } else if (action === "edit-task") {
     openEditTaskModal(target.dataset.id);
+    return;
+  } else if (action === "edit-sub") {
+    startInlineSubEdit(
+      target.dataset.taskId,
+      target.dataset.subId,
+      target.closest(".subtask-item"),
+    );
     return;
   } else if (action === "tunnel") {
     tunnelTaskId = target.dataset.id;
