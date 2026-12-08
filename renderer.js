@@ -11,6 +11,11 @@ import {
   doc,
   getDoc,
   setDoc,
+  updateDoc,
+  writeBatch,
+  query,
+  where,
+  onSnapshot,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
@@ -201,88 +206,216 @@ $("btnGoogleAuth")?.addEventListener("click", handleGoogleAuthClick);
 $("btnGoogleAuthTop")?.addEventListener("click", handleGoogleAuthClick);
 $("btnGateGoogle")?.addEventListener("click", handleGoogleAuthClick);
 
-/* סנכרון סיכום התקדמות ל-Firestore, כדי שהמנהלת תוכל לעקוב (נקודות, משימות, מיקוד) */
-function buildStats() {
-  let doneTasks = 0;
-  let totalTasks = 0;
-  let activeDays = 0;
-  let lastStudy = "";
-  Object.entries(appData.days).forEach(([key, rec]) => {
-    const tasks = rec?.tasks || [];
-    totalTasks += tasks.length;
-    const d = tasks.filter((t) => calculateTaskProgress(t) === 100).length;
-    doneTasks += d;
-    if (d > 0) {
-      activeDays++;
-      if (key > lastStudy) lastStudy = key;
-    }
-  });
-  const focusMin = Math.floor(
-    Object.values(appData.focus || {}).reduce((a, s) => a + (Number(s) || 0), 0) / 60,
-  );
-  const wk = collectWeek(startOfWeek(new Date()));
-  return {
-    points: appData.points,
-    doneTasks,
-    totalTasks,
-    activeDays,
-    focusMin,
-    streak: calcStreak(),
-    weekDone: wk.doneTasks,
-    weekFocusMin: wk.focusMin,
-    lastStudyDate: lastStudy,
-  };
-}
-
-let statsTimer = null;
-let lastStatsJson = "";
-function scheduleStatsSync() {
-  clearTimeout(statsTimer);
-  statsTimer = setTimeout(syncStats, 8000);
-}
-async function syncStats() {
-  const user = auth.currentUser;
-  if (!user) return;
-  try {
-    const stats = buildStats();
-    const json = JSON.stringify(stats);
-    if (json === lastStatsJson) return;
-    await setDoc(
-      doc(db, "users", user.uid),
-      { stats: { ...stats, updatedAt: serverTimestamp() }, lastSeen: serverTimestamp() },
-      { merge: true },
-    );
-    lastStatsJson = json;
-  } catch (err) {
-    console.warn("Stats sync failed:", err);
-  }
-}
-
 async function registerUser(user) {
+  if (sessionStorage.getItem("sp_user_registered") === user.uid) return;
   try {
     const ref = doc(db, "users", user.uid);
     const snap = await getDoc(ref);
-    if (snap.exists() && snap.data().blocked) {
-      if ($("gateError"))
-        $("gateError").textContent = "הגישה לחשבון הזה הושהתה על ידי המנהלת.";
-      await signOut(auth);
-      return;
-    }
-    if (sessionStorage.getItem("sp_user_registered") !== user.uid) {
-      const data = {
-        name: user.displayName || "",
-        email: user.email || "",
-        photoURL: user.photoURL || "",
-        lastSeen: serverTimestamp(),
-      };
-      if (!snap.exists()) data.createdAt = serverTimestamp();
-      await setDoc(ref, data, { merge: true });
-      sessionStorage.setItem("sp_user_registered", user.uid);
-    }
-    syncStats();
+    const data = {
+      name: user.displayName || "",
+      email: user.email || "",
+      photoURL: user.photoURL || "",
+      lastSeen: serverTimestamp(),
+    };
+    if (!snap.exists()) data.createdAt = serverTimestamp();
+    await setDoc(ref, data, { merge: true });
+    sessionStorage.setItem("sp_user_registered", user.uid);
   } catch (err) {
     console.warn("User registration failed:", err);
   }
+}
+
+/* ==================== סנכרון לענן (לצפייה בלוח הבקרה) ==================== */
+// הנתונים נשארים ב-localStorage כמקור האמת; כאן נשלח עותק ל-Firestore:
+//   users/{uid}            - סיכום: נקודות, דקות מיקוד, רצף, משימות
+//   users/{uid}/days/{יום} - המשימות והצעדים הקטנים של אותו יום
+let syncTimer = null;
+let syncedUid = null;
+let syncedDays = {};
+
+function scheduleSync(delay = 8000) {
+  if (!auth.currentUser || syncTimer) return;
+  syncTimer = setTimeout(() => {
+    syncTimer = null;
+    syncToCloud();
+  }, delay);
+}
+
+async function syncToCloud() {
+  const user = auth.currentUser;
+  if (!user) return;
+  if (syncedUid !== user.uid) {
+    syncedUid = user.uid;
+    syncedDays = {};
+  }
+  try {
+    // 1) ימים ששונו מאז הסנכרון האחרון
+    const changed = [];
+    for (const [key, rec] of Object.entries(appData.days)) {
+      const payload = { tasks: rec.tasks || [], bonus: Boolean(rec.bonus) };
+      const json = JSON.stringify(payload);
+      if (syncedDays[key] === json) continue;
+      if (syncedDays[key] === undefined && !payload.tasks.length) continue;
+      changed.push({ key, json, payload: JSON.parse(json) });
+    }
+    for (let i = 0; i < changed.length; i += 400) {
+      const batch = writeBatch(db);
+      changed.slice(i, i + 400).forEach((c) => {
+        batch.set(doc(db, "users", user.uid, "days", c.key), {
+          ...c.payload,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+      changed.slice(i, i + 400).forEach((c) => (syncedDays[c.key] = c.json));
+    }
+
+    // 2) סיכום
+    let tasksTotal = 0;
+    let tasksDone = 0;
+    Object.values(appData.days).forEach((rec) =>
+      (rec.tasks || []).forEach((t) => {
+        tasksTotal++;
+        if (calculateTaskProgress(t) === 100) tasksDone++;
+      }),
+    );
+    const focusEntries = Object.entries(appData.focus || {});
+    const focusMinutes = Math.round(
+      focusEntries.reduce((a, [, sec]) => a + sec, 0) / 60,
+    );
+    const focusByDay = {};
+    focusEntries
+      .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+      .slice(0, 60)
+      .forEach(([k, sec]) => (focusByDay[k] = Math.round(sec / 60)));
+
+    await setDoc(
+      doc(db, "users", user.uid),
+      {
+        points: appData.points,
+        focusMinutes,
+        focusByDay,
+        streak: calcStreak(),
+        tasksTotal,
+        tasksDone,
+        pointsLog: JSON.parse(JSON.stringify(appData.pointsLog.slice(0, 30))),
+        lastSync: serverTimestamp(),
+      },
+      { merge: true },
+    );
+  } catch (err) {
+    console.warn("Cloud sync failed:", err);
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && auth.currentUser) {
+    clearTimeout(syncTimer);
+    syncTimer = null;
+    syncToCloud();
+  }
+});
+
+/* ==================== תיבת הודעות מהמנהלת ==================== */
+// בונוס נקודות והודעה אישית מגיעים כמסמכים ב-users/{uid}/inbox
+let inboxUnsub = null;
+const inboxSeen = new Set();
+let personalMsgs = [];
+
+function renderPersonalMessages() {
+  const box = $("personalMessages");
+  if (!box) return;
+  box.innerHTML = personalMsgs
+    .map(
+      (m) => `<div class="break-banner"><div class="break-banner-inner">
+        <div class="break-message"><span class="break-pill">${icon("i-heart")} הודעה אישית</span><span>${escapeHtml(m.text)}</span></div>
+        <div class="break-actions"><button class="btn btn-dark btn-sm" data-msg-id="${escapeHtml(m.id)}">הבנתי</button></div>
+      </div></div>`,
+    )
+    .join("");
+  box.classList.toggle("hidden", !personalMsgs.length);
+}
+
+$("personalMessages")?.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-msg-id]");
+  if (!btn) return;
+  const msg = personalMsgs.find((m) => m.id === btn.dataset.msgId);
+  if (!msg) return;
+  personalMsgs = personalMsgs.filter((m) => m.id !== msg.id);
+  renderPersonalMessages();
+  try {
+    await updateDoc(msg.ref, { status: "read", appliedAt: serverTimestamp() });
+  } catch (err) {
+    console.warn("Mark message read failed:", err);
+  }
+});
+
+async function handleInboxItem(docSnap) {
+  if (inboxSeen.has(docSnap.id)) return;
+  inboxSeen.add(docSnap.id);
+  const data = docSnap.data();
+  if (data.type === "message") {
+    const text = String(data.text || "").trim();
+    if (!text) return;
+    personalMsgs.push({ id: docSnap.id, ref: docSnap.ref, text });
+    renderPersonalMessages();
+    sendBrowserNotification("הודעה אישית", text);
+    return;
+  }
+  if (data.type === "bonus") {
+    const amount = Math.round(Number(data.amount));
+    if (!amount) return;
+    try {
+      // מסמנים כ"הוחל" לפני ההענקה כדי שלא תינתן פעמיים
+      await updateDoc(docSnap.ref, {
+        status: "applied",
+        appliedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      console.warn("Bonus claim failed:", err);
+      inboxSeen.delete(docSnap.id);
+      return;
+    }
+    const reason = String(data.reason || "").trim();
+    addPoints(
+      amount,
+      reason ? `מהמנהלת: ${reason}` : amount > 0 ? "בונוס מהמנהלת" : "התאמת נקודות",
+      { icon: "i-gift", tone: amount > 0 ? "amber" : "pink" },
+    );
+    persist();
+    renderAll();
+    if (amount > 0) {
+      showToast(
+        `קיבלת ${amount} נקודות בונוס${reason ? `: ${reason}` : ""}`,
+        "i-gift",
+      );
+      launchConfetti(60);
+    }
+  }
+}
+
+function startInbox(user) {
+  stopInbox();
+  const q = query(
+    collection(db, "users", user.uid, "inbox"),
+    where("status", "==", "pending"),
+  );
+  inboxUnsub = onSnapshot(
+    q,
+    (snap) =>
+      snap.docChanges().forEach((ch) => {
+        if (ch.type === "added") handleInboxItem(ch.doc);
+      }),
+    (err) => console.warn("Inbox listener failed:", err),
+  );
+}
+
+function stopInbox() {
+  if (inboxUnsub) inboxUnsub();
+  inboxUnsub = null;
+  inboxSeen.clear();
+  personalMsgs = [];
+  renderPersonalMessages();
 }
 
 function updateLoginGate(user) {
@@ -295,13 +428,12 @@ function updateLoginGate(user) {
 }
 
 onAuthStateChanged(auth, (user) => {
+  updateLoginGate(user);
   if (user) {
-    // השער נשאר עד שנבדק שהחשבון לא חסום (עם גבול זמן, כדי שלא ייתקע בלי אינטרנט)
-    Promise.race([registerUser(user), new Promise((res) => setTimeout(res, 6000))]).finally(
-      () => updateLoginGate(auth.currentUser),
-    );
+    registerUser(user).then(() => scheduleSync(2000));
+    startInbox(user);
   } else {
-    updateLoginGate(null);
+    stopInbox();
   }
   const deskLabel = $("googleAuthLabel");
   const deskBtn = $("btnGoogleAuth");
@@ -378,7 +510,7 @@ function persist() {
   } catch (err) {
     console.error("Failed to save to localStorage:", err);
   }
-  scheduleStatsSync();
+  scheduleSync();
 }
 
 /* ==================== עזרים ==================== */

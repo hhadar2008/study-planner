@@ -2,27 +2,58 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // כל משתמשת רשומה כותבת וקוראת רק את המסמך של עצמה
-    match /users/{userId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow create, update: if request.auth != null
-        && request.auth.uid == userId
-        && request.resource.data.keys().hasOnly(['name', 'email', 'photoURL', 'lastSeen', 'createdAt']);
+    function isAdmin() {
+      return request.auth != null && request.auth.uid == "PASTE_YOUR_UID_HERE";
+    }
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
     }
 
+    // מסמך המשתמשת: פרופיל + סיכום (נקודות, דקות מיקוד, רצף, משימות).
+    // כל משתמשת כותבת וקוראת רק את המסמך של עצמה; המנהלת קוראת הכול.
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasOnly([
+          'name', 'email', 'photoURL', 'lastSeen', 'createdAt',
+          'points', 'focusMinutes', 'focusByDay', 'streak',
+          'tasksTotal', 'tasksDone', 'pointsLog', 'lastSync'
+        ]);
+      allow write: if isAdmin();
+
+      // המשימות והצעדים הקטנים, מסמך לכל יום (מפתח: YYYY-MM-DD)
+      match /days/{dayId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+
+      // תיבת הודעות: בונוסים והודעות אישיות מהמנהלת.
+      // המנהלת יוצרת; המשתמשת קוראת ויכולה רק לסמן "הוחל" / "נקרא".
+      match /inbox/{msgId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create, delete: if isAdmin();
+        allow update: if isAdmin()
+          || (isOwner(userId)
+              && resource.data.status == 'pending'
+              && request.resource.data.status in ['applied', 'read']
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['status', 'appliedAt']));
+      }
+    }
+
+    // יומן פעילות: כל אחד יכול לרשום אירוע, רק המנהלת קוראת ומוחקת
     match /events/{eventId} {
       allow create: if true;
-      allow read, delete: if request.auth != null && request.auth.uid == "PASTE_YOUR_UID_HERE";
+      allow read, delete: if isAdmin();
     }
 
     match /settings/{docId} {
       allow read: if true;
-      allow write: if request.auth != null && request.auth.uid == "PASTE_YOUR_UID_HERE";
+      allow write: if isAdmin();
     }
 
-    // מנהלת: גישה מלאה לכל השאר (כולל קריאת כל המשתמשים)
+    // מנהלת: גישה מלאה לכל השאר
     match /{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == "PASTE_YOUR_UID_HERE";
+      allow read, write: if isAdmin();
     }
   }
 }

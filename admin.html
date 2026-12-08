@@ -20,6 +20,7 @@
         --green-soft: #dcf5e7;
         --amber-soft: #fdefd3;
         --violet-soft: #ebe4fc;
+        --pink-soft: #fde4ec;
         --success: #18a058;
         --danger: #e14b4b;
         --ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -37,7 +38,7 @@
         -webkit-font-smoothing: antialiased;
       }
       .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
-      .container { max-width: 1040px; margin: 0 auto; animation: fadeUp 0.45s var(--ease); }
+      .container { max-width: 1120px; margin: 0 auto; animation: fadeUp 0.45s var(--ease); }
       .card {
         background: var(--surface); border: 1px solid var(--border); border-radius: 24px;
         padding: 22px; margin-bottom: 18px; box-shadow: 0 2px 10px rgba(16, 24, 40, 0.04);
@@ -50,21 +51,25 @@
       h1, h2, h3 { margin-top: 0; }
       h3 { display: flex; align-items: center; gap: 8px; font-size: 18px; }
       label { display: block; margin-bottom: 6px; color: var(--muted); font-size: 0.9rem; font-weight: 500; }
-      input[type="email"], input[type="password"], input[type="text"], textarea, select {
+      input[type="email"], input[type="password"], input[type="text"], input[type="number"], input[type="date"], input[type="search"], textarea, select {
         width: 100%; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border);
         background: var(--surface-2); color: var(--text); font-size: 0.98rem; margin-bottom: 14px;
         outline: none; transition: border-color 0.16s, box-shadow 0.16s, background 0.16s;
       }
-      input:focus, textarea:focus { background: #fff; border-color: rgba(21, 24, 29, 0.2); box-shadow: 0 0 0 4px #eceef2; }
+      input:focus, textarea:focus, select:focus { background: #fff; border-color: rgba(21, 24, 29, 0.2); box-shadow: 0 0 0 4px #eceef2; }
       button {
         background: var(--dark); color: #fff; border: none; padding: 11px 18px; border-radius: 12px;
         font-size: 0.95rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
-        transition: box-shadow 0.18s, transform 0.1s;
+        transition: box-shadow 0.18s, transform 0.1s; white-space: nowrap;
       }
       button:hover { box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18); }
       button:active { transform: scale(0.98); }
+      button:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
       button.secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); font-weight: 600; }
       button.secondary:hover { background: var(--surface-2); box-shadow: none; }
+      button.danger { background: var(--danger); }
+      button.danger.secondary { background: var(--surface); color: var(--danger); border-color: rgba(225, 75, 75, 0.35); }
+      button.small { padding: 7px 12px; font-size: 0.85rem; border-radius: 10px; }
       button.round { width: 42px; height: 42px; padding: 0; border-radius: 50%; justify-content: center; }
       .topbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 22px; }
       .topbar h1 { font-size: 30px; font-weight: 700; margin-bottom: 2px; letter-spacing: -0.4px; }
@@ -79,6 +84,7 @@
       }
       .stat-card:nth-child(2) { animation-delay: 0.06s; }
       .stat-card:nth-child(3) { animation-delay: 0.12s; }
+      .stat-card:nth-child(4) { animation-delay: 0.18s; }
       .stat-card:hover { transform: translateY(-3px); }
       .stat-icon { width: 42px; height: 42px; border-radius: 13px; background: var(--dark); color: #fff; display: grid; place-items: center; margin-bottom: 16px; }
       .stat-value { font-size: 2.3rem; font-weight: 700; margin: 0; line-height: 1.05; font-variant-numeric: tabular-nums; }
@@ -92,26 +98,95 @@
       }
       .toggle-row input { width: 18px; height: 18px; margin: 0; accent-color: var(--dark); }
       table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
-      th, td { text-align: right; padding: 12px 10px; border-bottom: 1px solid var(--border); }
-      th { color: var(--muted); font-weight: 600; font-size: 0.85rem; }
+      th, td { text-align: right; padding: 12px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+      th { color: var(--muted); font-weight: 600; font-size: 0.85rem; white-space: nowrap; }
       tbody tr { transition: background 0.14s; }
       tbody tr:hover { background: var(--surface-2); }
-      tbody td:first-child { font-weight: 600; }
+      td.num, th.num { font-variant-numeric: tabular-nums; }
+      td.name { font-weight: 600; }
+      td.name small { display: block; color: var(--muted); font-weight: 400; font-size: 0.8rem; direction: ltr; text-align: right; }
+      td input[type="checkbox"], th input[type="checkbox"] { width: 17px; height: 17px; margin: 0; accent-color: var(--dark); }
       .status-msg { margin-top: 10px; font-size: 0.9rem; font-weight: 500; }
       .error { color: var(--danger); }
       .ok { color: var(--success); }
-      .hidden { display: none; }
+      .hidden { display: none !important; }
       a.back-link { color: var(--muted); text-decoration: none; font-size: 0.92rem; font-weight: 600; }
       a.back-link:hover { color: var(--text); }
       .sub { color: var(--muted); font-size: 0.9rem; margin-top: -6px; }
       .spin { animation: spin 0.8s linear; }
+
+      /* סרגלי כלים */
+      .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 14px; }
+      .toolbar > * { flex: 0 1 auto; }
+      .toolbar .field { flex: 1 1 150px; min-width: 130px; }
+      .toolbar .field.grow { flex: 2 1 220px; }
+      .toolbar .field label { margin-bottom: 4px; font-size: 0.8rem; }
+      .toolbar .field input, .toolbar .field select { margin-bottom: 0; padding: 10px 12px; font-size: 0.92rem; }
+      .toolbar .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-inline-start: auto; }
+      .count-line { color: var(--muted); font-size: 0.85rem; margin: 2px 0 10px; }
+
+      /* תגיות */
+      .pill {
+        display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px;
+        font-size: 0.78rem; font-weight: 700; background: var(--surface-2); border: 1px solid var(--border);
+      }
+      .pill.green { background: var(--green-soft); }
+      .pill.amber { background: var(--amber-soft); }
+      .pill.blue { background: var(--blue-soft); }
+      .pill.pink { background: var(--pink-soft); }
+      .pill.violet { background: var(--violet-soft); }
+
+      /* חלון פרטי משתמשת */
+      .overlay {
+        position: fixed; inset: 0; z-index: 50; background: rgba(18, 20, 23, 0.45);
+        display: flex; align-items: flex-start; justify-content: center; padding: 28px 14px; overflow-y: auto;
+        backdrop-filter: blur(3px); animation: fadeIn 0.2s ease;
+      }
+      .panel {
+        background: var(--surface); border-radius: 26px; width: 100%; max-width: 880px; padding: 24px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25); animation: fadeUp 0.35s var(--ease);
+      }
+      .panel.narrow { max-width: 460px; margin-top: 8vh; }
+      .panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+      .panel-head h2 { margin: 0 0 2px; font-size: 24px; }
+      .panel-head .mail { color: var(--muted); font-size: 0.88rem; direction: ltr; text-align: right; }
+      .chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 16px; }
+      .chip { border-radius: 16px; padding: 12px 14px; border: 1px solid var(--border); }
+      .chip b { display: block; font-size: 1.5rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
+      .chip span { font-size: 0.8rem; font-weight: 600; color: #333; }
+      .panel-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+      .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 14px; overflow-x: auto; }
+      .tab {
+        background: none; color: var(--muted); border-radius: 10px 10px 0 0; padding: 10px 14px; box-shadow: none !important;
+        border-bottom: 3px solid transparent; font-weight: 600;
+      }
+      .tab.active { color: var(--text); border-bottom-color: var(--dark); }
+      .day-block { border: 1px solid var(--border); border-radius: 18px; padding: 12px 14px; margin-bottom: 10px; background: var(--surface-2); }
+      .day-block h4 { margin: 0 0 8px; font-size: 0.95rem; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .task-row { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 9px 12px; margin-bottom: 6px; }
+      .task-row .t-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .task-row .t-title { font-weight: 600; flex: 1 1 160px; }
+      .task-row.done .t-title { text-decoration: line-through; color: var(--muted); }
+      .subs { margin: 6px 0 0; padding: 0; list-style: none; }
+      .subs li { font-size: 0.86rem; padding: 2px 0; color: #333; display: flex; gap: 6px; align-items: center; }
+      .subs li.done { color: var(--muted); text-decoration: line-through; }
+      .box { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid #9aa1ac; display: inline-block; flex-shrink: 0; }
+      .box.on { background: var(--success); border-color: var(--success); }
+      .empty { color: var(--muted); padding: 18px 4px; text-align: center; }
+      .amt-plus { color: var(--success); font-weight: 700; direction: ltr; unicode-bidi: embed; }
+      .amt-minus { color: var(--danger); font-weight: 700; direction: ltr; unicode-bidi: embed; }
+      .bar { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; min-width: 80px; }
+      .bar > i { display: block; height: 100%; background: var(--dark); border-radius: 99px; }
+
       @media (max-width: 520px) {
         body { padding: 16px 12px; }
         .card { padding: 16px; border-radius: 20px; }
         .login-box { margin: 28px auto; }
-        input[type="email"], input[type="password"], input[type="text"], textarea, select { font-size: 16px; }
+        .panel { padding: 18px; border-radius: 22px; }
+        input[type="email"], input[type="password"], input[type="text"], input[type="number"], input[type="date"], input[type="search"], textarea, select { font-size: 16px; }
       }
       @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+      @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
       @keyframes spin { to { transform: rotate(360deg); } }
     </style>
   </head>
@@ -126,6 +201,12 @@
         <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
         <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
         <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+        <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></symbol>
+        <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></symbol>
+        <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></symbol>
       </defs>
     </svg>
 
@@ -174,7 +255,7 @@
           <div class="stat-card t-blue">
             <div class="stat-icon"><svg class="ic"><use href="#i-users"/></svg></div>
             <div class="stat-value" id="stat-registered">-</div>
-            <div class="stat-label">משתמשים רשומים</div>
+            <div class="stat-label">משתמשות רשומות</div>
           </div>
           <div class="stat-card t-amber">
             <div class="stat-icon"><svg class="ic"><use href="#i-clock"/></svg></div>
@@ -183,23 +264,66 @@
           </div>
         </div>
 
+        <!-- משתמשות -->
         <div class="card">
-          <h3><svg class="ic"><use href="#i-users"/></svg> משתמשים רשומים (Google)</h3>
+          <h3><svg class="ic"><use href="#i-users"/></svg> משתמשות רשומות (Google)</h3>
+          <div class="toolbar">
+            <div class="field grow">
+              <label for="user-search">חיפוש לפי שם או אימייל</label>
+              <input type="search" id="user-search" placeholder="הקלידי כדי לסנן..." />
+            </div>
+            <div class="field">
+              <label for="user-filter">סינון</label>
+              <select id="user-filter">
+                <option value="all">כל המשתמשות</option>
+                <option value="active7">פעילות ב-7 ימים האחרונים</option>
+                <option value="inactive14">לא נכנסו 14 ימים ויותר</option>
+                <option value="streak">עם רצף פעיל</option>
+                <option value="nodata">עדיין בלי נתונים מסונכרנים</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="user-sort">מיון</label>
+              <select id="user-sort">
+                <option value="lastSeen">כניסה אחרונה</option>
+                <option value="points">נקודות (מהגבוה)</option>
+                <option value="focus">דקות מיקוד (מהגבוה)</option>
+                <option value="streak">רצף (מהגבוה)</option>
+                <option value="tasks">משימות שהושלמו</option>
+                <option value="name">שם (א-ת)</option>
+              </select>
+            </div>
+            <div class="actions">
+              <button class="secondary small" id="export-users-btn"><svg class="ic"><use href="#i-download"/></svg> ייצוא לאקסל</button>
+              <button class="secondary small" id="export-full-btn" title="כולל כל המשימות והצעדים הקטנים של כל המשתמשות"><svg class="ic"><use href="#i-download"/></svg> ייצוא מלא</button>
+            </div>
+          </div>
+          <div class="count-line" id="users-count"></div>
+          <div id="export-status" class="status-msg" style="margin: 0 0 8px"></div>
           <div style="overflow-x: auto">
             <table>
               <thead>
-                <tr><th>שם</th><th>אימייל</th><th>נרשם</th><th>כניסה אחרונה</th></tr>
+                <tr>
+                  <th>משתמשת</th>
+                  <th class="num">נקודות</th>
+                  <th class="num">מיקוד</th>
+                  <th class="num">רצף</th>
+                  <th class="num">משימות</th>
+                  <th>כניסה אחרונה</th>
+                  <th></th>
+                </tr>
               </thead>
               <tbody id="users-tbody">
-                <tr><td colspan="4" style="color: var(--muted)">טוען נתונים...</td></tr>
+                <tr><td colspan="7" style="color: var(--muted)">טוען נתונים...</td></tr>
               </tbody>
             </table>
           </div>
         </div>
 
+        <!-- הודעה גלובלית -->
         <div class="card">
-          <h3><svg class="ic"><use href="#i-send"/></svg> הודעה גלובלית למשתמשים</h3>
-          <p class="sub">הודעה פעילה תוצג בראש האתר לכל מי שפותח את מתכנן הלימודים.</p>
+          <h3><svg class="ic"><use href="#i-send"/></svg> הודעה גלובלית למשתמשות</h3>
+          <p class="sub">הודעה פעילה תוצג בראש האתר לכל מי שפותחת את מתכנן הלימודים. להודעה אישית, פתחי משתמשת מהטבלה למעלה.</p>
           <div class="toggle-row">
             <input type="checkbox" id="ann-active" />
             <label for="ann-active" style="margin: 0; color: var(--text)">הצג הודעה באתר</label>
@@ -210,19 +334,93 @@
           <div id="ann-status" class="status-msg"></div>
         </div>
 
+        <!-- יומן פעילות -->
         <div class="card">
-          <h3><svg class="ic"><use href="#i-list"/></svg> פעילות אחרונה (25 אירועים אחרונים)</h3>
+          <h3><svg class="ic"><use href="#i-list"/></svg> יומן פעילות</h3>
+          <div class="toolbar">
+            <div class="field grow">
+              <label for="ev-search">חיפוש בפרטים</label>
+              <input type="search" id="ev-search" placeholder="חיפוש חופשי..." />
+            </div>
+            <div class="field">
+              <label for="ev-type">סוג פעולה</label>
+              <select id="ev-type"><option value="">הכול</option></select>
+            </div>
+            <div class="field">
+              <label for="ev-user">משתמשת</label>
+              <select id="ev-user"><option value="">הכול</option></select>
+            </div>
+            <div class="field">
+              <label for="ev-from">מתאריך</label>
+              <input type="date" id="ev-from" />
+            </div>
+            <div class="field">
+              <label for="ev-to">עד תאריך</label>
+              <input type="date" id="ev-to" />
+            </div>
+          </div>
+          <div class="toolbar">
+            <div class="actions" style="margin-inline-start: 0">
+              <button class="secondary small" id="ev-export-btn"><svg class="ic"><use href="#i-download"/></svg> ייצוא לאקסל</button>
+              <button class="secondary small danger" id="ev-del-selected-btn"><svg class="ic"><use href="#i-trash"/></svg> מחיקת מסומנים (<span id="ev-sel-count">0</span>)</button>
+              <button class="secondary small danger" id="ev-del-filtered-btn"><svg class="ic"><use href="#i-trash"/></svg> מחיקת כל התוצאות המסוננות</button>
+            </div>
+            <div class="actions" style="align-items: center">
+              <span style="font-size: 0.85rem; color: var(--muted)">מחיקת אירועים ישנים מעל</span>
+              <input type="number" id="ev-older-days" value="30" min="1" style="width: 78px; margin: 0; padding: 7px 10px" />
+              <span style="font-size: 0.85rem; color: var(--muted)">ימים</span>
+              <button class="secondary small danger" id="ev-del-older-btn">מחיקה</button>
+            </div>
+          </div>
+          <div class="count-line" id="ev-count"></div>
+          <div id="ev-status" class="status-msg" style="margin: 0 0 8px"></div>
           <div style="overflow-x: auto">
             <table>
               <thead>
-                <tr><th>סוג פעולה</th><th>פרטים</th><th>זמן</th></tr>
+                <tr>
+                  <th style="width: 34px"><input type="checkbox" id="ev-select-all" title="סימון כל התוצאות המסוננות" /></th>
+                  <th>סוג פעולה</th><th>פרטים</th><th>משתמשת</th><th>זמן</th>
+                </tr>
               </thead>
               <tbody id="events-tbody">
-                <tr><td colspan="3" style="color: var(--muted)">טוען נתונים...</td></tr>
+                <tr><td colspan="5" style="color: var(--muted)">טוען נתונים...</td></tr>
               </tbody>
             </table>
           </div>
+          <div style="text-align: center; margin-top: 12px">
+            <button class="secondary small hidden" id="ev-more-btn">הצגת עוד</button>
+          </div>
         </div>
+      </div>
+    </div>
+
+    <!-- חלון פרטי משתמשת -->
+    <div class="overlay hidden" id="user-overlay">
+      <div class="panel" id="user-panel"></div>
+    </div>
+
+    <!-- חלון שליחת בונוס / הודעה -->
+    <div class="overlay hidden" id="compose-overlay">
+      <div class="panel narrow">
+        <div class="panel-head">
+          <div><h2 id="compose-title"></h2><div class="mail" id="compose-sub" style="direction: rtl"></div></div>
+          <button class="secondary round" id="compose-close" title="סגירה"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>
+        <div id="compose-bonus-fields">
+          <label for="bonus-amount">כמות נקודות (אפשר מספר שלילי להפחתה)</label>
+          <input type="number" id="bonus-amount" value="20" step="1" />
+          <label for="bonus-reason">סיבה (תוצג לה, לא חובה)</label>
+          <input type="text" id="bonus-reason" maxlength="120" placeholder="לדוגמה: על ההתמדה בשבוע האחרון" />
+        </div>
+        <div id="compose-msg-fields" class="hidden">
+          <label for="msg-text">תוכן ההודעה האישית</label>
+          <textarea id="msg-text" rows="4" maxlength="500" placeholder="ההודעה תוצג לה בראש האתר בפעם הבאה שהיא פותחת אותו."></textarea>
+        </div>
+        <div style="display: flex; gap: 8px">
+          <button id="compose-send">שליחה</button>
+          <button class="secondary" id="compose-cancel">ביטול</button>
+        </div>
+        <div id="compose-status" class="status-msg"></div>
       </div>
     </div>
 
@@ -236,15 +434,90 @@
       import {
         collection,
         getDocs,
+        getCountFromServer,
         doc,
         getDoc,
         setDoc,
+        addDoc,
+        deleteDoc,
+        writeBatch,
+        query,
+        where,
+        orderBy,
+        limit,
+        Timestamp,
         serverTimestamp,
       } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
-      const loginView = document.getElementById("login-view");
-      const dashboardView = document.getElementById("dashboard-view");
-      const loginError = document.getElementById("login-error");
+      /* ==================== קבועים ועזרים ==================== */
+      const CATEGORY_LABELS = {
+        study: "לימוד",
+        write: "סיכום וכתיבה",
+        practice: "תרגול ומבחנים",
+        personal: "אישי",
+        health: "מנוחה ובריאות",
+      };
+      const EVENTS_LIMIT = 1000;
+      const EVENTS_PAGE = 50;
+      const $ = (id) => document.getElementById(id);
+      const icon = (n) => `<svg class="ic"><use href="#${n}"/></svg>`;
+
+      function escapeHtml(str) {
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+      function parseDate(raw) {
+        if (!raw) return null;
+        if (typeof raw.toDate === "function") return raw.toDate();
+        const d = new Date(raw);
+        return isNaN(d.getTime()) ? null : d;
+      }
+      const fmtDT = (d) => (d ? d.toLocaleString("he-IL") : "-");
+      function fmtMinutes(min) {
+        min = Math.round(Number(min) || 0);
+        if (min < 60) return `${min} ד׳`;
+        const h = Math.floor(min / 60);
+        const m = min % 60;
+        return m ? `${h} שע׳ ${m} ד׳` : `${h} שע׳`;
+      }
+      function countUp(el, target) {
+        const start = performance.now();
+        const step = (t) => {
+          const p = Math.min(1, (t - start) / 700);
+          el.textContent = Math.round(target * (1 - Math.pow(1 - p, 3))).toLocaleString("he-IL");
+          if (p < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }
+      function setStatus(el, text, kind = "") {
+        el.textContent = text;
+        el.className = "status-msg" + (kind ? " " + kind : "");
+      }
+      function taskProgress(t) {
+        if (t.subtasks && t.subtasks.length) {
+          return Math.round((t.subtasks.filter((s) => s.done).length / t.subtasks.length) * 100);
+        }
+        return t.done ? 100 : 0;
+      }
+
+      /* ==================== מצב ==================== */
+      let users = [];
+      let userMap = new Map();
+      let allEvents = [];
+      let filteredEvents = [];
+      let evShown = EVENTS_PAGE;
+      const selectedEvents = new Set();
+      const daysCache = new Map();
+      let openUserId = null;
+      let openTab = "tasks";
+
+      /* ==================== התחברות ==================== */
+      const loginView = $("login-view");
+      const dashboardView = $("dashboard-view");
 
       onAuthStateChanged(auth, async (user) => {
         if (user) {
@@ -257,149 +530,813 @@
         }
       });
 
-      document.getElementById("login-form").addEventListener("submit", async (e) => {
+      $("login-form").addEventListener("submit", async (e) => {
         e.preventDefault();
-        loginError.textContent = "";
-        const email = document.getElementById("email").value.trim();
-        const password = document.getElementById("password").value;
+        $("login-error").textContent = "";
         try {
-          await signInWithEmailAndPassword(auth, email, password);
+          await signInWithEmailAndPassword(auth, $("email").value.trim(), $("password").value);
         } catch (err) {
-          loginError.textContent = "שגיאת התחברות: בדקי שהאימייל, הסיסמה וה-UID תואמים להגדרות ב-Firebase.";
+          $("login-error").textContent = "שגיאת התחברות: בדקי שהאימייל, הסיסמה וה-UID תואמים להגדרות ב-Firebase.";
         }
       });
-
-      document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
-      document.getElementById("refresh-btn").addEventListener("click", async (e) => {
+      $("logout-btn").addEventListener("click", () => signOut(auth));
+      $("refresh-btn").addEventListener("click", async (e) => {
         const ic = e.currentTarget.querySelector(".ic");
         ic.classList.remove("spin");
         void ic.offsetWidth;
         ic.classList.add("spin");
+        daysCache.clear();
         await loadDashboardData();
+        if (openUserId) renderUserPanel();
       });
 
-      function parseDate(raw) {
-        if (!raw) return null;
-        if (typeof raw.toDate === "function") return raw.toDate();
-        const d = new Date(raw);
-        return isNaN(d.getTime()) ? null : d;
-      }
-
-      function escapeHtml(str) {
-        return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-      }
-
-      function countUp(el, target) {
-        const start = performance.now();
-        const step = (t) => {
-          const p = Math.min(1, (t - start) / 700);
-          el.textContent = Math.round(target * (1 - Math.pow(1 - p, 3)));
-          if (p < 1) requestAnimationFrame(step);
-        };
-        requestAnimationFrame(step);
-      }
-
+      /* ==================== טעינת נתונים ==================== */
       async function loadDashboardData() {
+        await Promise.all([loadAnnouncement(), loadUsers(), loadEvents()]);
+        renderStats();
+        renderUsers();
+        fillEventFilters();
+        applyEventFilters();
+      }
+
+      async function loadAnnouncement() {
         try {
           let snap = await getDoc(doc(db, "settings", "announcement"));
           if (!snap.exists()) snap = await getDoc(doc(db, "announcements", "global"));
           if (snap.exists()) {
             const data = snap.data();
-            document.getElementById("ann-active").checked = Boolean(data.active ?? data.enabled);
-            document.getElementById("ann-text").value = data.text || data.message || "";
+            $("ann-active").checked = Boolean(data.active ?? data.enabled);
+            $("ann-text").value = data.text || data.message || "";
           }
         } catch (e) {
           console.warn("Announcement load:", e);
         }
+      }
 
+      async function loadUsers() {
         try {
-          const usnap = await getDocs(collection(db, "users"));
-          const users = [];
-          usnap.forEach((d) => users.push({ id: d.id, ...d.data() }));
-          users.sort((x, y) => (parseDate(y.lastSeen)?.getTime() || 0) - (parseDate(x.lastSeen)?.getTime() || 0));
-          countUp(document.getElementById("stat-registered"), users.length);
-          const utbody = document.getElementById("users-tbody");
-          utbody.innerHTML = users.length
-            ? users
-                .map((u) => {
-                  const joined = parseDate(u.createdAt);
-                  const seen = parseDate(u.lastSeen);
-                  return `<tr><td>${escapeHtml(u.name || "-")}</td><td>${escapeHtml(u.email || "-")}</td><td>${joined ? joined.toLocaleString("he-IL") : "-"}</td><td>${seen ? seen.toLocaleString("he-IL") : "-"}</td></tr>`;
-                })
-                .join("")
-            : '<tr><td colspan="4" style="color: var(--muted);">עדיין אין משתמשים רשומים.</td></tr>';
+          const snap = await getDocs(collection(db, "users"));
+          users = [];
+          snap.forEach((d) => users.push({ id: d.id, ...d.data() }));
+          userMap = new Map(users.map((u) => [u.id, u]));
         } catch (e) {
           console.warn("Users load:", e);
-          document.getElementById("users-tbody").innerHTML =
-            '<tr><td colspan="4" style="color: var(--muted);">אין הרשאה לקרוא משתמשים. בדקי את חוקי Firestore.</td></tr>';
+          users = [];
+          $("users-tbody").innerHTML =
+            '<tr><td colspan="7" style="color: var(--muted)">אין הרשאה לקרוא משתמשות. בדקי את חוקי Firestore.</td></tr>';
         }
+      }
 
-        const collectionsToCheck = ["events", "analytics", "visits"];
-        let allEvents = [];
-        for (const colName of collectionsToCheck) {
-          try {
-            const snap = await getDocs(collection(db, colName));
-            snap.forEach((d) => allEvents.push({ id: d.id, _col: colName, ...d.data() }));
-          } catch (_) {}
+      let totalEventsCount = null;
+      async function loadEvents() {
+        allEvents = [];
+        try {
+          const snap = await getDocs(
+            query(collection(db, "events"), orderBy("timestamp", "desc"), limit(EVENTS_LIMIT)),
+          );
+          snap.forEach((d) => {
+            const x = d.data();
+            allEvents.push({
+              id: d.id,
+              type: x.type || x.event || x.action || x.name || "ביקור באתר",
+              details: x.details || x.label || x.page || x.device || "-",
+              userId: x.userId || x.sessionId || x.visitorId || x.clientId || "",
+              date: parseDate(x.timestamp || x.createdAt || x.date),
+            });
+          });
+        } catch (e) {
+          console.warn("Events load:", e);
         }
+        try {
+          totalEventsCount = (await getCountFromServer(collection(db, "events"))).data().count;
+        } catch (_) {
+          totalEventsCount = allEvents.length;
+        }
+        selectedEvents.clear();
+      }
 
-        const uniqueSessions = new Set();
-        let last24h = 0;
+      function renderStats() {
         const now = Date.now();
-        const dayMs = 24 * 60 * 60 * 1000;
+        const sessions = new Set(allEvents.map((e) => e.userId).filter(Boolean));
+        const last24 = allEvents.filter((e) => e.date && now - e.date.getTime() <= 86400000).length;
+        countUp($("stat-total"), totalEventsCount ?? allEvents.length);
+        countUp($("stat-users"), sessions.size);
+        countUp($("stat-registered"), users.length);
+        countUp($("stat-today"), last24);
+      }
 
-        allEvents.forEach((ev) => {
-          const sid = ev.sessionId || ev.visitorId || ev.userId || ev.clientId;
-          if (sid) uniqueSessions.add(sid);
-          const dt = parseDate(ev.timestamp || ev.createdAt || ev.date);
-          ev._parsedDate = dt;
-          if (dt && now - dt.getTime() <= dayMs) last24h++;
+      /* ==================== טבלת משתמשות ==================== */
+      function userSeen(u) { return parseDate(u.lastSeen); }
+      function userHasData(u) { return u.lastSync != null; }
+
+      function getFilteredUsers() {
+        const q = $("user-search").value.trim().toLowerCase();
+        const f = $("user-filter").value;
+        const now = Date.now();
+        const day = 86400000;
+        let list = users.filter((u) => {
+          if (q && !`${u.name || ""} ${u.email || ""}`.toLowerCase().includes(q)) return false;
+          const seen = userSeen(u)?.getTime() || 0;
+          if (f === "active7") return now - seen <= 7 * day && seen > 0;
+          if (f === "inactive14") return !seen || now - seen >= 14 * day;
+          if (f === "streak") return (u.streak || 0) > 0;
+          if (f === "nodata") return !userHasData(u);
+          return true;
         });
+        const s = $("user-sort").value;
+        const cmp = {
+          lastSeen: (a, b) => (userSeen(b)?.getTime() || 0) - (userSeen(a)?.getTime() || 0),
+          points: (a, b) => (b.points || 0) - (a.points || 0),
+          focus: (a, b) => (b.focusMinutes || 0) - (a.focusMinutes || 0),
+          streak: (a, b) => (b.streak || 0) - (a.streak || 0),
+          tasks: (a, b) => (b.tasksDone || 0) - (a.tasksDone || 0),
+          name: (a, b) => (a.name || a.email || "").localeCompare(b.name || a.email || "", "he"),
+        }[s];
+        return list.sort(cmp);
+      }
 
-        allEvents.sort((a, b) => (b._parsedDate?.getTime() || 0) - (a._parsedDate?.getTime() || 0));
-
-        countUp(document.getElementById("stat-total"), allEvents.length);
-        countUp(document.getElementById("stat-users"), uniqueSessions.size || (allEvents.length > 0 ? 1 : 0));
-        countUp(document.getElementById("stat-today"), last24h);
-
-        const tbody = document.getElementById("events-tbody");
-        if (allEvents.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="3" style="color: var(--muted);">עדיין לא נרשמו אירועים. פתחי את האתר הראשי כדי לרשום ביקור ראשון.</td></tr>';
+      function renderUsers() {
+        const list = getFilteredUsers();
+        $("users-count").textContent = `מוצגות ${list.length} מתוך ${users.length}`;
+        const tbody = $("users-tbody");
+        if (!list.length) {
+          tbody.innerHTML = `<tr><td colspan="7" style="color: var(--muted)">${users.length ? "אין תוצאות לסינון הזה." : "עדיין אין משתמשות רשומות."}</td></tr>`;
           return;
         }
-
-        tbody.innerHTML = allEvents
-          .slice(0, 25)
-          .map((ev) => {
-            const type = ev.event || ev.type || ev.action || ev.name || "ביקור באתר";
-            const detail = ev.details || ev.label || ev.page || ev.device || "-";
-            const timeStr = ev._parsedDate ? ev._parsedDate.toLocaleString("he-IL") : "-";
-            return `<tr><td>${escapeHtml(type)}</td><td>${escapeHtml(detail)}</td><td>${timeStr}</td></tr>`;
+        tbody.innerHTML = list
+          .map((u) => {
+            const hasData = userHasData(u);
+            const streak = u.streak || 0;
+            return `<tr>
+              <td class="name">${escapeHtml(u.name || "-")}<small>${escapeHtml(u.email || "-")}</small></td>
+              <td class="num">${hasData ? (u.points || 0).toLocaleString("he-IL") : "-"}</td>
+              <td class="num">${hasData ? fmtMinutes(u.focusMinutes) : "-"}</td>
+              <td class="num">${hasData ? (streak ? `<span class="pill amber">${streak} ימים</span>` : "0") : "-"}</td>
+              <td class="num">${hasData ? `${u.tasksDone || 0}/${u.tasksTotal || 0}` : "-"}</td>
+              <td>${fmtDT(userSeen(u))}</td>
+              <td style="white-space: nowrap">
+                <button class="secondary small" data-open="${escapeHtml(u.id)}">${icon("i-eye")} פרטים</button>
+                <button class="secondary small" data-bonus="${escapeHtml(u.id)}" title="הענקת נקודות בונוס">${icon("i-gift")}</button>
+                <button class="secondary small" data-msg="${escapeHtml(u.id)}" title="שליחת הודעה אישית">${icon("i-msg")}</button>
+              </td>
+            </tr>`;
           })
           .join("");
       }
 
-      document.getElementById("save-ann-btn").addEventListener("click", async () => {
-        const status = document.getElementById("ann-status");
-        status.textContent = "שומר...";
-        status.className = "status-msg";
+      ["input", "change"].forEach((ev) => {
+        $("user-search").addEventListener(ev, renderUsers);
+        $("user-filter").addEventListener(ev, renderUsers);
+        $("user-sort").addEventListener(ev, renderUsers);
+      });
+
+      $("users-tbody").addEventListener("click", (e) => {
+        const open = e.target.closest("[data-open]");
+        const bonus = e.target.closest("[data-bonus]");
+        const msg = e.target.closest("[data-msg]");
+        if (open) openUser(open.dataset.open);
+        else if (bonus) openCompose("bonus", bonus.dataset.bonus);
+        else if (msg) openCompose("message", msg.dataset.msg);
+      });
+
+      /* ==================== חלון פרטי משתמשת ==================== */
+      async function loadUserDays(uid) {
+        if (daysCache.has(uid)) return daysCache.get(uid);
+        const snap = await getDocs(collection(db, "users", uid, "days"));
+        const days = [];
+        snap.forEach((d) => days.push({ date: d.id, ...d.data() }));
+        days.sort((a, b) => (a.date < b.date ? 1 : -1));
+        daysCache.set(uid, days);
+        return days;
+      }
+
+      async function loadUserInbox(uid) {
+        const snap = await getDocs(collection(db, "users", uid, "inbox"));
+        const items = [];
+        snap.forEach((d) => items.push({ id: d.id, ...d.data() }));
+        items.sort((a, b) => (parseDate(b.createdAt)?.getTime() || 0) - (parseDate(a.createdAt)?.getTime() || 0));
+        return items;
+      }
+
+      async function openUser(uid, tab = "tasks") {
+        openUserId = uid;
+        openTab = tab;
+        $("user-overlay").classList.remove("hidden");
+        $("user-panel").innerHTML = '<div class="empty">טוען...</div>';
+        await renderUserPanel();
+      }
+
+      function closeUser() {
+        openUserId = null;
+        $("user-overlay").classList.add("hidden");
+      }
+      $("user-overlay").addEventListener("mousedown", (e) => {
+        if (e.target === $("user-overlay")) closeUser();
+      });
+
+      async function renderUserPanel() {
+        const u = userMap.get(openUserId);
+        if (!u) return closeUser();
+        const hasData = userHasData(u);
+        const head = `
+          <div class="panel-head">
+            <div>
+              <h2>${escapeHtml(u.name || "ללא שם")}</h2>
+              <div class="mail">${escapeHtml(u.email || "")}</div>
+              <div class="count-line" style="margin: 6px 0 0">נרשמה: ${fmtDT(parseDate(u.createdAt))} · כניסה אחרונה: ${fmtDT(userSeen(u))}${hasData ? ` · סנכרון אחרון: ${fmtDT(parseDate(u.lastSync))}` : ""}</div>
+            </div>
+            <button class="secondary round" data-close-user title="סגירה">${icon("i-x")}</button>
+          </div>
+          <div class="chips">
+            <div class="chip t-amber"><b>${hasData ? (u.points || 0).toLocaleString("he-IL") : "-"}</b><span>נקודות</span></div>
+            <div class="chip t-green"><b>${hasData ? fmtMinutes(u.focusMinutes) : "-"}</b><span>זמן מיקוד כולל</span></div>
+            <div class="chip t-blue"><b>${hasData ? (u.streak || 0) : "-"}</b><span>ימי רצף</span></div>
+            <div class="chip" style="background: var(--violet-soft)"><b>${hasData ? `${u.tasksDone || 0}/${u.tasksTotal || 0}` : "-"}</b><span>משימות שהושלמו</span></div>
+          </div>
+          <div class="panel-actions">
+            <button class="small" data-compose="bonus">${icon("i-gift")} הענקת בונוס</button>
+            <button class="small" data-compose="message">${icon("i-msg")} הודעה אישית</button>
+            <button class="secondary small" data-export-user>${icon("i-download")} ייצוא לאקסל</button>
+          </div>
+          <div class="tabs">
+            ${[["tasks", "משימות"], ["points", "יומן נקודות"], ["focus", "מיקוד"], ["inbox", "הודעות ובונוסים שנשלחו"]]
+              .map(([id, label]) => `<button class="tab ${openTab === id ? "active" : ""}" data-tab="${id}">${label}</button>`)
+              .join("")}
+          </div>
+          <div id="tab-body"><div class="empty">טוען...</div></div>`;
+        $("user-panel").innerHTML = head;
+        const body = $("tab-body");
+        try {
+          if (openTab === "tasks") await renderTasksTab(u, body);
+          else if (openTab === "points") renderPointsTab(u, body);
+          else if (openTab === "focus") renderFocusTab(u, body);
+          else await renderInboxTab(u, body);
+        } catch (err) {
+          console.warn(err);
+          body.innerHTML = '<div class="empty">שגיאה בטעינה. בדקי את חוקי Firestore.</div>';
+        }
+      }
+
+      $("user-panel").addEventListener("click", async (e) => {
+        if (e.target.closest("[data-close-user]")) return closeUser();
+        const tab = e.target.closest("[data-tab]");
+        if (tab) {
+          openTab = tab.dataset.tab;
+          return renderUserPanel();
+        }
+        const comp = e.target.closest("[data-compose]");
+        if (comp) return openCompose(comp.dataset.compose, openUserId);
+        if (e.target.closest("[data-export-user]")) return exportUser(openUserId);
+        const delMsg = e.target.closest("[data-del-inbox]");
+        if (delMsg && confirm("לבטל את הפריט הזה? הוא עדיין לא הוצג למשתמשת.")) {
+          await deleteDoc(doc(db, "users", openUserId, "inbox", delMsg.dataset.delInbox));
+          renderUserPanel();
+        }
+      });
+      $("user-panel").addEventListener("change", (e) => {
+        if (e.target.matches("[data-task-filter]")) {
+          taskFilters[e.target.dataset.taskFilter] = e.target.value;
+          const u = userMap.get(openUserId);
+          renderTasksTab(u, $("tab-body"));
+        }
+      });
+
+      const taskFilters = { range: "14", cat: "", status: "" };
+
+      async function renderTasksTab(u, body) {
+        const allDays = await loadUserDays(u.id);
+        const filtersHtml = `
+          <div class="toolbar">
+            <div class="field"><label>טווח</label>
+              <select data-task-filter="range">
+                ${[["7", "7 ימים אחרונים"], ["14", "14 ימים אחרונים"], ["30", "30 ימים אחרונים"], ["all", "הכול"]]
+                  .map(([v, l]) => `<option value="${v}" ${taskFilters.range === v ? "selected" : ""}>${l}</option>`).join("")}
+              </select></div>
+            <div class="field"><label>קטגוריה</label>
+              <select data-task-filter="cat">
+                <option value="">הכול</option>
+                ${Object.entries(CATEGORY_LABELS).map(([v, l]) => `<option value="${v}" ${taskFilters.cat === v ? "selected" : ""}>${l}</option>`).join("")}
+              </select></div>
+            <div class="field"><label>סטטוס</label>
+              <select data-task-filter="status">
+                <option value="" ${taskFilters.status === "" ? "selected" : ""}>הכול</option>
+                <option value="done" ${taskFilters.status === "done" ? "selected" : ""}>הושלמו</option>
+                <option value="open" ${taskFilters.status === "open" ? "selected" : ""}>פתוחות</option>
+              </select></div>
+          </div>`;
+        let days = allDays;
+        if (taskFilters.range !== "all") {
+          const cutoff = new Date();
+          cutoff.setDate(cutoff.getDate() - Number(taskFilters.range));
+          const key = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, "0")}-${String(cutoff.getDate()).padStart(2, "0")}`;
+          days = days.filter((d) => d.date >= key);
+        }
+        const blocks = days
+          .map((d) => {
+            const tasks = (d.tasks || []).filter((t) => {
+              if (taskFilters.cat && (t.category || "study") !== taskFilters.cat) return false;
+              const done = taskProgress(t) === 100;
+              if (taskFilters.status === "done" && !done) return false;
+              if (taskFilters.status === "open" && done) return false;
+              return true;
+            });
+            if (!tasks.length) return "";
+            const done = tasks.filter((t) => taskProgress(t) === 100).length;
+            const dt = new Date(d.date + "T12:00:00");
+            const label = dt.toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+            return `<div class="day-block">
+              <h4>${escapeHtml(label)} <span class="pill ${done === tasks.length ? "green" : ""}">${done}/${tasks.length} הושלמו</span>${d.bonus ? '<span class="pill amber">בונוס יום</span>' : ""}</h4>
+              ${tasks
+                .map((t) => {
+                  const pct = taskProgress(t);
+                  const subs = t.subtasks || [];
+                  return `<div class="task-row ${pct === 100 ? "done" : ""}">
+                    <div class="t-top">
+                      <span class="box ${pct === 100 ? "on" : ""}"></span>
+                      <span class="t-title">${escapeHtml(t.title)}</span>
+                      ${t.isTopPriority ? '<span class="pill amber">מרכזית</span>' : ""}
+                      <span class="pill blue">${escapeHtml(CATEGORY_LABELS[t.category || "study"] || t.category)}</span>
+                      ${subs.length ? `<span class="pill">${subs.filter((s) => s.done).length}/${subs.length} צעדים</span>` : ""}
+                    </div>
+                    ${subs.length ? `<ul class="subs">${subs.map((s) => `<li class="${s.done ? "done" : ""}"><span class="box ${s.done ? "on" : ""}"></span>${escapeHtml(s.title)}</li>`).join("")}</ul>` : ""}
+                  </div>`;
+                })
+                .join("")}
+            </div>`;
+          })
+          .join("");
+        body.innerHTML = filtersHtml + (blocks || '<div class="empty">אין משימות מסונכרנות בטווח ובסינון שנבחרו.<br>המשימות מופיעות כאן אחרי שהיא פותחת את האתר כשהיא מחוברת.</div>');
+      }
+
+      function renderPointsTab(u, body) {
+        const log = u.pointsLog || [];
+        if (!log.length) {
+          body.innerHTML = '<div class="empty">אין עדיין פעולות נקודות מסונכרנות (מוצגות עד 30 אחרונות).</div>';
+          return;
+        }
+        body.innerHTML = `<div style="overflow-x:auto"><table><thead><tr><th>זמן</th><th>סיבה</th><th class="num">נקודות</th></tr></thead><tbody>
+          ${log.map((l) => `<tr><td>${fmtDT(new Date(l.ts))}</td><td>${escapeHtml(l.reason)}</td><td class="num ${l.amount >= 0 ? "amt-plus" : "amt-minus"}">${l.amount > 0 ? "+" : ""}${l.amount}</td></tr>`).join("")}
+          </tbody></table></div><div class="count-line">מוצגות עד 30 הפעולות האחרונות.</div>`;
+      }
+
+      function renderFocusTab(u, body) {
+        const entries = Object.entries(u.focusByDay || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1));
+        if (!entries.length) {
+          body.innerHTML = '<div class="empty">אין עדיין נתוני מיקוד מסונכרנים.</div>';
+          return;
+        }
+        const max = Math.max(...entries.map(([, m]) => m), 1);
+        body.innerHTML = `<div style="overflow-x:auto"><table><thead><tr><th>תאריך</th><th class="num">זמן מיקוד</th><th style="width:40%"></th></tr></thead><tbody>
+          ${entries
+            .map(([k, m]) => {
+              const dt = new Date(k + "T12:00:00");
+              return `<tr><td>${escapeHtml(dt.toLocaleDateString("he-IL", { weekday: "short", day: "numeric", month: "numeric", year: "numeric" }))}</td><td class="num">${fmtMinutes(m)}</td><td><div class="bar"><i style="width:${Math.round((m / max) * 100)}%"></i></div></td></tr>`;
+            })
+            .join("")}
+          </tbody></table></div><div class="count-line">מוצגים עד 60 הימים האחרונים.</div>`;
+      }
+
+      async function renderInboxTab(u, body) {
+        const items = await loadUserInbox(u.id);
+        if (!items.length) {
+          body.innerHTML = '<div class="empty">עדיין לא נשלחו אליה בונוסים או הודעות.</div>';
+          return;
+        }
+        const statusLabel = { pending: ["ממתין להצגה", "amber"], applied: ["הוענק", "green"], read: ["נקרא", "green"] };
+        body.innerHTML = `<div style="overflow-x:auto"><table><thead><tr><th>נשלח</th><th>סוג</th><th>תוכן</th><th>סטטוס</th><th></th></tr></thead><tbody>
+          ${items
+            .map((i) => {
+              const [sl, sc] = statusLabel[i.status] || [i.status, ""];
+              const content = i.type === "bonus"
+                ? `<span class="${i.amount >= 0 ? "amt-plus" : "amt-minus"}">${i.amount > 0 ? "+" : ""}${i.amount}</span> נקודות${i.reason ? ` · ${escapeHtml(i.reason)}` : ""}`
+                : escapeHtml(i.text);
+              return `<tr><td>${fmtDT(parseDate(i.createdAt))}</td><td>${i.type === "bonus" ? "בונוס" : "הודעה"}</td><td>${content}</td><td><span class="pill ${sc}">${sl}</span>${i.appliedAt ? `<div class="count-line" style="margin:2px 0 0">${fmtDT(parseDate(i.appliedAt))}</div>` : ""}</td>
+              <td>${i.status === "pending" ? `<button class="secondary small danger" data-del-inbox="${escapeHtml(i.id)}" title="ביטול">${icon("i-trash")}</button>` : ""}</td></tr>`;
+            })
+            .join("")}
+          </tbody></table></div>`;
+      }
+
+      /* ==================== בונוס והודעה אישית ==================== */
+      let composeMode = "bonus";
+      let composeUid = null;
+
+      function openCompose(mode, uid) {
+        const u = userMap.get(uid);
+        if (!u) return;
+        composeMode = mode;
+        composeUid = uid;
+        $("compose-title").textContent = mode === "bonus" ? "הענקת נקודות בונוס" : "הודעה אישית";
+        $("compose-sub").textContent = `ל: ${u.name || u.email || ""}`;
+        $("compose-bonus-fields").classList.toggle("hidden", mode !== "bonus");
+        $("compose-msg-fields").classList.toggle("hidden", mode !== "message");
+        $("bonus-amount").value = 20;
+        $("bonus-reason").value = "";
+        $("msg-text").value = "";
+        $("compose-send").disabled = false;
+        setStatus($("compose-status"), "");
+        $("compose-overlay").classList.remove("hidden");
+      }
+      function closeCompose() { $("compose-overlay").classList.add("hidden"); }
+      $("compose-close").addEventListener("click", closeCompose);
+      $("compose-cancel").addEventListener("click", closeCompose);
+
+      $("compose-send").addEventListener("click", async () => {
+        const status = $("compose-status");
+        let payload;
+        if (composeMode === "bonus") {
+          const amount = Math.round(Number($("bonus-amount").value));
+          if (!amount) return setStatus(status, "הזיני כמות נקודות שונה מאפס.", "error");
+          if (Math.abs(amount) > 5000) return setStatus(status, "כמות גדולה מדי (עד 5000).", "error");
+          payload = { type: "bonus", amount, reason: $("bonus-reason").value.trim() };
+        } else {
+          const text = $("msg-text").value.trim();
+          if (!text) return setStatus(status, "כתבי את תוכן ההודעה.", "error");
+          payload = { type: "message", text };
+        }
+        $("compose-send").disabled = true;
+        setStatus(status, "שולחת...");
+        try {
+          await addDoc(collection(db, "users", composeUid, "inbox"), {
+            ...payload,
+            status: "pending",
+            createdAt: serverTimestamp(),
+          });
+          setStatus(status, composeMode === "bonus" ? "הבונוס נשלח. הוא יתווסף לנקודות שלה בפעם הבאה שתפתח את האתר." : "ההודעה נשלחה. היא תוצג לה בפעם הבאה שתפתח את האתר.", "ok");
+          if (openUserId === composeUid && openTab === "inbox") renderUserPanel();
+          setTimeout(closeCompose, 1400);
+        } catch (err) {
+          console.warn(err);
+          $("compose-send").disabled = false;
+          setStatus(status, "שגיאה בשליחה: ודאי שחוקי האבטחה החדשים פורסמו ב-Firestore.", "error");
+        }
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape") return;
+        if (!$("compose-overlay").classList.contains("hidden")) closeCompose();
+        else if (openUserId) closeUser();
+      });
+
+      /* ==================== הודעה גלובלית ==================== */
+      $("save-ann-btn").addEventListener("click", async () => {
+        const status = $("ann-status");
+        setStatus(status, "שומר...");
         const payload = {
-          active: document.getElementById("ann-active").checked,
-          enabled: document.getElementById("ann-active").checked,
-          text: document.getElementById("ann-text").value.trim(),
-          message: document.getElementById("ann-text").value.trim(),
+          active: $("ann-active").checked,
+          enabled: $("ann-active").checked,
+          text: $("ann-text").value.trim(),
+          message: $("ann-text").value.trim(),
           updatedAt: serverTimestamp(),
         };
         try {
           await setDoc(doc(db, "settings", "announcement"), payload, { merge: true });
           await setDoc(doc(db, "announcements", "global"), payload, { merge: true });
-          status.textContent = "ההודעה נשמרה ועודכנה באתר בהצלחה!";
-          status.className = "status-msg ok";
+          setStatus(status, "ההודעה נשמרה ועודכנה באתר בהצלחה!", "ok");
         } catch (err) {
-          status.textContent = "שגיאה בשמירה: ודאי שחוקי האבטחה ב-Firestore פורסמו עם ה-UID שלך.";
-          status.className = "status-msg error";
+          setStatus(status, "שגיאה בשמירה: ודאי שחוקי האבטחה ב-Firestore פורסמו עם ה-UID שלך.", "error");
         }
       });
+
+      /* ==================== יומן פעילות ==================== */
+      function userLabel(id) {
+        if (!id) return "-";
+        const u = userMap.get(id);
+        if (u) return u.name || u.email || id;
+        return id.startsWith("v_") ? "מבקרת לא מחוברת" : id.slice(0, 8) + "…";
+      }
+
+      function fillEventFilters() {
+        const typeSel = $("ev-type");
+        const userSel = $("ev-user");
+        const curType = typeSel.value;
+        const curUser = userSel.value;
+        const types = [...new Set(allEvents.map((e) => e.type))].sort((a, b) => a.localeCompare(b, "he"));
+        typeSel.innerHTML = '<option value="">הכול</option>' + types.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
+        const ids = [...new Set(allEvents.map((e) => e.userId).filter(Boolean))];
+        ids.sort((a, b) => userLabel(a).localeCompare(userLabel(b), "he"));
+        userSel.innerHTML = '<option value="">הכול</option>' + ids.map((i) => `<option value="${escapeHtml(i)}">${escapeHtml(userLabel(i))}</option>`).join("");
+        typeSel.value = types.includes(curType) ? curType : "";
+        userSel.value = ids.includes(curUser) ? curUser : "";
+      }
+
+      function applyEventFilters(resetPage = true) {
+        const q = $("ev-search").value.trim().toLowerCase();
+        const type = $("ev-type").value;
+        const uid = $("ev-user").value;
+        const from = $("ev-from").value ? new Date($("ev-from").value + "T00:00:00") : null;
+        const to = $("ev-to").value ? new Date($("ev-to").value + "T23:59:59") : null;
+        filteredEvents = allEvents.filter((e) => {
+          if (type && e.type !== type) return false;
+          if (uid && e.userId !== uid) return false;
+          if (from && (!e.date || e.date < from)) return false;
+          if (to && (!e.date || e.date > to)) return false;
+          if (q && !`${e.type} ${e.details} ${userLabel(e.userId)}`.toLowerCase().includes(q)) return false;
+          return true;
+        });
+        if (resetPage) evShown = EVENTS_PAGE;
+        renderEvents();
+      }
+
+      function renderEvents() {
+        const tbody = $("events-tbody");
+        const total = totalEventsCount ?? allEvents.length;
+        $("ev-count").textContent =
+          `${filteredEvents.length} תוצאות` +
+          (total > allEvents.length ? ` · נטענו ${allEvents.length} האחרונים מתוך ${total.toLocaleString("he-IL")}` : "");
+        $("ev-sel-count").textContent = selectedEvents.size;
+        $("ev-del-selected-btn").disabled = !selectedEvents.size;
+        $("ev-del-filtered-btn").disabled = !filteredEvents.length;
+        $("ev-export-btn").disabled = !filteredEvents.length;
+        $("ev-more-btn").classList.toggle("hidden", filteredEvents.length <= evShown);
+        $("ev-select-all").checked = filteredEvents.length > 0 && filteredEvents.every((e) => selectedEvents.has(e.id));
+        if (!filteredEvents.length) {
+          tbody.innerHTML = `<tr><td colspan="5" style="color: var(--muted)">${allEvents.length ? "אין אירועים לסינון הזה." : "עדיין לא נרשמו אירועים. פתחי את האתר הראשי כדי לרשום ביקור ראשון."}</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = filteredEvents
+          .slice(0, evShown)
+          .map((e) => `<tr>
+            <td><input type="checkbox" data-ev="${escapeHtml(e.id)}" ${selectedEvents.has(e.id) ? "checked" : ""} /></td>
+            <td class="name">${escapeHtml(e.type)}</td>
+            <td>${escapeHtml(e.details)}</td>
+            <td>${escapeHtml(userLabel(e.userId))}</td>
+            <td>${fmtDT(e.date)}</td>
+          </tr>`)
+          .join("");
+      }
+
+      ["input", "change"].forEach((ev) => {
+        ["ev-search", "ev-type", "ev-user", "ev-from", "ev-to"].forEach((id) =>
+          $(id).addEventListener(ev, () => applyEventFilters()),
+        );
+      });
+      $("ev-more-btn").addEventListener("click", () => {
+        evShown += EVENTS_PAGE;
+        renderEvents();
+      });
+      $("events-tbody").addEventListener("change", (e) => {
+        const cb = e.target.closest("[data-ev]");
+        if (!cb) return;
+        cb.checked ? selectedEvents.add(cb.dataset.ev) : selectedEvents.delete(cb.dataset.ev);
+        renderEvents();
+      });
+      $("ev-select-all").addEventListener("change", (e) => {
+        filteredEvents.forEach((ev) => (e.target.checked ? selectedEvents.add(ev.id) : selectedEvents.delete(ev.id)));
+        renderEvents();
+      });
+
+      async function deleteRefs(refs) {
+        for (let i = 0; i < refs.length; i += 400) {
+          const batch = writeBatch(db);
+          refs.slice(i, i + 400).forEach((r) => batch.delete(r));
+          await batch.commit();
+        }
+      }
+      async function afterEventDelete(msg) {
+        await loadEvents();
+        renderStats();
+        fillEventFilters();
+        applyEventFilters(false);
+        setStatus($("ev-status"), msg, "ok");
+      }
+
+      $("ev-del-selected-btn").addEventListener("click", async () => {
+        const ids = [...selectedEvents];
+        if (!ids.length || !confirm(`למחוק ${ids.length} אירועים מסומנים? אי אפשר לשחזר.`)) return;
+        setStatus($("ev-status"), "מוחקת...");
+        try {
+          await deleteRefs(ids.map((id) => doc(db, "events", id)));
+          await afterEventDelete(`נמחקו ${ids.length} אירועים.`);
+        } catch (err) {
+          console.warn(err);
+          setStatus($("ev-status"), "שגיאה במחיקה. בדקי את חוקי Firestore.", "error");
+        }
+      });
+
+      $("ev-del-filtered-btn").addEventListener("click", async () => {
+        const ids = filteredEvents.map((e) => e.id);
+        if (!ids.length || !confirm(`למחוק את כל ${ids.length} האירועים שמוצגים בסינון הנוכחי? אי אפשר לשחזר.`)) return;
+        setStatus($("ev-status"), "מוחקת...");
+        try {
+          await deleteRefs(ids.map((id) => doc(db, "events", id)));
+          await afterEventDelete(`נמחקו ${ids.length} אירועים.`);
+        } catch (err) {
+          console.warn(err);
+          setStatus($("ev-status"), "שגיאה במחיקה. בדקי את חוקי Firestore.", "error");
+        }
+      });
+
+      $("ev-del-older-btn").addEventListener("click", async () => {
+        const days = Math.max(1, Math.round(Number($("ev-older-days").value) || 0));
+        if (!confirm(`למחוק את כל האירועים שגילם מעל ${days} ימים (גם כאלה שלא נטענו לטבלה)? אי אפשר לשחזר.`)) return;
+        const cutoff = Timestamp.fromDate(new Date(Date.now() - days * 86400000));
+        setStatus($("ev-status"), "מוחקת...");
+        let deleted = 0;
+        try {
+          for (;;) {
+            const snap = await getDocs(query(collection(db, "events"), where("timestamp", "<", cutoff), limit(400)));
+            if (snap.empty) break;
+            await deleteRefs(snap.docs.map((d) => d.ref));
+            deleted += snap.size;
+            setStatus($("ev-status"), `מוחקת... (${deleted})`);
+          }
+          await afterEventDelete(`נמחקו ${deleted} אירועים ישנים.`);
+        } catch (err) {
+          console.warn(err);
+          setStatus($("ev-status"), `שגיאה במחיקה (נמחקו ${deleted} עד כה).`, "error");
+        }
+      });
+
+      /* ==================== ייצוא לאקסל ==================== */
+      let xlsxPromise = null;
+      function loadXLSX() {
+        if (window.XLSX) return Promise.resolve(window.XLSX);
+        if (!xlsxPromise) {
+          xlsxPromise = new Promise((resolve) => {
+            const s = document.createElement("script");
+            s.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+            s.onload = () => resolve(window.XLSX || null);
+            s.onerror = () => resolve(null);
+            document.head.appendChild(s);
+          });
+        }
+        return xlsxPromise;
+      }
+
+      function downloadBlob(blob, filename) {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      }
+
+      function toCSV(rows) {
+        if (!rows.length) return "";
+        const cols = Object.keys(rows[0]);
+        const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        return [cols.map(esc).join(","), ...rows.map((r) => cols.map((c) => esc(r[c])).join(","))].join("\r\n");
+      }
+
+      // sheets: [{ name, rows: [ {עמודה: ערך} ] }]
+      async function exportWorkbook(sheets, filename, statusEl) {
+        const X = await loadXLSX();
+        if (X) {
+          const wb = X.utils.book_new();
+          wb.Workbook = { Views: [{ RTL: true }] };
+          sheets.forEach((s) => {
+            const ws = X.utils.json_to_sheet(s.rows.length ? s.rows : [{ "אין נתונים": "" }]);
+            const cols = Object.keys(s.rows[0] || { x: 1 });
+            ws["!cols"] = cols.map((c) => ({
+              wch: Math.min(48, Math.max(c.length + 2, ...s.rows.slice(0, 200).map((r) => String(r[c] ?? "").length + 2))),
+            }));
+            X.utils.book_append_sheet(wb, ws, s.name.slice(0, 31));
+          });
+          X.writeFile(wb, filename + ".xlsx");
+          if (statusEl) setStatus(statusEl, "הקובץ ירד.", "ok");
+          return;
+        }
+        // גיבוי: אם ספריית האקסל לא נטענה, מורידים CSV לכל גיליון (נפתח באקסל עם עברית תקינה)
+        sheets.forEach((s) =>
+          downloadBlob(new Blob(["\ufeff" + toCSV(s.rows)], { type: "text/csv;charset=utf-8" }), `${filename}-${s.name}.csv`),
+        );
+        if (statusEl) setStatus(statusEl, "ספריית האקסל לא נטענה, ירדו קבצי CSV במקום (נפתחים באקסל).", "ok");
+      }
+
+      const dateStamp = () => new Date().toISOString().slice(0, 10);
+      const yn = (b) => (b ? "כן" : "לא");
+
+      function usersSheetRows(list) {
+        return list.map((u) => ({
+          שם: u.name || "",
+          אימייל: u.email || "",
+          נקודות: u.points ?? "",
+          "דקות מיקוד (סה״כ)": u.focusMinutes ?? "",
+          "ימי רצף": u.streak ?? "",
+          "משימות שהושלמו": u.tasksDone ?? "",
+          "סה״כ משימות": u.tasksTotal ?? "",
+          נרשמה: fmtDT(parseDate(u.createdAt)),
+          "כניסה אחרונה": fmtDT(userSeen(u)),
+          "סנכרון אחרון": fmtDT(parseDate(u.lastSync)),
+        }));
+      }
+
+      function taskRows(u, days) {
+        const tasks = [];
+        const steps = [];
+        days.forEach((d) =>
+          (d.tasks || []).forEach((t) => {
+            const subs = t.subtasks || [];
+            const base = { משתמשת: u.name || u.email || u.id, תאריך: d.date };
+            tasks.push({
+              ...base,
+              קטגוריה: CATEGORY_LABELS[t.category || "study"] || t.category || "",
+              משימה: t.title || "",
+              הושלמה: yn(taskProgress(t) === 100),
+              "התקדמות %": taskProgress(t),
+              "משימה מרכזית": yn(t.isTopPriority),
+              "צעדים שבוצעו": subs.filter((s) => s.done).length,
+              "סה״כ צעדים": subs.length,
+            });
+            subs.forEach((s) => steps.push({ ...base, משימה: t.title || "", צעד: s.title || "", בוצע: yn(s.done) }));
+          }),
+        );
+        return { tasks, steps };
+      }
+
+      $("export-users-btn").addEventListener("click", () =>
+        exportWorkbook([{ name: "משתמשות", rows: usersSheetRows(getFilteredUsers()) }], `משתמשות-${dateStamp()}`, $("export-status")),
+      );
+
+      $("export-full-btn").addEventListener("click", async () => {
+        const st = $("export-status");
+        const list = getFilteredUsers();
+        if (!list.length) return setStatus(st, "אין משתמשות לייצוא.", "error");
+        const btn = $("export-full-btn");
+        btn.disabled = true;
+        try {
+          const allTasks = [];
+          const allSteps = [];
+          let i = 0;
+          for (const u of list) {
+            setStatus(st, `אוספת נתונים... (${++i}/${list.length})`);
+            const { tasks, steps } = taskRows(u, await loadUserDays(u.id));
+            allTasks.push(...tasks);
+            allSteps.push(...steps);
+          }
+          await exportWorkbook(
+            [
+              { name: "משתמשות", rows: usersSheetRows(list) },
+              { name: "משימות", rows: allTasks },
+              { name: "צעדים קטנים", rows: allSteps },
+            ],
+            `ייצוא-מלא-${dateStamp()}`,
+            st,
+          );
+        } catch (err) {
+          console.warn(err);
+          setStatus(st, "שגיאה באיסוף הנתונים. בדקי את חוקי Firestore.", "error");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      async function exportUser(uid) {
+        const u = userMap.get(uid);
+        if (!u) return;
+        const days = await loadUserDays(uid);
+        const { tasks, steps } = taskRows(u, days);
+        const inbox = await loadUserInbox(uid);
+        await exportWorkbook(
+          [
+            { name: "סיכום", rows: usersSheetRows([u]) },
+            { name: "משימות", rows: tasks },
+            { name: "צעדים קטנים", rows: steps },
+            {
+              name: "יומן נקודות",
+              rows: (u.pointsLog || []).map((l) => ({ זמן: fmtDT(new Date(l.ts)), סיבה: l.reason, נקודות: l.amount })),
+            },
+            {
+              name: "מיקוד",
+              rows: Object.entries(u.focusByDay || {})
+                .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+                .map(([k, m]) => ({ תאריך: k, "דקות מיקוד": m })),
+            },
+            {
+              name: "בונוסים והודעות",
+              rows: inbox.map((i) => ({
+                נשלח: fmtDT(parseDate(i.createdAt)),
+                סוג: i.type === "bonus" ? "בונוס" : "הודעה",
+                תוכן: i.type === "bonus" ? `${i.amount} נקודות${i.reason ? " - " + i.reason : ""}` : i.text,
+                סטטוס: { pending: "ממתין", applied: "הוענק", read: "נקרא" }[i.status] || i.status,
+              })),
+            },
+          ],
+          `${(u.name || u.email || "משתמשת").replace(/[\\/:*?"<>|]/g, "")}-${dateStamp()}`,
+        );
+      }
+
+      $("ev-export-btn").addEventListener("click", () =>
+        exportWorkbook(
+          [
+            {
+              name: "יומן פעילות",
+              rows: filteredEvents.map((e) => ({
+                זמן: fmtDT(e.date),
+                "סוג פעולה": e.type,
+                פרטים: e.details,
+                משתמשת: userLabel(e.userId),
+                אימייל: userMap.get(e.userId)?.email || "",
+              })),
+            },
+          ],
+          `יומן-פעילות-${dateStamp()}`,
+          $("ev-status"),
+        ),
+      );
     </script>
   </body>
 </html>
