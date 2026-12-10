@@ -1,4 +1,4 @@
-const CACHE_NAME = "study-planner-v8-2026";
+const CACHE_NAME = "study-planner-v9-2026";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -42,7 +42,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: "no-cache" })
       .then((networkResponse) => {
         if (networkResponse && networkResponse.status === 200) {
           const clone = networkResponse.clone();

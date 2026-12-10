@@ -2874,3 +2874,43 @@ if ("serviceWorker" in navigator) {
       .catch((err) => console.error("SW registration failed:", err));
   });
 }
+
+/* ==================== עדכון אוטומטי ==================== */
+const UPDATE_FILES = ["./index.html", "./renderer.js", "./style.css", "./firebase-config.js"];
+let loadedVersion = null;
+
+async function checkForUpdate() {
+  if (!navigator.onLine || document.getElementById("updateBar")) return;
+  try {
+    const tags = await Promise.all(
+      UPDATE_FILES.map(async (file) => {
+        const res = await fetch(file, { method: "HEAD", cache: "no-store" });
+        if (!res.ok) throw new Error(res.status);
+        return res.headers.get("etag") || res.headers.get("last-modified");
+      }),
+    );
+    const version = tags.join("|");
+    if (!loadedVersion) loadedVersion = version;
+    else if (version !== loadedVersion) showUpdateBar();
+  } catch (err) {
+    console.warn("Update check failed:", err);
+  }
+}
+
+function showUpdateBar() {
+  const bar = document.createElement("button");
+  bar.id = "updateBar";
+  bar.type = "button";
+  bar.dir = "rtl";
+  bar.textContent = "יש גרסה חדשה. לחצי לעדכון";
+  bar.style.cssText =
+    "position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:9999;padding:12px 22px;border:0;border-radius:99px;background:#ff5a8c;color:#fff;font-family:inherit;font-weight:700;font-size:1rem;box-shadow:0 8px 24px #0004;cursor:pointer";
+  bar.addEventListener("click", () => location.reload());
+  document.body.appendChild(bar);
+}
+
+checkForUpdate();
+setInterval(checkForUpdate, 5 * 60 * 1000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) checkForUpdate();
+});
