@@ -109,7 +109,6 @@ let pendingRewards = [];
 // טיימר
 let timerMode = "flow";
 let timerRunning = false;
-let timerInterval = null;
 let elapsedSeconds = 0;
 let flowBreakLimit = 50 * 60;
 let countdownMinutes = 50;
@@ -1628,35 +1627,108 @@ function tickFocus() {
   }
 }
 
-function setTimerRunning(running) {
-  timerRunning = running;
-  if (timerInterval) {
-    clearInterval(timerInterval);
-    timerInterval = null;
+// הספירה לפי השעון ולא לפי מספר הפעימות, כדי שלא תיעצר כשהחלון ממוזער
+const ENCOURAGE_EVERY = 15 * 60;
+const MAX_GAP = 10 * 60; // פער ארוך יותר = המחשב היה במצב שינה, ולא נספר
+const ENCOURAGEMENTS = [
+  "כל הכבוד! עוד רבע שעה של למידה מאחורייך.",
+  "את בקצב מעולה. המשיכי ככה!",
+  "צעד אחרי צעד, את מתקדמת יפה.",
+  "איזו התמדה! שלוק מים וממשיכות.",
+];
+let lastTick = 0;
+let studiedSeconds = 0;
+
+// Worker ממשיך לפעום גם כשהדפדפן מאט טיימרים בחלון מוסתר
+const ticker = new Worker(
+  URL.createObjectURL(
+    new Blob(["setInterval(() => postMessage(0), 500)"], {
+      type: "text/javascript",
+    }),
+  ),
+);
+ticker.onmessage = () => catchUp();
+document.addEventListener("visibilitychange", () => catchUp());
+
+function catchUp() {
+  if (!timerRunning) return;
+  let seconds = Math.floor((Date.now() - lastTick) / 1000);
+  if (seconds < 1) return;
+  lastTick += seconds * 1000;
+  if (seconds > MAX_GAP) {
+    lastTick = Date.now();
+    return;
   }
-  if (timerRunning) {
-    timerInterval = setInterval(() => {
-      tickFocus();
-      if (timerMode === "flow") {
-        elapsedSeconds += 1;
-        if (elapsedSeconds === flowBreakLimit) {
-          triggerBreakReminder(
-            `עבדת ברצף ${Math.round(elapsedSeconds / 60)} דקות. זה זמן טוב להפסקה קצרה של 5 עד 10 דקות.`,
-          );
-        }
-      } else {
-        if (remainingSeconds > 0) remainingSeconds -= 1;
-        if (remainingSeconds === 0) {
-          setTimerRunning(false);
-          triggerBreakReminder(
-            `סיימת סשן של ${countdownMinutes} דקות! קחי הפסקה קצרה להתרעננות.`,
-          );
-        }
-      }
-      updateTimerUI();
-    }, 1000);
+  let encourage = false;
+  while (seconds-- > 0 && timerRunning) {
+    tickSecond();
+    if (++studiedSeconds % ENCOURAGE_EVERY === 0) encourage = true;
   }
   updateTimerUI();
+  if (encourage && timerRunning) showEncouragement();
+}
+
+function tickSecond() {
+  tickFocus();
+  if (timerMode === "flow") {
+    elapsedSeconds += 1;
+    if (elapsedSeconds === flowBreakLimit) {
+      triggerBreakReminder(
+        `עבדת ברצף ${Math.round(elapsedSeconds / 60)} דקות. זה זמן טוב להפסקה קצרה של 5 עד 10 דקות.`,
+      );
+    }
+  } else {
+    if (remainingSeconds > 0) remainingSeconds -= 1;
+    if (remainingSeconds === 0) {
+      setTimerRunning(false);
+      triggerBreakReminder(
+        `סיימת סשן של ${countdownMinutes} דקות! קחי הפסקה קצרה להתרעננות.`,
+      );
+    }
+  }
+}
+
+function showEncouragement() {
+  const text = pick(ENCOURAGEMENTS);
+  document.getElementById("encouragePopup")?.remove();
+  const box = document.createElement("div");
+  box.id = "encouragePopup";
+  box.dir = "rtl";
+  box.setAttribute("role", "alert");
+  box.style.cssText =
+    "position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:9999;width:min(340px,90vw);padding:20px;border-radius:20px;background:#fff;color:#222;border:3px solid #ff8fab;box-shadow:0 12px 36px #0004;text-align:center;font-size:1.1rem;font-weight:700";
+  const msg = document.createElement("p");
+  msg.textContent = "🌟 " + text;
+  const ok = document.createElement("button");
+  ok.type = "button";
+  ok.textContent = "תודה!";
+  ok.style.cssText =
+    "margin-top:12px;padding:8px 24px;border:0;border-radius:99px;background:#ff5a8c;color:#fff;font:inherit;cursor:pointer";
+  ok.addEventListener("click", () => box.remove());
+  box.append(msg, ok);
+  document.body.appendChild(box);
+  sendBrowserNotification("כל הכבוד!", text);
+}
+
+function setTimerRunning(running) {
+  if (!running) catchUpBeforePause();
+  timerRunning = running;
+  if (running) {
+    lastTick = Date.now();
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission();
+    }
+  }
+  updateTimerUI();
+}
+
+// משלים שניות שעברו מאז הפעימה האחרונה לפני עצירה
+let pausing = false;
+function catchUpBeforePause() {
+  if (pausing) return;
+  pausing = true;
+  catchUp();
+  pausing = false;
 }
 
 function triggerBreakReminder(message) {
@@ -1667,6 +1739,7 @@ function triggerBreakReminder(message) {
 
 function resetTimer() {
   setTimerRunning(false);
+  studiedSeconds = 0;
   elapsedSeconds = 0;
   flowBreakLimit = 50 * 60;
   remainingSeconds = countdownMinutes * 60;
