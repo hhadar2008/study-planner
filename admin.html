@@ -280,6 +280,7 @@
           <button class="nav-btn active" data-nav="overview">סקירה</button>
           <button class="nav-btn" data-nav="users">משתמשות <span class="badge" id="nav-users-count">0</span></button>
           <button class="nav-btn" data-nav="messages">הודעות</button>
+          <button class="nav-btn" data-nav="feedback">פניות <span class="badge" id="nav-fb-count">0</span></button>
           <button class="nav-btn" data-nav="log">יומן פעילות</button>
         </nav>
 
@@ -409,6 +410,14 @@
 
         </section>
 
+        <!-- פניות מהמשתמשות -->
+        <section data-page="feedback" class="hidden">
+        <div class="card">
+          <h3>פניות מהמשתמשות</h3>
+          <div id="fb-list"><div class="empty">טוען פניות…</div></div>
+        </div>
+        </section>
+
         <!-- יומן פעילות -->
         <section data-page="log" class="hidden">
         <div class="card">
@@ -531,6 +540,8 @@
         limit,
         Timestamp,
         serverTimestamp,
+        onSnapshot,
+        updateDoc,
       } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
       /* ==================== קבועים ועזרים ==================== */
@@ -651,11 +662,53 @@
       /* ==================== טעינת נתונים ==================== */
       async function loadDashboardData() {
         await Promise.all([loadAnnouncement(), loadUsers(), loadEvents()]);
+        watchFeedback();
         renderStats();
         renderUsers();
         fillEventFilters();
         applyEventFilters();
       }
+
+      let fbUnsub = null;
+      function watchFeedback() {
+        if (fbUnsub) return;
+        fbUnsub = onSnapshot(
+          query(collection(db, "feedback"), orderBy("createdAt", "desc")),
+          (snap) => {
+            $("nav-fb-count").textContent = snap.docs.filter((d) => d.data().status === "new").length;
+            $("fb-list").innerHTML = snap.docs.map((d) => {
+              const m = d.data();
+              const when = m.createdAt?.toDate().toLocaleString("he-IL") || "";
+              return `<div style="padding:14px 0;border-bottom:1px solid var(--border)">
+                <strong>${escapeHtml(m.name || m.email || "משתמשת")}</strong> ${m.status === "new" ? "🔵 חדשה" : ""}
+                <div style="color:var(--muted);font-size:.85rem">${escapeHtml(m.email || "")} · ${escapeHtml(when)}</div>
+                <p style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0">${escapeHtml(m.text || "")}</p>
+                <button class="small" data-fb="reply" data-id="${d.id}" data-uid="${escapeHtml(m.uid || "")}">תשובה</button>
+                ${m.status === "new" ? `<button class="small secondary" data-fb="read" data-id="${d.id}">סימון כנקראה</button>` : ""}
+                <button class="small danger secondary" data-fb="delete" data-id="${d.id}">מחיקה</button>
+              </div>`;
+            }).join("") || '<div class="empty">אין פניות כרגע.</div>';
+          },
+          (err) => {
+            console.warn("Feedback load:", err);
+            fbUnsub = null;
+            $("fb-list").innerHTML = '<div class="empty">טעינת הפניות נכשלה. ודאי שפרסמת את firestore.rules ורענני.</div>';
+          },
+        );
+      }
+      $("fb-list").addEventListener("click", async (e) => {
+        const b = e.target.closest("[data-fb]");
+        if (!b) return;
+        const ref = doc(db, "feedback", b.dataset.id);
+        try {
+          if (b.dataset.fb === "reply") openCompose("message", b.dataset.uid);
+          else if (b.dataset.fb === "read") await updateDoc(ref, { status: "read" });
+          else if (b.dataset.confirm) await deleteDoc(ref);
+          else { b.dataset.confirm = "1"; b.textContent = "לחצי שוב למחיקה"; }
+        } catch (err) {
+          console.warn("Feedback action failed:", err);
+        }
+      });
 
       async function loadAnnouncement() {
         try {

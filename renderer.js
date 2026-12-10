@@ -727,6 +727,7 @@ function startCloudListeners(user) {
       if (!snap.exists() || snap.metadata.hasPendingWrites || isApplyingRemote)
         return;
       const c = snap.data();
+      const beforeJson = JSON.stringify(appData);
       isApplyingRemote = true;
       try {
         if (typeof c.points === "number") appData.points = c.points;
@@ -756,8 +757,11 @@ function startCloudListeners(user) {
         if (c.lastCat) {
           appData.lastCat = c.lastCat;
         }
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
-        renderAll();
+        // מציירים מחדש רק אם באמת משהו השתנה (מונע "ריצוד" מהד של הכתיבה שלנו)
+        if (JSON.stringify(appData) !== beforeJson) {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+          renderAll();
+        }
       } finally {
         isApplyingRemote = false;
       }
@@ -1031,6 +1035,36 @@ $("btnToggleInbox")?.addEventListener("click", () =>
   inboxDrawerOpen() ? closeInbox() : openInbox(),
 );
 $("btnCloseInbox")?.addEventListener("click", closeInbox);
+
+$("btnSendFeedback")?.addEventListener("click", async () => {
+  const box = $("feedbackText");
+  const btn = $("btnSendFeedback");
+  const text = box.value.trim();
+  const user = auth.currentUser;
+  if (!text) return box.focus();
+  if (!user) {
+    showToast("כדי לכתוב למנהלת צריך להתחבר עם Google", "i-bell");
+    return;
+  }
+  btn.disabled = true;
+  try {
+    await addDoc(collection(db, "feedback"), {
+      uid: user.uid,
+      name: String(user.displayName || "").slice(0, 100),
+      email: user.email || "",
+      text: text.slice(0, 1000),
+      status: "new",
+      createdAt: serverTimestamp(),
+    });
+    box.value = "";
+    showToast("ההודעה נשלחה למנהלת", "i-send");
+  } catch (err) {
+    console.warn("Feedback send failed:", err);
+    showToast("השליחה נכשלה. בדקי את החיבור ונסי שוב", "i-bell");
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 async function handleInboxItem(docSnap) {
   const data = docSnap.data();
@@ -1681,7 +1715,47 @@ $("btnSnoozeBreak").addEventListener("click", () => {
 /* ==================== רינדור ==================== */
 // עוטף את הרינדור כך שהסמן והטקסט בשדה "הוסיפי צעד קטן" נשמרים (גם כשהרינדור
 // מגיע מסנכרון בענן), וההקלדה הרציפה לא נקטעת
+const DEBUG = new URLSearchParams(location.search).has("debug");
+const dbg = { renders: 0, last: "", renderTimes: [] };
+if (DEBUG) {
+  const n = Number(sessionStorage.getItem("sp_dbg_loads") || 0) + 1;
+  sessionStorage.setItem("sp_dbg_loads", String(n));
+  dbg.loads = n;
+  dbg.navType = performance.getEntriesByType("navigation")[0]?.type || "?";
+  dbg.badge = document.createElement("div");
+  dbg.badge.style.cssText =
+    "position:fixed;bottom:8px;left:8px;z-index:99999;background:#000c;color:#fff;font:12px/1.4 monospace;padding:6px 10px;border-radius:8px;direction:ltr;max-width:90vw;pointer-events:none;white-space:pre-wrap";
+  document.addEventListener("DOMContentLoaded", () =>
+    document.body.appendChild(dbg.badge),
+  );
+  if (document.body) document.body.appendChild(dbg.badge);
+  navigator.serviceWorker?.addEventListener("controllerchange", () => {
+    dbg.sw = (dbg.sw || 0) + 1;
+  });
+  const showDbg = () => {
+    const now = Date.now();
+    dbg.renderTimes = dbg.renderTimes.filter((t) => now - t < 10000);
+    dbg.badge.textContent =
+      `page loads this session: ${dbg.loads} (${dbg.navType})\n` +
+      `renders in last 10s: ${dbg.renderTimes.length} | total: ${dbg.renders}\n` +
+      `last render from: ${dbg.last}` +
+      (dbg.sw ? `\nsw controllerchange: ${dbg.sw}` : "");
+  };
+  setInterval(showDbg, 500);
+  dbg.show = showDbg;
+}
+
 function renderAll() {
+  if (DEBUG) {
+    dbg.renders++;
+    dbg.renderTimes.push(Date.now());
+    dbg.last = (new Error().stack || "")
+      .split("\n")
+      .slice(2, 6)
+      .map((l) => (l.match(/at (?:async )?([\w$.<>]+)/) || [])[1] || "?")
+      .join(" < ");
+    dbg.show?.();
+  }
   const active = document.activeElement;
   let keep = null;
   if (

@@ -46,6 +46,18 @@ service cloud.firestore {
       }
     }
 
+    // פניות מהמשתמשות למנהלת
+    match /feedback/{msgId} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'text', 'status', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 1000
+        && request.resource.data.status == 'new';
+      allow read, update, delete: if isAdmin();
+    }
+
     match /events/{eventId} {
       allow create: if true;
       allow read, delete: if isAdmin();

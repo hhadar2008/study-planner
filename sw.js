@@ -1,4 +1,4 @@
-const CACHE_NAME = "study-planner-v7-2026";
+const CACHE_NAME = "study-planner-v8-2026";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
