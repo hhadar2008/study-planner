@@ -12,6 +12,14 @@ service cloud.firestore {
     function isOwner(uid) {
       return request.auth != null && request.auth.uid == uid;
     }
+    function isTeamMember(teamId) {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid));
+    }
+    function isTeamOwner(teamId) {
+      return request.auth != null
+        && get(/databases/$(database)/documents/teams/$(teamId)).data.ownerUid == request.auth.uid;
+    }
 
     // כל משתמשת קוראת וכותבת רק את המסמך של עצמה; המנהלת קוראת הכול
     match /users/{userId} {
@@ -71,6 +79,40 @@ service cloud.firestore {
     match /announcements/{docId} {
       allow read: if request.auth != null;
       allow write: if isAdmin();
+    }
+
+    // ==================== קבוצות ====================
+    // קוד ההזמנה הוא "המפתח": מי שמכירה אותו יכולה לקרוא את ההזמנה (get בלבד, בלי רשימה)
+    match /teamInvites/{code} {
+      allow get: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.teamId is string;
+      allow update, delete: if request.auth != null && resource.data.ownerUid == request.auth.uid;
+    }
+
+    match /teams/{teamId} {
+      allow get: if isTeamMember(teamId);
+      allow create: if request.auth != null
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 40;
+      allow update, delete: if request.auth != null && resource.data.ownerUid == request.auth.uid;
+
+      // כרטיס ההישגים של כל חברה. כל אחת כותבת רק את הכרטיס של עצמה,
+      // וקוראות אותו רק חברות הקבוצה (המסמך הפרטי users/{uid} לא נחשף).
+      match /members/{uid} {
+        allow read: if isTeamMember(teamId);
+        allow create: if isOwner(uid)
+          && request.resource.data.uid == uid
+          && (
+            getAfter(/databases/$(database)/documents/teams/$(teamId)).data.ownerUid == uid
+            || get(/databases/$(database)/documents/teamInvites/$(request.resource.data.get('inviteCode', 'x'))).data.teamId == teamId
+          );
+        allow update: if isOwner(uid) && request.resource.data.uid == uid;
+        allow delete: if isOwner(uid) || isTeamOwner(teamId);
+      }
     }
 
     // מנהלת: גישה מלאה לכל השאר

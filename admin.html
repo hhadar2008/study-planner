@@ -786,7 +786,7 @@
 
       /* ==================== טבלת משתמשות ==================== */
       function userSeen(u) { return parseDate(u.lastSeen); }
-      function userHasData(u) { return u.lastSync != null; }
+      function userHasData(u) { return u.lastSync != null || u.points != null || u.tasksTotal != null; }
 
       // סטטוס פעילות לפי כניסה אחרונה:
       // יומית = ב-24 השעות האחרונות, חודשית = ב-30 הימים האחרונים, אחרת לא פעילה
@@ -919,7 +919,9 @@
             <div>
               <h2>${escapeHtml(u.name || "ללא שם")} <span class="pill ${activityStatus(u).cls}" style="vertical-align: middle">${activityStatus(u).label}</span></h2>
               <div class="mail">${escapeHtml(u.email || "")}</div>
-              <div class="count-line" style="margin: 6px 0 0">נרשמה: ${fmtDT(parseDate(u.createdAt))} · כניסה אחרונה: ${fmtDT(userSeen(u))}${hasData ? ` · סנכרון אחרון: ${fmtDT(parseDate(u.lastSync))}` : ""}</div>
+              <div class="count-line" style="margin: 6px 0 0">נרשמה: ${fmtDT(parseDate(u.createdAt))} · כניסה אחרונה: ${fmtDT(userSeen(u))}${hasData && u.lastSync ? ` · סנכרון אחרון: ${fmtDT(parseDate(u.lastSync))}` : ""}</div>
+              ${u.syncError ? `<div class="count-line" style="margin: 6px 0 0; color: #c0392b">שגיאת סנכרון אחרונה: ${escapeHtml(u.syncError)}</div>` : ""}
+              ${!hasData ? `<div class="count-line" style="margin: 6px 0 0">עדיין לא התקבל סנכרון נתונים ממכשיר המשתמשת. הנתונים יופיעו אחרי שתפתח את האפליקציה המעודכנת כשהיא מחוברת.</div>` : ""}
             </div>
             <button class="secondary round" data-close-user title="סגירה">${icon("i-x")}</button>
           </div>

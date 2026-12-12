@@ -2657,3 +2657,188 @@ body.dark .ring-bg {
   color: var(--red);
   margin-inline-start: auto;
 }
+
+/* ==================== קבוצות ==================== */
+.teams-hero {
+  margin-bottom: 20px;
+}
+.teams-hero h2 {
+  margin: 4px 0;
+}
+.teams-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+.team-box {
+  padding: 20px;
+  margin-bottom: 16px;
+}
+.team-box h2,
+.team-box h3 {
+  margin: 0 0 6px;
+}
+.team-box-slim {
+  padding: 14px 20px;
+}
+.team-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+.team-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+.team-input:focus {
+  outline: 2px solid var(--border-strong);
+  outline-offset: 1px;
+}
+.team-code-input {
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+}
+.team-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.team-tab {
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.team-tab.active {
+  background: var(--text);
+  color: var(--surface);
+}
+.team-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.team-invite {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+.team-code {
+  font-family: "Fredoka", monospace;
+  font-size: 1.3rem;
+  letter-spacing: 0.2em;
+  padding: 4px 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px dashed var(--border-strong);
+}
+.team-share {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+.members-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.member-card {
+  padding: 16px;
+}
+.member-card.is-me {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 2px var(--border-strong);
+}
+.member-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.member-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.member-rank {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface-3);
+  font-weight: 700;
+  font-size: 0.85rem;
+  flex: none;
+}
+.member-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+}
+.member-avatar-letter {
+  display: grid;
+  place-items: center;
+  background: var(--surface-3);
+  font-weight: 700;
+}
+.member-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 14px 0 10px;
+}
+.member-stats div {
+  background: var(--surface-2);
+  border-radius: 12px;
+  padding: 8px 6px;
+  text-align: center;
+}
+.member-stats b {
+  display: block;
+  font-size: 1.05rem;
+}
+.member-stats span {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+.member-details summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+.member-day {
+  margin-top: 10px;
+}
+.member-day ul {
+  margin: 4px 0 0;
+  padding-inline-start: 20px;
+}
+@media (max-width: 520px) {
+  .members-grid {
+    grid-template-columns: 1fr;
+  }
+}

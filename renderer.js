@@ -121,6 +121,28 @@ const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const uid = () => String(Date.now()) + Math.random().toString(36).slice(2, 6);
 const cleanForFirestore = (obj) => JSON.parse(JSON.stringify(obj));
 
+// מזהה למכשיר/לשונית: מאפשר להתעלם מ"הד" של הכתיבות שלנו עצמנו מהענן
+const CLIENT_ID = (() => {
+  try {
+    let id = sessionStorage.getItem("sp_client_id");
+    if (!id) {
+      id = "c_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      sessionStorage.setItem("sp_client_id", id);
+    }
+    return id;
+  } catch (_) {
+    return "c_" + Math.random().toString(36).slice(2, 10);
+  }
+})();
+// Firestore מחזיר שדות ממויינים לפי א"ב, לכן משווים בצורה שלא תלויה בסדר המפתחות
+const sortKeys = (v) =>
+  Array.isArray(v)
+    ? v.map(sortKeys)
+    : v && typeof v === "object"
+      ? Object.keys(v).sort().reduce((o, k) => ((o[k] = sortKeys(v[k])), o), {})
+      : v;
+const stable = (v) => JSON.stringify(sortKeys(v));
+
 /* ==================== Firebase: התחברות ומעקב ==================== */
 function getVisitorId() {
   let id = localStorage.getItem(VISITOR_KEY);
@@ -698,7 +720,7 @@ async function pullFromCloud(user) {
           bonus: mergedBonus,
           updatedAt: Math.max(lDay.updatedAt || 0, cDay.clientUpdatedAt || 0),
         };
-        syncedDays[key] = JSON.stringify({
+        syncedDays[key] = stable({
           tasks: mergedTasks,
           bonus: mergedBonus,
         });
@@ -726,6 +748,7 @@ function startCloudListeners(user) {
       if (!snap.exists() || snap.metadata.hasPendingWrites || isApplyingRemote)
         return;
       const c = snap.data();
+      if (c.clientId === CLIENT_ID) return; // הד של הכתיבה שלנו
       const beforeJson = JSON.stringify(appData);
       isApplyingRemote = true;
       try {
@@ -742,7 +765,14 @@ function startCloudListeners(user) {
           appData.pointsByDay = { ...appData.pointsByDay, ...c.pointsByDay };
         }
         if (Array.isArray(c.pointsLog)) {
-          appData.pointsLog = c.pointsLog.slice(0, 80);
+          const logMap = new Map();
+          [...c.pointsLog, ...appData.pointsLog].forEach((item) => {
+            const k = item.id || `${item.ts}_${item.reason}_${item.amount}`;
+            if (!logMap.has(k)) logMap.set(k, item);
+          });
+          appData.pointsLog = Array.from(logMap.values())
+            .sort((a, b) => (b.ts || 0) - (a.ts || 0))
+            .slice(0, 80);
         }
         if (Array.isArray(c.rewards) && c.rewards.length) {
           appData.rewards = c.rewards;
@@ -783,12 +813,14 @@ function startCloudListeners(user) {
             changed = true;
             return;
           }
+          if (ch.doc.metadata.hasPendingWrites) return;
           const cDay = ch.doc.data();
+          if (cDay.clientId === CLIENT_ID) return; // הד של הכתיבה שלנו
           const payload = {
             tasks: cDay.tasks || [],
             bonus: Boolean(cDay.bonus),
           };
-          const json = JSON.stringify(payload);
+          const json = stable(payload);
           if (syncedDays[key] !== json) {
             appData.days[key] = {
               ...payload,
@@ -817,40 +849,26 @@ function stopCloudListeners() {
   userDaysUnsub = null;
 }
 
+let syncInFlight = false;
+let syncAgain = false;
+
 async function syncToCloud() {
   const user = auth.currentUser;
   if (!user || isApplyingRemote) return;
+  if (syncInFlight) {
+    syncAgain = true;
+    return;
+  }
+  syncInFlight = true;
   if (syncedUid !== user.uid) {
     syncedUid = user.uid;
     syncedDays = {};
   }
-  try {
-    // 1) ימים ששונו מאז הסנכרון האחרון
-    const changed = [];
-    for (const [key, rec] of Object.entries(appData.days)) {
-      const payload = cleanForFirestore({
-        tasks: rec.tasks || [],
-        bonus: Boolean(rec.bonus),
-      });
-      const json = JSON.stringify(payload);
-      if (syncedDays[key] === json) continue;
-      if (syncedDays[key] === undefined && !payload.tasks.length) continue;
-      changed.push({ key, json, payload });
-    }
-    for (let i = 0; i < changed.length; i += 400) {
-      const batch = writeBatch(db);
-      changed.slice(i, i + 400).forEach((c) => {
-        batch.set(doc(db, "users", user.uid, "days", c.key), {
-          ...c.payload,
-          clientUpdatedAt: Date.now(),
-          updatedAt: serverTimestamp(),
-        });
-      });
-      await batch.commit();
-      changed.slice(i, i + 400).forEach((c) => (syncedDays[c.key] = c.json));
-    }
+  const userRef = doc(db, "users", user.uid);
+  const errors = [];
 
-    // 2) סיכום ומצב מלא של המשתמשת
+  // 1) קודם הסיכום של המשתמשת, כדי שבלוח הניהול יופיעו נתונים גם אם סנכרון הימים נכשל
+  try {
     let tasksTotal = 0;
     let tasksDone = 0;
     Object.values(appData.days).forEach((rec) =>
@@ -870,31 +888,86 @@ async function syncToCloud() {
       .forEach(([k, sec]) => (focusByDay[k] = Math.round(sec / 60)));
 
     await setDoc(
-      doc(db, "users", user.uid),
-      cleanForFirestore({
-        points: appData.points,
-        pointsByDay: appData.pointsByDay || {},
-        focus: appData.focus || {},
-        focusMinutes,
-        focusByDay,
-        streak: calcStreak(),
-        tasksTotal,
-        tasksDone,
-        pointsLog: appData.pointsLog.slice(0, 50),
-        rewards: appData.rewards || [],
-        parkingLot: appData.parkingLot || [],
-        darkMode: Boolean(appData.darkMode),
-        lastCat: appData.lastCat || "study",
-        lastActive: appData.lastActive || formatDateKey(new Date()),
-      }),
+      userRef,
+      {
+        ...cleanForFirestore({
+          points: appData.points,
+          pointsByDay: appData.pointsByDay || {},
+          focus: appData.focus || {},
+          focusMinutes,
+          focusByDay,
+          streak: calcStreak(),
+          tasksTotal,
+          tasksDone,
+          pointsLog: appData.pointsLog.slice(0, 50),
+          rewards: appData.rewards || [],
+          parkingLot: appData.parkingLot || [],
+          darkMode: Boolean(appData.darkMode),
+          lastCat: appData.lastCat || "study",
+          lastActive: appData.lastActive || formatDateKey(new Date()),
+          clientId: CLIENT_ID,
+          syncError: "",
+        }),
+        lastSync: serverTimestamp(),
+      },
       { merge: true },
     );
-
-    await updateDoc(doc(db, "users", user.uid), {
-      lastSync: serverTimestamp(),
-    });
   } catch (err) {
-    console.warn("Cloud sync failed:", err);
+    console.warn("Cloud sync (summary) failed:", err);
+    errors.push(`summary: ${err?.code || ""} ${err?.message || err}`);
+  }
+
+  // 2) הימים ששונו מאז הסנכרון האחרון
+  try {
+    const changed = [];
+    for (const [key, rec] of Object.entries(appData.days)) {
+      const payload = cleanForFirestore({
+        tasks: rec.tasks || [],
+        bonus: Boolean(rec.bonus),
+      });
+      const json = stable(payload);
+      if (syncedDays[key] === json) continue;
+      if (syncedDays[key] === undefined && !payload.tasks.length) continue;
+      changed.push({ key, json, payload });
+    }
+    for (let i = 0; i < changed.length; i += 400) {
+      const batch = writeBatch(db);
+      changed.slice(i, i + 400).forEach((c) => {
+        batch.set(doc(db, "users", user.uid, "days", c.key), {
+          ...c.payload,
+          clientId: CLIENT_ID,
+          clientUpdatedAt: Date.now(),
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+      changed.slice(i, i + 400).forEach((c) => (syncedDays[c.key] = c.json));
+    }
+  } catch (err) {
+    console.warn("Cloud sync (days) failed:", err);
+    errors.push(`days: ${err?.code || ""} ${err?.message || err}`);
+  }
+
+  // 3) אם משהו נכשל, נשמור את הסיבה כדי שהמנהלת תוכל לראות אותה
+  if (errors.length) {
+    try {
+      await setDoc(
+        userRef,
+        {
+          syncError: errors.join(" | ").slice(0, 300),
+          syncErrorAt: serverTimestamp(),
+          clientId: CLIENT_ID,
+        },
+        { merge: true },
+      );
+    } catch (_) {}
+  }
+
+  syncInFlight = false;
+  window.dispatchEvent(new Event("sp-synced"));
+  if (syncAgain) {
+    syncAgain = false;
+    scheduleSync(500);
   }
 }
 
@@ -2551,16 +2624,19 @@ function switchView(view) {
   $("yearlyView").classList.toggle("hidden", view !== "yearly");
   $("weeklyView").classList.toggle("hidden", view !== "weekly");
   $("rewardsView").classList.toggle("hidden", view !== "rewards");
+  $("teamsView")?.classList.toggle("hidden", view !== "teams");
   document
     .querySelectorAll(".nav-item[data-view]")
     .forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   if (view === "yearly") renderYearlyView();
   if (view === "weekly") renderWeeklyView();
   if (view === "rewards") renderRewardsView();
+  if (view === "teams") window.dispatchEvent(new Event("sp-view-teams"));
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 $("btnViewDaily").addEventListener("click", () => switchView("daily"));
+$("btnViewTeams")?.addEventListener("click", () => switchView("teams"));
 $("btnViewYearly").addEventListener("click", () => {
   selectedYear = selectedDate.getFullYear();
   switchView("yearly");
@@ -2940,6 +3016,15 @@ loadData();
 
 renderAll();
 
+// גישה לקריאה בלבד עבור מודול הקבוצות (teams.js)
+window.__sp = {
+  getData: () => appData,
+  calcStreak,
+  calculateTaskProgress,
+  formatDateKey,
+  showToast,
+};
+
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker
@@ -2947,3 +3032,86 @@ if ("serviceWorker" in navigator) {
       .catch((err) => console.error("SW registration failed:", err));
   });
 }
+
+/* ==================== תזכורת גלישה (באישור המשתמשת) ==================== */
+const GUARD_KEY = "sp_guard";
+
+function readGuard() {
+  try {
+    return JSON.parse(localStorage.getItem(GUARD_KEY));
+  } catch (_) {
+    return null;
+  }
+}
+
+function saveGuard(settings) {
+  try {
+    localStorage.setItem(GUARD_KEY, JSON.stringify(settings));
+  } catch (_) {}
+  window.dispatchEvent(new Event("sp-guard-change")); // התוסף מאזין לזה
+}
+
+const guardDialog = document.createElement("dialog");
+guardDialog.dir = "rtl";
+guardDialog.style.cssText =
+  "width:min(400px,92vw);padding:22px;border:3px solid #ff8fab;border-radius:22px;background:#fff;color:#222;line-height:1.5";
+guardDialog.innerHTML = `
+  <h2 style="margin:0 0 8px">תזכורת לחזור ללמוד</h2>
+  <p>רוצה לקבל תזכורת כשאת גולשת באתרים שאינם ללימודים? הרשימה והגלישה נשארות במחשב שלך ולא נשלחות לאף אחד.</p>
+  <label style="display:block"><input type="checkbox" id="guardOn"> כן, אני מעוניינת בתזכורת</label>
+  <div id="guardDetails">
+    <label style="display:block;margin-top:10px">אחרי כמה דקות?
+      <input type="number" id="guardMinutes" min="1" max="240" style="width:80px"></label>
+    <label style="display:block;margin-top:10px">אתרים לצרכי לימודים (אחד בכל שורה)
+      <textarea id="guardSites" rows="5" dir="ltr" style="width:100%;box-sizing:border-box"></textarea></label>
+    <p id="guardStatus"></p>
+  </div>
+  <button type="button" id="guardSave" style="margin-top:12px;width:100%;padding:10px;border:0;border-radius:99px;background:#d6336c;color:#fff;font:inherit;cursor:pointer">שמירה</button>`;
+document.body.appendChild(guardDialog);
+
+function openGuard() {
+  const s = readGuard() || { on: false, minutes: 30, sites: [] };
+  $("guardOn").checked = s.on;
+  $("guardMinutes").value = s.minutes;
+  $("guardSites").value = s.sites.join("\n");
+  $("guardDetails").hidden = !s.on;
+  $("guardStatus").innerHTML = document.documentElement.dataset.studyGuard
+    ? "✅ התוסף מחובר"
+    : 'כדי שזה יעבוד צריך תוסף ל-Chrome או Edge במחשב. <a href="./study-guard.zip" download>הורדה</a>, חילוץ, ובדף התוספים: מצב מפתח ואז טעינת פריט שלא ארוז. אחר כך רענני את הדף.';
+  guardDialog.showModal();
+}
+
+$("guardOn").addEventListener("change", (e) => {
+  $("guardDetails").hidden = !e.target.checked;
+});
+
+$("guardSave").addEventListener("click", () => {
+  const sites = $("guardSites")
+    .value.split("\n")
+    .map((v) => v.trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0])
+    .filter(Boolean);
+  const minutes = Math.min(240, Math.max(1, Math.round(Number($("guardMinutes").value)) || 30));
+  saveGuard({ on: $("guardOn").checked, minutes, sites });
+  guardDialog.close();
+  showToast("ההעדפה נשמרה", "i-bell");
+});
+
+// סגירה ב-Esc בלי לבחור נחשבת "לא"
+guardDialog.addEventListener("close", () => {
+  if (!readGuard()) saveGuard({ on: false, minutes: 30, sites: [] });
+});
+
+const guardButton = document.createElement("button");
+guardButton.type = "button";
+guardButton.className = "nav-item";
+guardButton.innerHTML = `${icon("i-bell")}<span>תזכורת גלישה</span>`;
+guardButton.addEventListener("click", openGuard);
+$("btnToggleInbox")?.after(guardButton);
+
+// שואלים כל משתמשת פעם אחת, אחרי ההתחברות וכשאין חלון אחר פתוח
+const guardAsk = setInterval(() => {
+  if (readGuard()) return clearInterval(guardAsk);
+  if (!auth.currentUser || document.querySelector(".modal-backdrop:not(.hidden)")) return;
+  clearInterval(guardAsk);
+  openGuard();
+}, 4000);
