@@ -13,7 +13,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&family=Fredoka:wght@500;600;700&display=swap"
+      data-font="heebo"
+      href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="style.css" />
@@ -31,6 +32,27 @@
           if (dark) {
             document.documentElement.classList.add("dark");
             document.querySelector('meta[name="theme-color"]').setAttribute("content", "#0d1017");
+          }
+          // מראה: צבע, גופן, גודל טקסט, פינות, צפיפות ורקע (לפני הציור הראשון)
+          var r = document.documentElement;
+          var oldAcc = { indigo: "black", graphite: "black", blue: "navy", teal: "sage", violet: "plum", rose: "clay" };
+          r.setAttribute("data-accent", oldAcc[p.accent] || p.accent || "black");
+          r.setAttribute("data-font", p.font || "heebo");
+          r.setAttribute("data-text", p.textSize || "normal");
+          r.setAttribute("data-corners", p.corners || "soft");
+          r.setAttribute("data-density", p.density || "comfortable");
+          r.setAttribute("data-bg", p.background || "subtle");
+          var fonts = {
+            assistant: "Assistant:wght@400;500;600;700;800",
+            rubik: "Rubik:wght@400;500;600;700",
+            plex: "IBM+Plex+Sans+Hebrew:wght@400;500;600;700"
+          };
+          if (fonts[p.font]) {
+            var l = document.createElement("link");
+            l.rel = "stylesheet";
+            l.setAttribute("data-font", p.font);
+            l.href = "https://fonts.googleapis.com/css2?family=" + fonts[p.font] + "&display=swap";
+            document.head.appendChild(l);
           }
         } catch (e) {}
       })();
@@ -222,16 +244,39 @@
         <h1>מתכנן לימודים</h1>
         <p class="gate-checking" id="gateChecking">בודקת התחברות...</p>
         <div id="gateLogin" class="hidden">
-          <p>כדי להמשיך, יש להתחבר עם חשבון Google.</p>
+          <p class="gate-lead">התחברי כדי שהמשימות, הנקודות והקבוצה יישמרו בכל המכשירים.</p>
           <button type="button" class="btn gate-btn" id="btnGateGoogle">
-            <svg class="ic"><use href="#i-user" /></svg>
+            <svg class="ic" aria-hidden="true"><use href="#i-user" /></svg>
             <span id="btnGateGoogleText">המשך עם Google</span>
           </button>
-          <p class="gate-hint">
-            נתקעת בהתחברות? ודאי שהקישור פתוח בדפדפן Chrome או Safari ולא מתוך
-            וואטסאפ.
-          </p>
+          <div class="gate-divider" aria-hidden="true"><span>או</span></div>
+          <button type="button" class="btn btn-ghost gate-btn-alt" id="btnGateEmail" aria-expanded="false" aria-controls="emailAuthForm">
+            התחברות עם אימייל וסיסמה
+          </button>
+          <form id="emailAuthForm" class="email-auth hidden" data-mode="login" novalidate>
+            <div id="emailNameRow" class="hidden">
+              <label for="emailName">שם פרטי</label>
+              <input type="text" id="emailName" autocomplete="given-name" maxlength="60" />
+            </div>
+            <label for="emailAddr">אימייל</label>
+            <input type="email" id="emailAddr" autocomplete="email" dir="ltr" inputmode="email" />
+            <div id="emailPassRow">
+              <label for="emailPass">סיסמה</label>
+              <input type="password" id="emailPass" autocomplete="current-password" dir="ltr" minlength="6" />
+            </div>
+            <button type="submit" class="btn btn-dark" id="emailSubmit">כניסה</button>
+            <p class="email-msg" id="emailMsg" role="status"></p>
+            <div class="email-switch">
+              <button type="button" class="gate-link" id="emailModeSignup">אין לי חשבון, יצירת חשבון</button>
+              <button type="button" class="gate-link hidden" id="emailModeLogin">יש לי חשבון, כניסה</button>
+              <button type="button" class="gate-link" id="emailModeReset">שכחתי סיסמה</button>
+            </div>
+          </form>
           <p class="gate-error" id="gateError" role="alert"></p>
+          <button type="button" class="gate-link" id="btnLoginHelp" aria-expanded="false" aria-controls="loginHelp">
+            ההתחברות נתקעת או חוזרת למסך הזה? (נטפרי / סינון)
+          </button>
+          <section class="login-help hidden" id="loginHelp" aria-labelledby="loginHelpTitle"></section>
           <button type="button" class="btn btn-ghost hidden" id="btnGateGuest">
             המשך בלי התחברות (הנתונים יישמרו רק במכשיר הזה)
           </button>
@@ -287,6 +332,10 @@
           </button>
 
           <span class="side-label">כלים</span>
+          <button class="nav-item ai-only" id="btnOpenAi">
+            <svg class="ic"><use href="#i-sparkles" /></svg
+            ><span>עוזר למידה</span>
+          </button>
           <button class="nav-item" id="btnToggleParking">
             <svg class="ic"><use href="#i-parking" /></svg
             ><span>חניית מחשבות</span>
@@ -452,6 +501,9 @@
               </button>
               <button class="btn btn-chip" id="btnAddEventDaily">
                 <svg class="ic"><use href="#i-plus" /></svg> אירוע
+              </button>
+              <button class="btn btn-chip ai-only" id="btnAiPlanDay">
+                <svg class="ic"><use href="#i-sparkles" /></svg> מה ללמוד היום?
               </button>
               <button class="btn btn-chip" id="btnExamPlan">
                 <svg class="ic"><use href="#i-target" /></svg> תכנון מבחן
@@ -988,13 +1040,14 @@
     <div class="toast-stack" id="toastStack"></div>
     <canvas id="confetti" aria-hidden="true"></canvas>
 
+    <script type="module" src="auth-help.js"></script>
     <script type="module" src="renderer.js"></script>
     <script type="module" src="settings.js"></script>
     <script type="module" src="teams.js"></script>
     <script type="module" src="chat.js"></script>
     <script type="module" src="screenshare.js"></script>
-    <script type="module" src="tools.js"></script>
     <script type="module" src="flashcards.js"></script>
     <script type="module" src="push.js"></script>
+    <script type="module" src="ai.js"></script>
   </body>
 </html>

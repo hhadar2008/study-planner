@@ -6,13 +6,16 @@
     <title>לוח בקרה למנהלת - מתכנן לימודים</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <script>
       (function () {
         try {
           var t = (JSON.parse(localStorage.getItem("sp_prefs_v1") || "{}").theme) || "auto";
           var dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
           if (dark) document.documentElement.classList.add("dark");
+          var acc = (JSON.parse(localStorage.getItem("sp_prefs_v1") || "{}").accent) || "black";
+          acc = ({ indigo: "black", graphite: "black", blue: "navy", teal: "sage", violet: "plum", rose: "clay" })[acc] || acc;
+          document.documentElement.setAttribute("data-accent", acc);
           var fs = localStorage.getItem("admin_font");
           if (fs) document.documentElement.style.fontSize = fs + "%";
         } catch (e) {}
@@ -74,6 +77,28 @@
       .quick-list li { padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
       .quick-list li:last-child { border-bottom: 0; }
       .fb-item { padding: 14px 0; border-bottom: 1px solid var(--border); }
+      /* ---- עוזר AI ---- */
+      .ai-admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 14px; }
+      .ai-key-form { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: flex-end; }
+      .ai-key-form > div { flex: 1 1 180px; }
+      .ai-key-form > .grow { flex: 2 1 260px; }
+      .ai-key-form button { margin-bottom: 14px; }
+      .ai-key-result { margin: 0 0 12px; }
+      .ai-key-result:empty { display: none; }
+      .ai-key-result .kr-box { padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border); font-size: .92rem; line-height: 1.55; }
+      .ai-key-result .kr-box.ok { background: var(--green-soft); }
+      .ai-key-result .kr-box.err { background: var(--pink-soft); }
+      .ai-key-result .kr-box.wait { background: var(--surface-2); }
+      .ai-keys-list { display: grid; gap: 8px; }
+      .ai-key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
+      .ai-key-row .k-main { flex: 1 1 220px; min-width: 0; }
+      .ai-key-row .k-main b { display: block; }
+      .ai-key-row code { font-size: .85rem; direction: ltr; unicode-bidi: isolate; }
+      .ai-key-row .k-meta { color: var(--muted); font-size: .8rem; }
+      .ai-key-row .k-err { color: var(--danger); font-size: .82rem; margin-top: 3px; }
+      .ai-key-row .k-actions { display: flex; gap: 6px; }
+      .drafts-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 14px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 14px; }
+      .drafts-row span { color: var(--muted); font-size: .85rem; font-weight: 600; }
       .fb-item .fb-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
       @media (prefers-reduced-motion: reduce) {
         *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -87,8 +112,22 @@
         #users-table td[data-label]::before { content: attr(data-label); color: var(--muted); font-weight: 600; font-size: 0.82rem; }
         #users-table td.name { display: block; }
       }
-      * { box-sizing: border-box; font-family: "Rubik", "Heebo", system-ui, -apple-system, sans-serif; }
-      h1, h2, h3 { font-family: "Fredoka", "Rubik", "Heebo", system-ui, sans-serif; font-weight: 600; }
+      * { box-sizing: border-box; font-family: "Heebo", "Segoe UI", system-ui, -apple-system, sans-serif; }
+      h1, h2, h3 { font-family: "Heebo", "Segoe UI", system-ui, sans-serif; font-weight: 700; letter-spacing: -0.01em; }
+      code, kbd, pre { font-family: ui-monospace, Consolas, monospace; }
+      /* צבע מוביל: אותו צבע שנבחר באתר (הגדרות ← מראה). ברירת מחדל: שחור */
+      :root, :root[data-accent="black"] { --dark: #17181c; }
+      :root[data-accent="navy"] { --dark: #1f3a5f; }
+      :root[data-accent="sage"] { --dark: #3d6b56; }
+      :root[data-accent="plum"] { --dark: #6b3b6f; }
+      :root[data-accent="clay"] { --dark: #9c4f2e; }
+      :root[data-accent="slate"] { --dark: #475569; }
+      html.dark, html.dark[data-accent="black"] { --dark: #dcdde2; }
+      html.dark[data-accent="navy"] { --dark: #a9c4e8; }
+      html.dark[data-accent="sage"] { --dark: #a6d4bd; }
+      html.dark[data-accent="plum"] { --dark: #dcb6df; }
+      html.dark[data-accent="clay"] { --dark: #efb593; }
+      html.dark[data-accent="slate"] { --dark: #cbd5e1; }
       body {
         margin: 0; min-height: 100vh; padding: 28px 18px; color: var(--text);
         background:
@@ -369,6 +408,7 @@
           <button class="nav-btn" role="tab" id="tab-messages" aria-controls="page-messages" aria-selected="false" tabindex="-1" data-nav="messages">הודעות</button>
           <button class="nav-btn" role="tab" id="tab-feedback" aria-controls="page-feedback" aria-selected="false" tabindex="-1" data-nav="feedback">פניות <span class="badge" id="nav-fb-count" aria-label="פניות חדשות">0</span></button>
           <button class="nav-btn" role="tab" id="tab-log" aria-controls="page-log" aria-selected="false" tabindex="-1" data-nav="log">יומן פעילות</button>
+          <button class="nav-btn" role="tab" id="tab-ai" aria-controls="page-ai" aria-selected="false" tabindex="-1" data-nav="ai">עוזר AI <span class="badge" id="nav-ai-state">כבוי</span></button>
         </nav>
 
         <section data-page="overview" id="page-overview" role="tabpanel" aria-labelledby="tab-overview">
@@ -386,6 +426,7 @@
               <button class="secondary small" data-go="messages"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg> הודעה לכולן</button>
               <button class="secondary small" data-go="feedback"><svg class="ic" aria-hidden="true"><use href="#i-msg"/></svg> פניות</button>
               <button class="secondary small" data-go="users"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg> כל המשתמשות</button>
+              <button class="secondary small" data-go="ai"><svg class="ic" aria-hidden="true"><use href="#i-activity"/></svg> עוזר AI</button>
             </div>
           </div>
         </div>
@@ -507,6 +548,10 @@
             <input type="checkbox" id="ann-active" />
             <label for="ann-active" style="margin: 0; color: var(--text)">הודעה פעילה (תישלח בשמירה)</label>
           </div>
+          <div class="drafts-row">
+            <span>טיוטות מוכנות:</span>
+            <button type="button" class="secondary small" id="draft-upgrade">הודעה על כל השדרוגים</button>
+          </div>
           <label for="ann-title">כותרת ההודעה (לא חובה)</label>
           <input id="ann-title" type="text" maxlength="100" placeholder="לדוגמה: מתכנן הלמידה התחדש!" />
           <label for="ann-text">תוכן ההודעה</label>
@@ -524,6 +569,50 @@
           <div id="ann-status" class="status-msg" role="status"></div>
         </div>
 
+        </section>
+
+        <!-- עוזר AI -->
+        <section data-page="ai" id="page-ai" role="tabpanel" aria-labelledby="tab-ai" class="hidden">
+          <div class="card">
+            <h3>עוזר למידה (Gemini)</h3>
+            <p class="sub">העוזר מייעץ למשתמשות מה ללמוד היום ואיך הכי קל להתקדם במשימה. הוא עובד דרך מפתחות Gemini API שמכניסים כאן בלבד. המפתחות נשמרים בשרת, ומשתמשות לא רואות אותם אף פעם.</p>
+            <div class="toggle-row">
+              <input type="checkbox" id="ai-enabled" />
+              <label for="ai-enabled" style="margin: 0; color: var(--text)">העוזר פעיל למשתמשות</label>
+            </div>
+            <div class="ai-admin-grid">
+              <div>
+                <label for="ai-limit">מכסת בקשות ליום לכל משתמשת</label>
+                <input type="number" id="ai-limit" min="1" max="500" value="30" />
+              </div>
+              <div>
+                <label for="ai-model">מודל Gemini</label>
+                <input type="text" id="ai-model" dir="ltr" placeholder="gemini-3.5-flash-lite" maxlength="60" />
+              </div>
+            </div>
+            <button class="small" id="ai-save">שמירת ההגדרות</button>
+            <div class="status-msg" id="ai-status" role="status"></div>
+            <p class="sub" id="ai-usage" style="margin: 10px 0 0"></p>
+          </div>
+
+          <div class="card">
+            <h3>מפתחות Gemini API</h3>
+            <p class="sub">כשמוסיפים מפתח, השרת שולח ל-Gemini הודעת בדיקה קצרה ומחכה לתשובה. רק מפתח שענה נכנס לרשימת המפתחות המאושרים. אפשר להוסיף כמה מפתחות: העוזר מחלק ביניהם את הבקשות, ועובר למפתח הבא אם אחד עמוס.
+              מפתח חינמי יוצרים ב-<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>.</p>
+            <form id="ai-key-form" class="ai-key-form" autocomplete="off">
+              <div>
+                <label for="ai-key-label">שם למפתח (לא חובה)</label>
+                <input type="text" id="ai-key-label" maxlength="40" placeholder="לדוגמה: המפתח של איתמר" />
+              </div>
+              <div class="grow">
+                <label for="ai-key-value">מפתח API</label>
+                <input type="password" id="ai-key-value" dir="ltr" placeholder="AIza..." autocomplete="new-password" spellcheck="false" />
+              </div>
+              <button type="submit" id="ai-key-add">בדיקה והוספה</button>
+            </form>
+            <div class="ai-key-result" id="ai-key-result" role="status" aria-live="polite"></div>
+            <div id="ai-keys-list" class="ai-keys-list"><div class="empty">טוען מפתחות…</div></div>
+          </div>
         </section>
 
         <!-- פניות מהמשתמשות -->
@@ -902,7 +991,164 @@
       if (savedPage && document.querySelector(`[data-page="${savedPage}"]`)) showPage(savedPage);
 
       /* ==================== טעינת נתונים ==================== */
+      /* ==================== עוזר AI: הפעלה, מכסה ושימוש היום ==================== */
+      /* ==================== עוזר AI: הגדרות ומפתחות Gemini ====================
+         המפתחות מנוהלים רק דרך פונקציית השרת aiKeysAdmin: היא בודקת כל מפתח מול Gemini
+         לפני שמירה, ומחזירה לכאן רק מפתח מוסתר. */
+      const DEFAULT_AI_MODEL = "gemini-3.5-flash-lite";
+      let aiKeys = [];
+      let keysFn = null;
+      async function keysCall(data) {
+        if (!keysFn) {
+          const f = await import("https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js");
+          const { app } = await import("./firebase-config.js");
+          keysFn = f.httpsCallable(f.getFunctions(app, "europe-west1"), "aiKeysAdmin", { timeout: 70000 });
+        }
+        const res = await keysFn(data);
+        return res.data;
+      }
+      const okKeys = () => aiKeys.filter((k) => k.status === "ok").length;
+
+      function updateAiBadge() {
+        const on = $("ai-enabled").checked;
+        $("nav-ai-state").textContent = on ? (okKeys() ? "פעיל" : "חסר מפתח") : "כבוי";
+      }
+
+      async function loadAiSettings() {
+        try {
+          const s = await getDoc(doc(db, "settings", "ai"));
+          const d = s.exists() ? s.data() : {};
+          $("ai-enabled").checked = d.enabled === true;
+          $("ai-limit").value = d.dailyLimit || 30;
+          $("ai-model").value = d.model || "";
+          updateAiBadge();
+          const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+          const u = await getDocs(query(collection(db, "aiUsage"), where("day", "==", day)));
+          let n = 0;
+          u.forEach((x) => (n += Number(x.data().count) || 0));
+          $("ai-usage").textContent = u.size ? `היום: ${n} בקשות מ-${u.size} משתמשות.` : "היום עוד לא היו בקשות לעוזר.";
+        } catch (e) {
+          console.warn("AI settings load:", e);
+          $("ai-usage").textContent = "";
+        }
+        loadKeys();
+      }
+
+      function renderKeys() {
+        const box = $("ai-keys-list");
+        if (!aiKeys.length) {
+          box.innerHTML = '<div class="empty">עדיין אין מפתחות. הוסיפי מפתח למעלה כדי שהעוזר יוכל לעבוד.</div>';
+          updateAiBadge();
+          return;
+        }
+        box.innerHTML = aiKeys
+          .map((k) => {
+            const pill = k.status === "ok"
+              ? (k.cooling ? '<span class="pill amber">מאושר · עמוס כרגע</span>' : '<span class="pill green">מאושר</span>')
+              : '<span class="pill pink">לא עובד</span>';
+            return `<div class="ai-key-row">
+              <div class="k-main">
+                <b>${escapeHtml(k.label || "מפתח ללא שם")} ${pill}</b>
+                <code>${escapeHtml(k.masked)}</code>
+                <div class="k-meta">נוסף: ${fmtDT(k.addedAt ? new Date(k.addedAt) : null)} · נבדק: ${fmtDT(k.lastCheckedAt ? new Date(k.lastCheckedAt) : null)} · שימושים: ${Number(k.uses) || 0}</div>
+                ${k.lastError ? `<div class="k-err">${escapeHtml(k.lastError)}</div>` : ""}
+              </div>
+              <div class="k-actions">
+                <button class="secondary small" data-key-test="${escapeHtml(k.id)}">בדיקה חוזרת</button>
+                <button class="secondary small danger" data-key-del="${escapeHtml(k.id)}" aria-label="הסרת המפתח ${escapeHtml(k.label || k.masked)}">הסרה</button>
+              </div>
+            </div>`;
+          })
+          .join("");
+        updateAiBadge();
+      }
+
+      function keyResult(kind, html) {
+        $("ai-key-result").innerHTML = `<div class="kr-box ${kind}">${html}</div>`;
+      }
+
+      async function loadKeys() {
+        try {
+          const r = await keysCall({ action: "list" });
+          aiKeys = r.keys || [];
+          if (!$("ai-model").value) $("ai-model").placeholder = r.model || DEFAULT_AI_MODEL;
+          renderKeys();
+        } catch (e) {
+          console.warn("AI keys load:", e);
+          const missing = /not-found|internal/.test(String(e?.code || ""));
+          $("ai-keys-list").innerHTML = `<div class="empty">${missing
+            ? "פונקציית השרת של העוזר עוד לא פורסמה. הריצי: firebase deploy --only functions"
+            : "לא הצלחנו לטעון את המפתחות. בדקי את החיבור ונסי לרענן."}</div>`;
+        }
+      }
+
+      $("ai-key-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const key = $("ai-key-value").value.trim();
+        if (!key) return keyResult("err", "הדביקי מפתח API.");
+        const btn = $("ai-key-add");
+        btn.disabled = true;
+        keyResult("wait", "שולחת ל-Gemini הודעת בדיקה קצרה ומחכה לתשובה…");
+        try {
+          const r = await keysCall({ action: "add", key, label: $("ai-key-label").value.trim() });
+          aiKeys = r.keys || aiKeys;
+          renderKeys();
+          if (r.ok) {
+            $("ai-key-value").value = "";
+            $("ai-key-label").value = "";
+            keyResult("ok", `<b>המפתח אושר ונוסף לרשימה ✓</b><br>Gemini ענה: "${escapeHtml(r.reply || "")}".${$("ai-enabled").checked ? "" : " עכשיו אפשר לסמן \"העוזר פעיל\" ולשמור."}`);
+          } else {
+            keyResult("err", `<b>המפתח לא נוסף.</b><br>${escapeHtml(r.reason || "סיבה לא ידועה.")}`);
+          }
+        } catch (err) {
+          keyResult("err", `<b>הבדיקה לא הצליחה.</b><br>${escapeHtml(err?.message || "בדקי את החיבור ונסי שוב.")}`);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      $("ai-keys-list").addEventListener("click", async (e) => {
+        const t = e.target.closest("[data-key-test], [data-key-del]");
+        if (!t) return;
+        const id = t.dataset.keyTest || t.dataset.keyDel;
+        const k = aiKeys.find((x) => x.id === id);
+        if (t.dataset.keyDel && !confirm(`להסיר את המפתח "${k?.label || k?.masked || ""}"?`)) return;
+        t.disabled = true;
+        keyResult("wait", t.dataset.keyTest ? "בודקת את המפתח מול Gemini…" : "מסירה…");
+        try {
+          const r = await keysCall({ action: t.dataset.keyTest ? "test" : "remove", id });
+          aiKeys = r.keys || aiKeys;
+          renderKeys();
+          if (t.dataset.keyDel) keyResult("ok", "המפתח הוסר.");
+          else if (r.ok) keyResult("ok", `<b>המפתח עובד ✓</b> Gemini ענה: "${escapeHtml(r.reply || "")}"`);
+          else keyResult("err", `<b>המפתח לא עובד כרגע.</b><br>${escapeHtml(r.reason || "")}`);
+        } catch (err) {
+          keyResult("err", escapeHtml(err?.message || "הפעולה נכשלה."));
+          t.disabled = false;
+        }
+      });
+
+      $("ai-save").addEventListener("click", async () => {
+        const st = $("ai-status");
+        const dailyLimit = Math.min(500, Math.max(1, Math.round(Number($("ai-limit").value)) || 30));
+        const model = $("ai-model").value.trim();
+        if (model && !/^[a-z0-9.\-]{3,60}$/i.test(model)) return setStatus(st, "שם המודל לא תקין (למשל gemini-3.5-flash-lite).", "error");
+        try {
+          await setDoc(doc(db, "settings", "ai"), { enabled: $("ai-enabled").checked, dailyLimit, model, updatedAt: serverTimestamp() }, { merge: true });
+          updateAiBadge();
+          if ($("ai-enabled").checked && !okKeys()) {
+            setStatus(st, "נשמר. שימי לב: אין עדיין מפתח מאושר, אז העוזר לא יופיע למשתמשות עד שתוסיפי מפתח.", "error");
+          } else {
+            setStatus(st, $("ai-enabled").checked ? "העוזר פעיל. הוא יופיע אצל המשתמשות תוך כמה שניות." : "העוזר כבוי.", "ok");
+          }
+          if (model) loadKeys();
+        } catch (e) {
+          setStatus(st, "השמירה נכשלה. בדקי את חוקי Firestore.", "error");
+        }
+      });
+
       async function loadDashboardData() {
+        loadAiSettings();
         await Promise.all([loadAnnouncement(), loadUsers(), loadEvents()]);
         watchFeedback();
         renderStats();
@@ -1453,6 +1699,66 @@
       });
 
       /* ==================== הודעה גלובלית ==================== */
+      /* ---- טיוטה מוכנה: הודעה על כל השדרוגים. נטענת לטופס בלבד; נשלחת רק כשלוחצים "שליחת הודעה" ---- */
+      function upgradeDraft(withAi) {
+        const ai = withAi
+          ? [
+              "",
+              "## עוזרת למידה חכמה",
+              "- מציעה **מה ללמוד היום** ובאיזה סדר, לפי המשימות והמבחנים הקרובים",
+              "- מראה **איך הכי קל להתקדם** במשימה: מפרקת אותה לצעדים קטנים ואומרת מאיפה להתחיל",
+              "- עונה על **שאלות בחומר** ומכינה **כרטיסיות חזרה** מסיכום שמדביקים",
+              "",
+              "נמצאת בתפריט, ב\"עוזר למידה\", וליד כל משימה (✦).",
+            ]
+          : [];
+        return [
+          "שמחות לספר שמתכנן הלימודים עבר שדרוג גדול, כדי שיהיה לך קל ונעים יותר ללמוד. הנה מה חדש:",
+          "",
+          "## עיצוב ונוחות",
+          "- **עיצוב חדש ונקי**, עם גופן חדש ומצב לילה נעים לעיניים",
+          "- **כל ההגדרות במקום אחד**: צבע, גופן, גודל טקסט, התראות וטיימר (בתפריט ← הגדרות)",
+          "- **התראות שעובדות** על סיום הטיימר, על אירועים ומבחנים, ועל הודעות מאיתנו",
+          "",
+          "## לימוד וארגון",
+          "- **תכנון לקראת מבחן**: כותבים תאריך ופרקים, והמשימות מתחלקות לבד בין הימים (בלי שבת)",
+          "- **כרטיסיות חזרה** שחוזרות בדיוק כשצריך לחזור עליהן",
+          "- **סיכום שבועי** שמגיע לתיבת ההודעות בתחילת כל שבוע",
+          "- **ייצוא ליומן**: אפשר להוסיף את המבחנים והאירועים ליומן Google או לטלפון",
+          "- **תזכורת גלישה** במחשב: תזכורת עדינה לחזור ללמוד (בהגדרות)",
+          "",
+          "## ביחד עם הקבוצה",
+          "- **צ'אט** בין חברות הקבוצה",
+          "- **חדר לימוד משותף**: טיימר אחד לכולן, ורואים מי לומדת עכשיו",
+          "- **יעד שבועי** משותף לקבוצה",
+          "- **שיתוף מסך** עם הקבוצה, או עם קוד לכל חברה",
+          "- **לא להפריע**: בזמן שהטיימר רץ הצ'אט שקט, ובסוף מקבלים סיכום",
+          ...ai,
+          "",
+          "## התחברות",
+          "- אפשר להתחבר גם **באימייל וסיסמה**",
+          "- אם ההתחברות נתקעת בגלל סינון (כמו נטפרי), במסך ההתחברות יש הסבר מה לבקש מהסינון",
+          "",
+          "> יש שאלה, תקלה או רעיון? כתבי לנו ב\"הודעות מהניהול\". אנחנו קוראות הכול.",
+          "",
+          "בהצלחה רבה בלימודים!",
+        ].join("\n");
+      }
+      $("draft-upgrade")?.addEventListener("click", () => {
+        const hasContent = $("ann-title").value.trim() || $("ann-text").value.trim();
+        if (hasContent && !confirm("להחליף את מה שכתוב עכשיו בטיוטת הודעת השדרוג?")) return;
+        const withAi = $("ai-enabled")?.checked && okKeys() > 0;
+        $("ann-title").value = "מתכנן הלימודים התחדש!";
+        $("ann-text").value = upgradeDraft(withAi);
+        updateAnnouncementPreview();
+        setStatus(
+          $("ann-status"),
+          `הטיוטה נטענה${withAi ? "" : " (בלי הפסקה על העוזר, כי הוא עדיין לא פעיל)"}. אפשר לערוך, ולשלוח מתי שתרצי. כדי לשלוח: לסמן "הודעה פעילה" וללחוץ "שליחת הודעה".`,
+          "ok",
+        );
+        $("ann-text").focus();
+      });
+
       $("ann-title")?.addEventListener("input", updateAnnouncementPreview);
       $("ann-text")?.addEventListener("input", updateAnnouncementPreview);
       updateAnnouncementPreview();

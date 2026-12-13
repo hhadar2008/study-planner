@@ -1,35 +1,40 @@
-/* ==================== עוזר AI למתכנן הלימודים ====================
-   פונקציה אחת מסוג Callable: aiAssist.
-   - רק למשתמשות מחוברות, ורק כשהמנהלת הפעילה את העוזר (settings/ai.enabled).
-   - מכסה יומית לכל משתמשת (settings/ai.dailyLimit, ברירת מחדל 30), נספרת ב-aiUsage/{uid}.
-   - מפתח ה-API נשמר כסוד בשרת ולא מגיע לדפדפן אף פעם.
+/* ==================== עוזר הלמידה (Gemini) ====================
+   שתי פונקציות מסוג Callable:
 
-   הגדרה חד-פעמית (מתוך תיקיית הפרויקט):
-     firebase functions:secrets:set AI_API_KEY
-   ספק ומודל (לא חובה), בקובץ functions/.env:
-     AI_PROVIDER=gemini            (או anthropic)
-     AI_MODEL=gemini-3.5-flash-lite (ריק = ברירת המחדל של הספק)
-*/
+   aiAssist      לכל משתמשת מחוברת (כשהעוזר מופעל):
+                 "מה ללמוד היום", "איך הכי קל להתקדם במשימה", שאלה על החומר, כרטיסיות.
+   aiKeysAdmin   רק למנהלת: הוספה, בדיקה והסרה של מפתחות Gemini API.
+
+   איך עובדים המפתחות:
+   - מכניסים מפתח רק דרך לוח הבקרה. לפני שהוא נשמר, השרת שולח ל-Gemini הודעת בדיקה קצרה
+     ומחכה לתשובה. אם הגיעה תשובה, המפתח נכנס לרשימת המפתחות המאושרים.
+     אם לא, הוא לא נשמר, והמנהלת מקבלת הסבר בעברית למה.
+   - אפשר כמה מפתחות. כל בקשה בוחרת מפתח מאושר; אם הוא חסום/נגמרה לו המכסה, עוברים לבא בתור.
+   - המפתחות שמורים ב-aiKeys/{id}. רק השרת והמנהלת יכולים לגשת לשם (חוקי Firestore),
+     והם לא נשלחים לדפדפן של המשתמשות אף פעם. ללוח הבקרה חוזר רק מפתח מוסתר (AIza…AbCd).
+
+   הגדרות (לוח הבקרה ← עוזר AI, נשמר ב-settings/ai):
+   enabled, dailyLimit (בקשות ליום לכל משתמשת), model (ברירת מחדל gemini-3.5-flash-lite) */
 
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
-const { defineSecret, defineString } = require("firebase-functions/params");
 const { logger } = require("firebase-functions/v2");
 const admin = require("firebase-admin");
+const crypto = require("crypto");
 
-const AI_API_KEY = defineSecret("AI_API_KEY");
-const AI_PROVIDER = defineString("AI_PROVIDER", { default: "gemini" });
-const AI_MODEL = defineString("AI_MODEL", { default: "" });
-
-const DEFAULT_MODELS = { gemini: "gemini-3.5-flash-lite", anthropic: "claude-haiku-5-5" };
+// אותה רשימה כמו isAdmin() ב-firestore.rules. לעדכן בשני המקומות.
+const ADMIN_UIDS = ["Nki2VD3YWQROSr1RPFKLIWvgk7H3", "kAdIgbvdAQYXDERGaOagPOZTLTu1"];
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const MAX_KEYS = 20;
 const TZ = "Asia/Jerusalem";
 const db = () => admin.firestore();
+const OPTS = { region: "europe-west1", timeoutSeconds: 60, memory: "256MiB", maxInstances: 5 };
 
 /* ---------- הנחיות קבועות לעוזר ---------- */
 const SYSTEM = `את "עוזרת הלמידה" של אתר מתכנן הלימודים, אתר לתלמידות.
 כללים:
 - כותבת בעברית, בפנייה בלשון נקבה, בשפה נקייה, מכבדת וחמה, בלי סלנג גס.
 - התוכן מתאים לציבור שומר תורה ומצוות: צנוע, ללא תכנים לא ראויים, ללא התייחסות לתרבות חילונית לא רלוונטית.
-- עוזרת רק בנושאי לימוד, ארגון זמן, משימות והתמדה. אם שואלים על משהו אחר, מחזירה בעדינות לנושא הלימודים.
+- עוזרת רק בנושאי לימוד, ארגון זמן, משימות והתמדה, בתוך מה שהאתר עושה. אם שואלים על משהו אחר, מחזירה בעדינות לנושא הלימודים.
 - לא פוסקת הלכה למעשה. שאלה הלכתית מעשית: מפנה בנימוס לרב או למורה.
 - לא ממציאה מקורות, ציטוטים או עובדות. אם לא בטוחה, אומרת זאת בפשטות.
 - קצרה וברורה. מעדיפה צעדים קטנים ומעשיים.
@@ -38,6 +43,8 @@ const SYSTEM = `את "עוזרת הלמידה" של אתר מתכנן הלימו
 /* ---------- עזרים ---------- */
 const str = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const longStr = (v, max) => String(v ?? "").replace(/\r\n?/g, "\n").trim().slice(0, max);
+const hashKey = (k) => crypto.createHash("sha256").update(k).digest("hex");
+const maskKey = (k) => (k.length > 10 ? `${k.slice(0, 4)}…${k.slice(-4)}` : "••••");
 function todayIL() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
@@ -45,7 +52,12 @@ function todayIL() {
 async function aiSettings() {
   const s = await db().collection("settings").doc("ai").get();
   const d = s.exists ? s.data() : {};
-  return { enabled: d.enabled === true, dailyLimit: Math.min(500, Math.max(1, Number(d.dailyLimit) || 30)) };
+  const model = String(d.model || "").trim();
+  return {
+    enabled: d.enabled === true,
+    dailyLimit: Math.min(500, Math.max(1, Number(d.dailyLimit) || 30)),
+    model: /^[a-z0-9.\-]{3,60}$/i.test(model) ? model : DEFAULT_MODEL,
+  };
 }
 
 /** מגדיל את מונה השימוש היומי, ומחזיר כמה נשארו. זורק שגיאה אם המכסה נגמרה. */
@@ -67,51 +79,131 @@ async function takeQuota(uid, limit) {
   });
 }
 
-/* ---------- קריאה למודל ---------- */
-async function callModel({ prompt, json, maxTokens }) {
-  const provider = (AI_PROVIDER.value() || "gemini").toLowerCase();
-  const model = AI_MODEL.value() || DEFAULT_MODELS[provider] || DEFAULT_MODELS.gemini;
-  const key = AI_API_KEY.value();
-  if (!key) throw new HttpsError("failed-precondition", "העוזר עוד לא הוגדר (חסר מפתח API).");
+/* ---------- Gemini: בקשה אחת עם מפתח אחד ---------- */
+async function geminiRequest(key, model, body, timeoutMs = 45000) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 45000);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    if (provider === "anthropic") {
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
         method: "POST",
         signal: ctrl.signal,
-        headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-        body: JSON.stringify({
-          model,
-          max_tokens: maxTokens,
-          system: SYSTEM + (json ? "\nהחזירי JSON תקין בלבד, בלי טקסט לפניו או אחריו ובלי ```." : ""),
-          messages: [{ role: "user", content: prompt }],
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(`anthropic ${res.status}: ${data?.error?.message || ""}`);
-      return (data.content || []).map((c) => c.text || "").join("");
-    }
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const res = await fetch(url, {
-      method: "POST",
-      signal: ctrl.signal,
-      headers: { "content-type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          maxOutputTokens: maxTokens,
-          ...(json ? { responseMimeType: "application/json" } : {}),
-        },
-      }),
-    });
+        headers: { "content-type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify(body),
+      },
+    );
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(`gemini ${res.status}: ${data?.error?.message || ""}`);
-    return (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+    return { status: res.status, data };
+  } catch (err) {
+    return { status: 0, data: {}, network: err?.name === "AbortError" ? "timeout" : "network" };
   } finally {
     clearTimeout(timer);
   }
+}
+
+const textOf = (data) => (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+
+/** הסבר בעברית למה מפתח/בקשה נכשלו. kind: invalid | denied | quota | model | region | blocked | network | server */
+function explainError(r, model) {
+  const st = r.status;
+  const e = r.data?.error || {};
+  const msg = String(e.message || "");
+  const reasons = JSON.stringify(e.details || []);
+  if (r.network === "timeout") return { kind: "network", text: "Gemini לא ענה בזמן (יותר מ-45 שניות). נסי שוב בעוד רגע." };
+  if (r.network) return { kind: "network", text: "לא הצלחנו להגיע לשרת של Gemini. נסי שוב בעוד רגע." };
+  if (/API_KEY_INVALID|API key not valid|API key expired/i.test(reasons + msg)) {
+    return { kind: "invalid", text: "המפתח לא תקין או שפג תוקפו. ודאי שהעתקת אותו במלואו מ-Google AI Studio (מתחיל ב-AIza)." };
+  }
+  if (/location is not supported/i.test(msg)) {
+    return { kind: "region", text: "Gemini API לא זמין באזור של השרת. (אפשר להעביר את הפונקציות לאזור us-central1.)" };
+  }
+  if (st === 400 && /model/i.test(msg)) return { kind: "model", text: `המודל "${model}" לא קיים או לא נתמך. בדקי את שם המודל בהגדרות העוזר.` };
+  if (st === 400) return { kind: "invalid", text: `הבקשה נדחתה: ${msg.slice(0, 160) || "מפתח או הגדרה לא תקינים"}.` };
+  if (st === 401 || st === 403) {
+    if (/SERVICE_DISABLED|has not been used|is disabled/i.test(reasons + msg)) {
+      return { kind: "denied", text: "ה-Generative Language API לא מופעל בפרויקט של המפתח. צרי מפתח חדש ב-Google AI Studio, או הפעילי את ה-API בפרויקט." };
+    }
+    if (/referer|referrer|ip address|restricted/i.test(msg)) {
+      return { kind: "denied", text: "המפתח מוגבל לאתרים או לכתובות מסוימים, ולכן השרת לא יכול להשתמש בו. צרי מפתח בלי הגבלת אתרים (או עם הגבלה ל-Generative Language API בלבד)." };
+    }
+    return { kind: "denied", text: "למפתח אין הרשאה להשתמש ב-Gemini API." };
+  }
+  if (st === 404) return { kind: "model", text: `המודל "${model}" לא נמצא. ייתכן שהוחלף בגרסה חדשה; עדכני את שם המודל בהגדרות העוזר.` };
+  if (st === 429) return { kind: "quota", text: "המכסה של המפתח נגמרה כרגע (יותר מדי בקשות). אפשר לנסות שוב מאוחר יותר, או להוסיף מפתח נוסף." };
+  if (st >= 500) return { kind: "server", text: "ל-Gemini יש תקלה זמנית. נסי שוב בעוד כמה דקות." };
+  return { kind: "server", text: `תשובה לא צפויה מ-Gemini (קוד ${st}).` };
+}
+
+/** הודעת בדיקה קצרה: האם המפתח עובד עם המודל */
+async function testKey(key, model) {
+  const r = await geminiRequest(
+    key,
+    model,
+    {
+      contents: [{ role: "user", parts: [{ text: "בדיקת חיבור. עני במילה אחת בלבד: תקין" }] }],
+      generationConfig: { maxOutputTokens: 512 },
+    },
+    30000,
+  );
+  if (r.status === 200 && Array.isArray(r.data?.candidates)) {
+    return { ok: true, reply: str(textOf(r.data), 60) || "(התקבלה תשובה)" };
+  }
+  return { ok: false, ...explainError(r, model) };
+}
+
+/* ---------- מאגר המפתחות המאושרים ---------- */
+// settings/ai.ready: דגל ציבורי (בלי המפתחות עצמם) שאומר לאתר אם יש מפתח מאושר אחד לפחות
+async function refreshReady() {
+  const n = (await db().collection("aiKeys").where("status", "==", "ok").get()).size;
+  await db().collection("settings").doc("ai").set({ ready: n > 0, readyKeys: n }, { merge: true });
+  return n;
+}
+
+let keyCache = { at: 0, list: [] };
+async function approvedKeys() {
+  if (Date.now() - keyCache.at < 60000) return keyCache.list;
+  const snap = await db().collection("aiKeys").where("status", "==", "ok").get();
+  keyCache = { at: Date.now(), list: snap.docs.map((d) => ({ id: d.id, key: d.data().key, cooldownUntil: d.data().cooldownUntil || 0 })) };
+  return keyCache.list;
+}
+
+async function callModel({ prompt, json, maxTokens, model }) {
+  const keys = (await approvedKeys()).filter((k) => k.key && k.cooldownUntil < Date.now());
+  if (!keys.length) throw new HttpsError("failed-precondition", "העוזר עוד לא הוגדר, או שכל המפתחות עמוסים כרגע. נסי שוב מאוחר יותר.");
+  // מתחילים ממפתח אקראי, כדי לחלק את העומס בין המפתחות
+  const start = Math.floor(Math.random() * keys.length);
+  const body = {
+    systemInstruction: { parts: [{ text: SYSTEM }] },
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig: { maxOutputTokens: maxTokens, ...(json ? { responseMimeType: "application/json" } : {}) },
+  };
+  let last = null;
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[(start + i) % keys.length];
+    const r = await geminiRequest(k.key, model, body);
+    if (r.status === 200) {
+      db().collection("aiKeys").doc(k.id).update({ uses: admin.firestore.FieldValue.increment(1), lastUsedAt: Date.now() }).catch(() => {});
+      const text = textOf(r.data);
+      if (!text) throw new HttpsError("internal", "העוזר לא החזיר תשובה לשאלה הזו. נסי לנסח אחרת.");
+      return text;
+    }
+    last = explainError(r, model);
+    const ref = db().collection("aiKeys").doc(k.id);
+    if (last.kind === "quota") {
+      k.cooldownUntil = Date.now() + 5 * 60000;
+      ref.update({ cooldownUntil: k.cooldownUntil, lastError: last.text }).catch(() => {});
+    } else if (last.kind === "invalid" || last.kind === "denied") {
+      // מפתח שהפסיק לעבוד יוצא מהרשימה המאושרת, והמנהלת רואה למה
+      await ref.update({ status: "failed", lastError: last.text, lastCheckedAt: Date.now() }).catch(() => {});
+      keyCache.at = 0;
+      refreshReady().catch(() => {});
+    } else if (last.kind === "model" || last.kind === "region") {
+      break; // לא תלוי במפתח: אין טעם לנסות מפתחות אחרים
+    }
+    logger.warn("Gemini key failed", k.id, r.status, last.kind);
+  }
+  throw new HttpsError("unavailable", last?.kind === "quota" ? "העוזר עמוס כרגע. נסי שוב בעוד כמה דקות." : "העוזר לא זמין כרגע. נסי שוב בעוד רגע.");
 }
 
 function parseJson(text) {
@@ -131,8 +223,8 @@ function parseJson(text) {
 
 /* ---------- המצבים ---------- */
 const MODES = {
-  // סידור היום: באיזה סדר לעשות את המשימות, ומה המוקד
-  async plan_day(input) {
+  // מה ללמוד היום: באיזה סדר, כמה זמן, ומה המוקד
+  async plan_day(input, model) {
     const tasks = (Array.isArray(input.tasks) ? input.tasks : []).slice(0, 30).map((t) => ({
       id: str(t.id, 40),
       title: str(t.title, 120),
@@ -146,13 +238,13 @@ const MODES = {
       type: str(e.type, 20),
       inDays: Math.max(0, Math.min(60, Number(e.inDays) || 0)),
     }));
-    const prompt = `תעזרי לי לסדר את היום. השעה עכשיו בערך ${str(input.time, 10)}, ונשארו לי בערך ${Math.max(0, Math.min(16, Number(input.hoursLeft) || 0))} שעות לימוד.
+    const prompt = `תעזרי לי להחליט מה ללמוד היום ובאיזה סדר. השעה עכשיו בערך ${str(input.time, 10)}, ונשארו לי בערך ${Math.max(0, Math.min(16, Number(input.hoursLeft) || 0))} שעות לימוד.
 המשימות הפתוחות (JSON): ${JSON.stringify(tasks)}
-אירועים קרובים (JSON): ${JSON.stringify(events)}
+אירועים ומבחנים קרובים (JSON): ${JSON.stringify(events)}
 החזירי JSON במבנה:
-{"order":[{"id":"...","why":"משפט קצר למה במקום הזה","minutes":מספר}],"focusId":"id של המשימה המרכזית","tips":["עד 3 טיפים קצרים"],"note":"משפט עידוד קצר"}
-כללים: כל id חייב להיות מהרשימה, כל משימה פעם אחת. משימות דחופות לפני מבחנים קרובים קודם. לסירוגין בין קשה לקל. לשלב הפסקה.`;
-    const out = parseJson(await callModel({ prompt, json: true, maxTokens: 1200 }));
+{"order":[{"id":"...","why":"משפט קצר למה במקום הזה","minutes":מספר}],"focusId":"id של המשימה הכי חשובה להיום","tips":["עד 3 טיפים קצרים"],"note":"משפט עידוד קצר"}
+כללים: כל id חייב להיות מהרשימה, כל משימה פעם אחת. מה שקשור למבחן קרוב קודם. לסירוגין בין קשה לקל. אם אין מספיק זמן לכל המשימות, לשים בסוף את מה שאפשר לדחות.`;
+    const out = parseJson(await callModel({ prompt, json: true, maxTokens: 2048, model }));
     const ids = new Set(tasks.map((t) => t.id));
     const seen = new Set();
     const order = (Array.isArray(out.order) ? out.order : [])
@@ -167,23 +259,24 @@ const MODES = {
     };
   },
 
-  // פירוק משימה לצעדים קטנים
-  async breakdown(input) {
+  // איך הכי קל להתקדם במשימה: צעדים קטנים + הצעד הכי קל להתחלה
+  async breakdown(input, model) {
     const title = str(input.title, 160);
     if (!title) throw new HttpsError("invalid-argument", "חסר שם משימה.");
     const existing = (Array.isArray(input.existing) ? input.existing : []).slice(0, 20).map((s) => str(s, 100));
-    const prompt = `פרקי את המשימה הבאה לצעדים קטנים ומעשיים (כל צעד 10 עד 30 דקות, מתחיל בפועל, עד 10 מילים).
+    const prompt = `איך הכי קל להתקדם במשימה הזו? פרקי אותה לצעדים קטנים ומעשיים (כל צעד 10 עד 30 דקות, מתחיל בפועל, עד 10 מילים).
 משימה: "${title}" (קטגוריה: ${str(input.category, 20) || "לימוד"})
 ${existing.length ? `צעדים שכבר קיימים (לא לחזור עליהם): ${JSON.stringify(existing)}` : ""}
-החזירי JSON: {"steps":["...","..."],"tip":"טיפ אחד קצר להתחלה"}. בין 3 ל-7 צעדים.`;
-    const out = parseJson(await callModel({ prompt, json: true, maxTokens: 700 }));
+החזירי JSON: {"steps":["...","..."],"easiest":מספר הצעד (מ-0) שהכי קל להתחיל בו עכשיו,"tip":"משפט אחד: איך להתחיל בלי להתקע"}. בין 3 ל-7 צעדים.`;
+    const out = parseJson(await callModel({ prompt, json: true, maxTokens: 1200, model }));
     const steps = (Array.isArray(out.steps) ? out.steps : []).map((s) => str(s, 100)).filter(Boolean).slice(0, 8);
     if (!steps.length) throw new HttpsError("internal", "לא התקבלו צעדים. נסי שוב.");
-    return { steps, tip: str(out.tip, 200) };
+    const easiest = Number.isInteger(out.easiest) && out.easiest >= 0 && out.easiest < steps.length ? out.easiest : 0;
+    return { steps, easiest, tip: str(out.tip, 200) };
   },
 
-  // שאלה על החומר (תשובה בטקסט מעוצב פשוט)
-  async ask(input) {
+  // שאלה על החומר
+  async ask(input, model) {
     const question = longStr(input.question, 1500);
     if (!question) throw new HttpsError("invalid-argument", "כתבי שאלה.");
     const material = longStr(input.material, 8000);
@@ -195,14 +288,13 @@ ${existing.length ? `צעדים שכבר קיימים (לא לחזור עליה�
       history.length ? `השיחה עד עכשיו:\n${history.map((h) => `${h.role}: ${h.text}`).join("\n")}\n\n` : ""
     }השאלה: ${question}
 
-ענִי בעברית, ממוקד וברור. אפשר להשתמש בעיצוב פשוט: כותרות (##), **הדגשה**, רשימות (- או 1.). בלי טבלאות ובלי HTML.
+עני בעברית, ממוקד וברור. אפשר עיצוב פשוט: כותרות (##), **הדגשה**, רשימות (- או 1.). בלי טבלאות ובלי HTML.
 אם יש חומר מודבק, התבססי עליו בלבד ואל תוסיפי עובדות שלא מופיעות בו בלי לציין זאת.`;
-    const text = longStr(await callModel({ prompt, json: false, maxTokens: 1500 }), 8000);
-    return { text };
+    return { text: longStr(await callModel({ prompt, json: false, maxTokens: 2500, model }), 8000) };
   },
 
-  // יצירת כרטיסיות חזרה מחומר
-  async flashcards(input) {
+  // כרטיסיות חזרה מחומר
+  async flashcards(input, model) {
     const material = longStr(input.material, 8000);
     if (material.length < 30) throw new HttpsError("invalid-argument", "הדביקי קצת יותר חומר (לפחות כמה משפטים).");
     const count = Math.max(3, Math.min(20, Math.round(Number(input.count) || 8)));
@@ -211,7 +303,7 @@ ${existing.length ? `צעדים שכבר קיימים (לא לחזור עליה�
 ${material}
 """
 החזירי JSON: {"cards":[{"front":"...","back":"..."}]}`;
-    const out = parseJson(await callModel({ prompt, json: true, maxTokens: 2000 }));
+    const out = parseJson(await callModel({ prompt, json: true, maxTokens: 3000, model }));
     const cards = (Array.isArray(out.cards) ? out.cards : [])
       .map((c) => ({ front: str(c?.front, 300), back: str(c?.back, 500) }))
       .filter((c) => c.front && c.back)
@@ -221,28 +313,115 @@ ${material}
   },
 };
 
-exports._test = { MODES, parseJson };
+exports._test = { MODES, parseJson, explainError, testKey, maskKey };
 
-exports.aiAssist = onCall(
-  { secrets: [AI_API_KEY], region: "europe-west1", timeoutSeconds: 60, memory: "256MiB", maxInstances: 5 },
-  async (req) => {
-    if (!req.auth) throw new HttpsError("unauthenticated", "צריך להתחבר כדי להשתמש בעוזר.");
-    const mode = String(req.data?.mode || "");
-    if (!MODES[mode]) throw new HttpsError("invalid-argument", "בקשה לא מוכרת.");
-    const settings = await aiSettings();
-    if (!settings.enabled) throw new HttpsError("failed-precondition", "העוזר כבוי כרגע.");
-    const remaining = await takeQuota(req.auth.uid, settings.dailyLimit);
-    try {
-      const result = await MODES[mode](req.data?.input || {});
-      return { ok: true, remaining, ...result };
-    } catch (err) {
-      // בקשה שנכשלה לא נספרת במכסה
-      await db().collection("aiUsage").doc(req.auth.uid)
-        .update({ count: admin.firestore.FieldValue.increment(-1) })
-        .catch(() => {});
-      if (err instanceof HttpsError) throw err;
-      logger.error("aiAssist failed", mode, err?.message);
-      throw new HttpsError("unavailable", "העוזר לא זמין כרגע. נסי שוב בעוד רגע.");
+/* ==================== למשתמשות: aiAssist ==================== */
+exports.aiAssist = onCall(OPTS, async (req) => {
+  if (!req.auth) throw new HttpsError("unauthenticated", "צריך להתחבר כדי להשתמש בעוזר.");
+  const mode = String(req.data?.mode || "");
+  if (!MODES[mode]) throw new HttpsError("invalid-argument", "בקשה לא מוכרת.");
+  const settings = await aiSettings();
+  if (!settings.enabled) throw new HttpsError("failed-precondition", "העוזר כבוי כרגע.");
+  const remaining = await takeQuota(req.auth.uid, settings.dailyLimit);
+  try {
+    const result = await MODES[mode](req.data?.input || {}, settings.model);
+    return { ok: true, remaining, ...result };
+  } catch (err) {
+    // בקשה שנכשלה לא נספרת במכסה
+    await db().collection("aiUsage").doc(req.auth.uid)
+      .update({ count: admin.firestore.FieldValue.increment(-1) })
+      .catch(() => {});
+    if (err instanceof HttpsError) throw err;
+    logger.error("aiAssist failed", mode, err?.message);
+    throw new HttpsError("unavailable", "העוזר לא זמין כרגע. נסי שוב בעוד רגע.");
+  }
+});
+
+/* ==================== למנהלת בלבד: aiKeysAdmin ==================== */
+function publicKey(d) {
+  const x = d.data();
+  return {
+    id: d.id,
+    label: x.label || "",
+    masked: x.masked || "••••",
+    status: x.status || "failed",
+    lastError: x.lastError || "",
+    lastReply: x.lastReply || "",
+    addedAt: x.addedAt || 0,
+    lastCheckedAt: x.lastCheckedAt || 0,
+    lastUsedAt: x.lastUsedAt || 0,
+    uses: x.uses || 0,
+    cooling: (x.cooldownUntil || 0) > Date.now(),
+  };
+}
+async function listKeys() {
+  const snap = await db().collection("aiKeys").orderBy("addedAt", "asc").get();
+  return snap.docs.map(publicKey);
+}
+
+exports.aiKeysAdmin = onCall(OPTS, async (req) => {
+  if (!req.auth || !ADMIN_UIDS.includes(req.auth.uid)) {
+    throw new HttpsError("permission-denied", "רק המנהלת יכולה לנהל את מפתחות העוזר.");
+  }
+  const action = String(req.data?.action || "list");
+  const { model } = await aiSettings();
+
+  if (action === "list") return { keys: await listKeys(), model };
+
+  if (action === "add") {
+    const key = String(req.data?.key || "").trim();
+    const label = str(req.data?.label, 40);
+    if (!/^[A-Za-z0-9_\-]{20,200}$/.test(key)) {
+      return { ok: false, reason: "זה לא נראה כמו מפתח API. מפתח של Gemini מתחיל בדרך כלל ב-AIza, בלי רווחים.", keys: await listKeys() };
     }
-  },
-);
+    const hash = hashKey(key);
+    const all = await db().collection("aiKeys").get();
+    if (all.docs.some((d) => d.data().hash === hash)) {
+      return { ok: false, reason: "המפתח הזה כבר נמצא ברשימה.", keys: await listKeys() };
+    }
+    if (all.size >= MAX_KEYS) return { ok: false, reason: `אפשר לשמור עד ${MAX_KEYS} מפתחות. הסירי מפתח ישן קודם.`, keys: await listKeys() };
+    const t = await testKey(key, model);
+    if (!t.ok) return { ok: false, reason: t.text, kind: t.kind, keys: await listKeys() };
+    const ref = await db().collection("aiKeys").add({
+      key,
+      hash,
+      masked: maskKey(key),
+      label,
+      status: "ok",
+      lastError: "",
+      lastReply: t.reply,
+      addedAt: Date.now(),
+      lastCheckedAt: Date.now(),
+      addedBy: req.auth.uid,
+      uses: 0,
+    });
+    keyCache.at = 0;
+    await refreshReady();
+    return { ok: true, id: ref.id, reply: t.reply, keys: await listKeys() };
+  }
+
+  const id = str(req.data?.id, 60);
+  if (!id) throw new HttpsError("invalid-argument", "חסר מזהה מפתח.");
+  const ref = db().collection("aiKeys").doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) return { ok: false, reason: "המפתח לא נמצא.", keys: await listKeys() };
+
+  if (action === "remove") {
+    await ref.delete();
+    keyCache.at = 0;
+    await refreshReady();
+    return { ok: true, keys: await listKeys() };
+  }
+  if (action === "test") {
+    const t = await testKey(snap.data().key, model);
+    await ref.update(
+      t.ok
+        ? { status: "ok", lastError: "", lastReply: t.reply, lastCheckedAt: Date.now(), cooldownUntil: 0 }
+        : { status: "failed", lastError: t.text, lastCheckedAt: Date.now() },
+    );
+    keyCache.at = 0;
+    await refreshReady();
+    return { ok: t.ok, reason: t.ok ? "" : t.text, reply: t.reply || "", keys: await listKeys() };
+  }
+  throw new HttpsError("invalid-argument", "פעולה לא מוכרת.");
+});

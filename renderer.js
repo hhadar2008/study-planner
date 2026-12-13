@@ -20,6 +20,7 @@ import {
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { getPrefs, setPrefs, applyTheme, resolveDark } from "./prefs.js";
+import { noteAuthFailure, recentAuthFailures, clearAuthFailures, showLoginTrouble } from "./auth-help.js";
 import { notify, chime, requestNotifPermission, notifPermission } from "./notify.js";
 
 const STORAGE_KEY = "study_planner_pwa_v1";
@@ -421,13 +422,17 @@ async function handleGoogleAuthClick() {
   if (!(await googleAuthReachable())) {
     setAuthButtonsBusy(false);
     showGuestOption(
-      "נראה שהרשת או הסינון שלך (למשל נטפרי) חוסמים את שירותי ההתחברות של Google. אפשר לבקש מהסינון לפתוח אותם, או להמשיך עכשיו בלי התחברות.",
+      "נראה שהרשת או הסינון שלך (למשל נטפרי) חוסמים את שירותי ההתחברות של Google. אפשר להתחבר באימייל וסיסמה, לבקש מהסינון לפתוח את הכתובות, או להמשיך בלי התחברות.",
     );
+    noteAuthFailure("unreachable");
+    showLoginTrouble(true);
     return;
   }
 
+  const popupStarted = Date.now();
   try {
     const res = await signInWithPopup(auth, googleProvider);
+    clearAuthFailures();
     const label = res.user.email || res.user.displayName || "משתמשת Google";
     await logActivity("התחברות עם Google", label, res.user.uid);
     showToast(
@@ -440,9 +445,24 @@ async function handleGoogleAuthClick() {
       code === "auth/popup-closed-by-user" ||
       code === "auth/cancelled-popup-request"
     ) {
+      // חלון שנסגר אחרי זמן ארוך = כנראה הוצג בו דף חסימה של הסינון
+      if (code === "auth/popup-closed-by-user" && Date.now() - popupStarted > 8000) {
+        noteAuthFailure("popup-closed");
+      }
       return;
     }
-    // אם הדפדפן או מצב אפליקציה מותקנת (PWA) חוסמים חלון קופץ -> עוברים אוטומטית ל-Redirect
+    // אם הדפדפן או מצב אפליקציה מותקנת (PWA) חוסמים חלון קופץ -> עוברים ל-Redirect.
+    // אבל רק אם לא נכשלה כבר הפניה לאחרונה: אחרת זו בדיוק לולאת "נטען-מתרענן-חוזר להתחברות".
+    if (
+      (code === "auth/popup-blocked" ||
+        code === "auth/operation-not-supported-in-this-environment" ||
+        code === "auth/web-storage-unsupported") &&
+      recentAuthFailures() > 0
+    ) {
+      noteAuthFailure(code);
+      showLoginTrouble(true);
+      return;
+    }
     if (
       code === "auth/popup-blocked" ||
       code === "auth/operation-not-supported-in-this-environment" ||
@@ -471,6 +491,9 @@ async function handleGoogleAuthClick() {
     const errText = `${messages[code] || "שגיאה בהתחברות עם Google"} [${code}]`;
     showToast(errText, "i-lock");
     showGuestOption(errText);
+    if (code === "auth/network-request-failed" || code === "auth/internal-error" || code === "unknown") {
+      noteAuthFailure(code);
+    }
     console.error("Google sign-in error:", err);
   } finally {
     setAuthButtonsBusy(false);
@@ -483,6 +506,7 @@ async function handleGoogleAuthClick() {
     const res = await getRedirectResult(auth);
     localStorage.removeItem(REDIRECT_FLAG);
     if (res?.user) {
+      clearAuthFailures();
       const label = res.user.email || res.user.displayName || "משתמשת Google";
       await logActivity("התחברות עם Google", label, res.user.uid);
       showToast(
@@ -496,14 +520,16 @@ async function handleGoogleAuthClick() {
       await auth.authStateReady?.();
       if (!auth.currentUser) {
         const msg =
-          "ההתחברות לא הושלמה (הדפדפן חסם את החזרה מ-Google). נסי שוב. אם זה חוזר, פתחי את האתר ישירות ב-Chrome/Safari ולא מקישור בתוך אפליקציה.";
+          "ההתחברות עם Google לא הושלמה. אם יש לך סינון (כמו נטפרי), כנראה שכתובת ההתחברות חסומה. אפשר להתחבר באימייל וסיסמה, או לראות למטה מה לבקש מהסינון.";
         showGuestOption(msg);
-        showToast("ההתחברות לא הושלמה, נסי שוב", "i-lock");
+        noteAuthFailure("redirect-returned-empty");
+        showLoginTrouble(true);
       }
     }
   } catch (err) {
     localStorage.removeItem(REDIRECT_FLAG);
     if (err && err.code !== "auth/popup-closed-by-user") {
+      noteAuthFailure(err.code || "redirect-error");
       console.error("Redirect auth error:", err);
       if ($("gateError")) {
         $("gateError").textContent =
@@ -513,8 +539,11 @@ async function handleGoogleAuthClick() {
   }
 })();
 
-$("btnGoogleAuth")?.addEventListener("click", handleGoogleAuthClick);
-$("btnGoogleAuthTop")?.addEventListener("click", handleGoogleAuthClick);
+// מהסרגל: מחוברת = התנתקות; לא מחוברת = מסך ההתחברות המלא (Google, אימייל, עזרה בסינון)
+const sideAuthClick = () =>
+  auth.currentUser ? handleGoogleAuthClick() : window.__authHelp?.openLoginGate();
+$("btnGoogleAuth")?.addEventListener("click", sideAuthClick);
+$("btnGoogleAuthTop")?.addEventListener("click", sideAuthClick);
 $("btnGateGoogle")?.addEventListener("click", handleGoogleAuthClick);
 
 async function registerUser(user) {
@@ -1309,6 +1338,7 @@ const authCheckTimeout = setTimeout(() => {
 }, redirectPending ? 20000 : 4500);
 
 function updateLoginGate(user) {
+  if (user) clearAuthFailures();
   authResolved = true;
   clearTimeout(authCheckTimeout);
   const gate = $("loginGate");
@@ -2320,6 +2350,7 @@ function renderDailyView() {
           </div>
           <div class="task-actions">
             <button class="icon-btn star ${task.isTopPriority ? "active" : ""}" data-action="star" data-id="${task.id}" title="סמני כמשימה המרכזית להיום">${icon("i-star")}</button>
+            <button class="icon-btn ai-only" data-action="ai-breakdown" data-id="${task.id}" title="איך הכי קל להתקדם? (עוזר)" aria-label="איך הכי קל להתקדם במשימה, עם העוזר">${icon("i-sparkles")}</button>
             <button class="icon-btn" data-action="edit-task" data-id="${task.id}" title="עריכת משימה">${icon("i-pen")}</button>
             <button class="icon-btn" data-action="tunnel" data-id="${task.id}" title="מצב מנהרה">${icon("i-target")}</button>
             <button class="icon-btn danger" data-action="delete-task" data-id="${task.id}" title="מחיקת משימה">${icon("i-trash")}</button>
@@ -3755,6 +3786,48 @@ window.__sp = {
       if (!Array.isArray(appData.events)) appData.events = [];
       appData.events.push({ id: uid(), repeat: "none", remind: 1, notes: "", ...ev });
     },
+    // הוספת צעדים קטנים למשימה קיימת (עוזר AI)
+    addSubtasks: (key, taskId, titles) => {
+      const rec = getDayRecord(key);
+      const task = rec.tasks.find((t) => t.id === taskId);
+      if (!task) return 0;
+      task.subtasks = task.subtasks || [];
+      const have = new Set(task.subtasks.map((s) => s.title.trim()));
+      let n = 0;
+      titles.forEach((t) => {
+        const title = String(t).trim().slice(0, 120);
+        if (!title || have.has(title)) return;
+        task.subtasks.push({ id: uid(), title, done: false });
+        n++;
+      });
+      if (n) {
+        task.done = false;
+        task.updatedAt = Date.now();
+        rec.updatedAt = Date.now();
+        syncTaskAwards(task, rec);
+      }
+      return n;
+    },
+    // סידור מחדש של משימות היום והגדרת המשימה המרכזית (עוזר AI)
+    applyOrder: (key, ids, focusId) => {
+      const rec = getDayRecord(key);
+      const pos = new Map(ids.map((id, i) => [id, i]));
+      rec.tasks.sort((a, b) => (pos.has(a.id) ? pos.get(a.id) : 999) - (pos.has(b.id) ? pos.get(b.id) : 999));
+      if (focusId) rec.tasks.forEach((t) => (t.isTopPriority = t.id === focusId));
+      rec.tasks.forEach((t) => (t.updatedAt = Date.now()));
+      rec.updatedAt = Date.now();
+    },
+    dayTasks: (key) =>
+      (appData.days[key]?.tasks || []).map((t) => ({
+        id: t.id,
+        title: t.title,
+        category: t.category || "study",
+        done: calculateTaskProgress(t) === 100,
+        steps: (t.subtasks || []).length,
+        stepsDone: (t.subtasks || []).filter((s) => s.done).length,
+        subtasks: (t.subtasks || []).map((s) => s.title),
+      })),
+    selectedKey: () => formatDateKey(selectedDate),
     commit: () => {
       persist();
       renderAll();

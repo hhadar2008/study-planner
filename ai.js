@@ -34,7 +34,8 @@ function setAvailable() {
 onSnapshot(
   doc(db, "settings", "ai"),
   (s) => {
-    enabled = s.exists() && s.data().enabled === true;
+    // מופיע רק כשהמנהלת הפעילה אותו וגם יש מפתח Gemini מאושר אחד לפחות
+    enabled = s.exists() && s.data().enabled === true && s.data().ready !== false;
     setAvailable();
   },
   () => {
@@ -94,7 +95,7 @@ function ensureDrawer() {
     </div>
     <div class="ai-tabs" role="tablist" aria-label="כלי העוזר">
       ${[
-        ["plan", "סידור היום"],
+        ["plan", "מה ללמוד היום"],
         ["ask", "שאלה על החומר"],
         ["cards", "כרטיסיות מחומר"],
       ]
@@ -147,8 +148,8 @@ function openTasks() {
 function planIntro() {
   const { tasks } = openTasks();
   return `<div class="ai-card">
-    <h3>סידור היום</h3>
-    <p class="subtitle">העוזר יציע באיזה סדר לעשות את ${tasks.length} המשימות הפתוחות, כמה זמן לכל אחת, ומה המוקד המרכזי. מבחנים קרובים נלקחים בחשבון.</p>
+    <h3>מה ללמוד היום?</h3>
+    <p class="subtitle">העוזר יציע במה להתחיל מתוך ${tasks.length} המשימות הפתוחות, באיזה סדר, כמה זמן לכל אחת, ומה הכי חשוב היום. מבחנים קרובים נלקחים בחשבון.</p>
     <label class="ai-label" for="aiHours">כמה שעות לימוד נשארו לך היום?</label>
     <input type="number" id="aiHours" min="0.5" max="14" step="0.5" value="3" class="ai-input-num" />
     <button type="button" class="btn btn-dark" data-ai="plan" ${tasks.length ? "" : "disabled"}>${icon("i-sparkles")} הצעה לסידור</button>
@@ -178,7 +179,7 @@ async function runPlan() {
     });
     const byId = new Map(tasks.map((t) => [t.id, t]));
     out.innerHTML = `<div class="ai-card ai-result">
-      <h3>הסדר המוצע</h3>
+      <h3>ההצעה להיום</h3>
       <ol class="ai-order">${r.order
         .map(
           (o) => `<li class="${o.id === r.focusId ? "is-focus" : ""}">
@@ -220,7 +221,7 @@ function ensureModal() {
   el.id = "aiModal";
   el.innerHTML = `<div class="modal-card ai-modal-card" role="dialog" aria-modal="true" aria-labelledby="aiModalTitle">
     <div class="modal-header">
-      <div><span class="drawer-kicker">${icon("i-sparkles")} עוזר למידה</span><h2 id="aiModalTitle">פירוק לצעדים קטנים</h2></div>
+      <div><span class="drawer-kicker">${icon("i-sparkles")} עוזר למידה</span><h2 id="aiModalTitle">איך הכי קל להתקדם?</h2></div>
       <button type="button" class="btn btn-icon" data-ai="close-modal" aria-label="סגירה">${icon("i-x")}</button>
     </div>
     <div id="aiModalBody" aria-live="polite"></div>
@@ -242,14 +243,16 @@ async function runBreakdown(taskId) {
   ensureModal();
   const body = $("aiModalBody");
   $("aiModal").classList.remove("hidden");
-  body.innerHTML = `<p class="ai-task-name" dir="auto">${esc(task.title)}</p>${loading("מפרקת לצעדים…")}`;
+  body.innerHTML = `<p class="ai-task-name" dir="auto">${esc(task.title)}</p>${loading("חושבת איך הכי קל להתקדם…")}`;
   try {
     const r = await call("breakdown", { title: task.title, category: task.category, existing: task.subtasks });
     body.innerHTML = `<p class="ai-task-name" dir="auto">${esc(task.title)}</p>
       <fieldset class="ai-steps"><legend class="sr-only">צעדים מוצעים</legend>
         ${r.steps
           .map(
-            (s, i) => `<label class="ai-step"><input type="checkbox" checked data-step="${i}" /><span dir="auto">${esc(s)}</span></label>`,
+            (s, i) => `<label class="ai-step ${i === r.easiest ? "is-easiest" : ""}"><input type="checkbox" checked data-step="${i}" /><span dir="auto">${esc(s)}${
+              i === r.easiest ? ' <em class="ai-easy-tag">הכי קל להתחיל כאן</em>' : ""
+            }</span></label>`,
           )
           .join("")}
       </fieldset>
