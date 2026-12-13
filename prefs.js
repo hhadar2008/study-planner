@@ -5,13 +5,6 @@ const KEY = "sp_prefs_v1";
 
 export const DEFAULT_PREFS = {
   theme: "auto", // light | dark | auto
-  // מראה (מערכת עיצוב v2)
-  accent: "indigo", // indigo | blue | teal | violet | rose | graphite
-  font: "heebo", // heebo | assistant | rubik | plex | system
-  textSize: "normal", // small | normal | large | xlarge
-  corners: "soft", // sharp | soft | round
-  density: "comfortable", // comfortable | compact
-  background: "subtle", // subtle | plain
   notifTimer: true, // סיום טיימר והפסקות
   notifEncourage: true, // עידוד כל כמה דקות
   notifEvents: true, // תזכורות לאירועים
@@ -52,37 +45,7 @@ export function resolveDark(theme = getPrefs().theme) {
   return Boolean(media?.matches);
 }
 
-/* ==================== מראה: צבע, גופן, גודל, פינות, צפיפות, רקע ==================== */
-export const FONT_URLS = {
-  heebo: "https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap",
-  assistant: "https://fonts.googleapis.com/css2?family=Assistant:wght@400;500;600;700;800&display=swap",
-  rubik: "https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap",
-  plex: "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600;700&display=swap",
-};
-
-export function loadFont(name) {
-  const url = FONT_URLS[name];
-  if (!url || document.querySelector(`link[data-font="${name}"]`)) return;
-  const l = document.createElement("link");
-  l.rel = "stylesheet";
-  l.href = url;
-  l.dataset.font = name;
-  document.head.appendChild(l);
-}
-
-export function applyAppearance(p = getPrefs()) {
-  const root = document.documentElement;
-  root.dataset.accent = p.accent || "indigo";
-  root.dataset.font = p.font || "heebo";
-  root.dataset.text = p.textSize || "normal";
-  root.dataset.corners = p.corners || "soft";
-  root.dataset.density = p.density || "comfortable";
-  root.dataset.bg = p.background || "subtle";
-  loadFont(root.dataset.font);
-}
-
 export function applyTheme(theme = getPrefs().theme) {
-  applyAppearance();
   const dark = resolveDark(theme);
   document.documentElement.classList.toggle("dark", dark);
   document.body?.classList.toggle("dark", dark);

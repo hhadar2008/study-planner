@@ -207,6 +207,3 @@ exports.morningReminders = onSchedule({ schedule: "every day 07:30", timeZone: T
     }
   }
 });
-
-/* ---------- עוזר AI (ראו functions/ai.js) ---------- */
-exports.aiAssist = require("./ai").aiAssist;

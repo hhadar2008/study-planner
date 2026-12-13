@@ -49,8 +49,7 @@ service cloud.firestore {
               && itemId.matches('ann_.*')
               && request.resource.data.type == 'announcement'
               && request.resource.data.status == 'unread'
-              && request.resource.data.keys().hasOnly(['type', 'title', 'text', 'status', 'annId', 'createdAt'])
-              && (!('title' in request.resource.data) || (request.resource.data.title is string && request.resource.data.title.size() <= 120)))
+              && request.resource.data.keys().hasOnly(['type', 'text', 'status', 'annId', 'createdAt']))
           || (isOwner(userId)
               && itemId.matches('wk_.*')
               && request.resource.data.type == 'weekly'
