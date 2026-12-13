@@ -93,6 +93,7 @@ let appData = {
   pointsByDay: {},
   focus: {},
   rewards: [],
+  events: [],
   lastCat: "study",
   lastActive: null,
 };
@@ -700,6 +701,14 @@ async function pullFromCloud(user) {
         appData.parkingLot = mergeParkingList(appData.parkingLot, c.parkingLot);
       }
 
+      if (Array.isArray(c.events)) {
+        const known = new Set((appData.events || []).map((e) => e.id));
+        appData.events = [
+          ...(appData.events || []),
+          ...c.events.filter((e) => e && !known.has(e.id)),
+        ];
+      }
+
       if (!hadLocalTasks && typeof c.darkMode === "boolean") {
         appData.darkMode = c.darkMode;
       }
@@ -779,6 +788,9 @@ function startCloudListeners(user) {
         }
         if (Array.isArray(c.parkingLot)) {
           appData.parkingLot = c.parkingLot;
+        }
+        if (Array.isArray(c.events)) {
+          appData.events = c.events;
         }
         if (typeof c.darkMode === "boolean") {
           appData.darkMode = c.darkMode;
@@ -901,6 +913,7 @@ async function syncToCloud() {
           tasksDone,
           pointsLog: appData.pointsLog.slice(0, 50),
           rewards: appData.rewards || [],
+          events: appData.events || [],
           parkingLot: appData.parkingLot || [],
           darkMode: Boolean(appData.darkMode),
           lastCat: appData.lastCat || "study",
@@ -1316,6 +1329,7 @@ function loadData() {
         pointsByDay: p.pointsByDay || {},
         focus: p.focus || {},
         rewards: p.rewards || [],
+        events: Array.isArray(p.events) ? p.events : [],
         lastCat: p.lastCat || "study",
         lastActive: p.lastActive || null,
       };
@@ -1945,6 +1959,7 @@ function renderAllInner() {
   renderGreeting();
   renderDailyView();
   renderYearlyView();
+  renderEvents();
   renderWeeklyView();
   renderRewardsView();
   renderParkingLot();
@@ -2321,6 +2336,237 @@ $("editTaskForm").addEventListener("submit", (e) => {
   showToast("המשימה עודכנה", "i-check");
 });
 
+/* ==================== אירועים חשובים ==================== */
+const EVENT_TYPES = {
+  exam: { label: "מבחן", color: "#e5484d" },
+  final: { label: "מבחן מסכם", color: "#c2410c" },
+  birthday: { label: "יום הולדת", color: "#d6409f" },
+  wedding: { label: "חתונה", color: "#7c3aed" },
+  family: { label: "אירוע משפחתי", color: "#0e9f6e" },
+  other: { label: "אחר", color: "#3b82f6" },
+};
+const REMIND_OPTIONS = [
+  [0, "ביום האירוע בלבד"],
+  [1, "גם יום לפני"],
+  [3, "גם 3 ימים לפני"],
+  [7, "גם שבוע לפני"],
+];
+const NOTIFIED_KEY = "sp_event_notified";
+let editingEventId = null;
+
+function parseDateKey(key) {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+function addDaysTo(date, n) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + n);
+}
+function occurrenceInYear(ev, year) {
+  const [, m, d] = ev.date.split("-").map(Number);
+  const day = Math.min(d, new Date(year, m, 0).getDate()); // 29.2 -> 28.2 בשנה רגילה
+  return new Date(year, m - 1, day);
+}
+function eventOccursOn(ev, key) {
+  if (!ev || !ev.date) return false;
+  if (ev.date === key) return true;
+  if (ev.repeat !== "yearly") return false;
+  const y = Number(key.slice(0, 4));
+  if (y <= Number(ev.date.slice(0, 4))) return false;
+  return formatDateKey(occurrenceInYear(ev, y)) === key;
+}
+function eventsOnDay(key) {
+  return (appData.events || []).filter((ev) => eventOccursOn(ev, key));
+}
+function nextOccurrence(ev, from) {
+  const start = parseDateKey(ev.date);
+  if (ev.repeat !== "yearly") return start >= from ? start : null;
+  for (let y = Math.max(from.getFullYear(), start.getFullYear()); y <= from.getFullYear() + 1; y++) {
+    const occ = y === start.getFullYear() ? start : occurrenceInYear(ev, y);
+    if (occ >= from) return occ;
+  }
+  return null;
+}
+function daysUntilLabel(date) {
+  const today = parseDateKey(formatDateKey(new Date()));
+  const n = Math.round((date - today) / 86400000);
+  if (n === 0) return "היום";
+  if (n === 1) return "מחר";
+  return `בעוד ${n} ימים`;
+}
+
+function renderEvents() {
+  const list = $("eventsList");
+  if (list) {
+    const today = parseDateKey(formatDateKey(new Date()));
+    const upcoming = (appData.events || [])
+      .map((ev) => ({ ev, date: nextOccurrence(ev, today) }))
+      .filter((x) => x.date)
+      .sort((a, b) => a.date - b.date)
+      .slice(0, 15);
+    list.innerHTML = upcoming.length
+      ? upcoming
+          .map(({ ev, date }) => {
+            const t = EVENT_TYPES[ev.type] || EVENT_TYPES.other;
+            return `<button type="button" class="event-row" style="--ev:${t.color}" data-event-id="${escapeHtml(ev.id)}">
+              <span class="event-bar"></span>
+              <span class="event-main"><b>${escapeHtml(ev.title)}</b>
+                <small>${t.label} · יום ${HEBREW_DAYS[date.getDay()]}, ${date.getDate()} ב${HEBREW_MONTHS[date.getMonth()]} ${date.getFullYear()}${ev.repeat === "yearly" ? " · חוזר כל שנה" : ""}</small>
+                ${ev.notes ? `<small class="event-notes">${escapeHtml(ev.notes)}</small>` : ""}
+              </span>
+              <span class="event-when">${daysUntilLabel(date)}</span>
+            </button>`;
+          })
+          .join("")
+      : '<p class="subtitle">עדיין אין אירועים. הוסיפי מבחן, יום הולדת או חתונה, ותקבלי תזכורת.</p>';
+  }
+  const box = $("dayEvents");
+  if (box) {
+    const key = formatDateKey(selectedDate);
+    const evs = eventsOnDay(key);
+    box.classList.toggle("hidden", !evs.length);
+    box.innerHTML = evs
+      .map((ev) => {
+        const t = EVENT_TYPES[ev.type] || EVENT_TYPES.other;
+        return `<button type="button" class="event-chip" style="--ev:${t.color}" data-event-id="${escapeHtml(ev.id)}">${icon("i-bell")}<b>${escapeHtml(ev.title)}</b><span>${t.label}</span></button>`;
+      })
+      .join("");
+  }
+}
+
+function openEventModal(id = null, presetKey = null) {
+  const ev = id ? (appData.events || []).find((e) => e.id === id) : null;
+  editingEventId = ev ? ev.id : null;
+  $("eventModalTitle").textContent = ev ? "עריכת אירוע" : "אירוע חדש";
+  $("eventTitle").value = ev?.title || "";
+  $("eventType").innerHTML = Object.entries(EVENT_TYPES)
+    .map(([k, t]) => `<option value="${k}">${t.label}</option>`)
+    .join("");
+  $("eventType").value = ev?.type || "exam";
+  $("eventDate").value = ev?.date || presetKey || formatDateKey(selectedDate);
+  $("eventRepeat").checked = ev ? ev.repeat === "yearly" : false;
+  $("eventRemind").innerHTML = REMIND_OPTIONS.map(
+    ([v, l]) => `<option value="${v}">${l}</option>`,
+  ).join("");
+  $("eventRemind").value = String(ev?.remind ?? 1);
+  $("eventNotes").value = ev?.notes || "";
+  $("btnDeleteEvent").classList.toggle("hidden", !ev);
+  $("eventModal").classList.remove("hidden");
+  setTimeout(() => $("eventTitle").focus(), 50);
+}
+function closeEventModal() {
+  $("eventModal").classList.add("hidden");
+  editingEventId = null;
+}
+
+$("eventType").addEventListener("change", () => {
+  if (!editingEventId && $("eventType").value === "birthday") {
+    $("eventRepeat").checked = true;
+  }
+});
+$("btnAddEvent")?.addEventListener("click", () => openEventModal());
+$("btnAddEventDaily")?.addEventListener("click", () =>
+  openEventModal(null, formatDateKey(selectedDate)),
+);
+$("btnCloseEvent").addEventListener("click", closeEventModal);
+$("btnCancelEvent").addEventListener("click", closeEventModal);
+$("eventModal").addEventListener("mousedown", (e) => {
+  if (e.target === $("eventModal")) closeEventModal();
+});
+["eventsList", "dayEvents"].forEach((id) =>
+  $(id)?.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-event-id]");
+    if (el) openEventModal(el.dataset.eventId);
+  }),
+);
+
+$("eventForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const title = $("eventTitle").value.trim().slice(0, 80);
+  const date = $("eventDate").value;
+  if (!title || !date) return;
+  const data = {
+    title,
+    type: $("eventType").value,
+    date,
+    repeat: $("eventRepeat").checked ? "yearly" : "none",
+    remind: Number($("eventRemind").value) || 0,
+    notes: $("eventNotes").value.trim().slice(0, 140),
+  };
+  if (!Array.isArray(appData.events)) appData.events = [];
+  if (editingEventId) {
+    appData.events = appData.events.map((ev) =>
+      ev.id === editingEventId ? { ...ev, ...data } : ev,
+    );
+  } else {
+    appData.events.push({ id: uid(), ...data });
+  }
+  persist();
+  closeEventModal();
+  renderAll();
+  showToast("האירוע נשמר", "i-check");
+  if ("Notification" in window && Notification.permission === "default") {
+    Notification.requestPermission();
+  }
+  checkEventReminders();
+});
+
+$("btnDeleteEvent").addEventListener("click", () => {
+  if (!editingEventId || !confirm("למחוק את האירוע?")) return;
+  appData.events = appData.events.filter((ev) => ev.id !== editingEventId);
+  persist();
+  closeEventModal();
+  renderAll();
+});
+
+/* תזכורות: מופיעות כשהאפליקציה פתוחה (הודעה בתוך האפליקציה + התראת דפדפן אם אושרה) */
+function loadNotified() {
+  try {
+    return JSON.parse(localStorage.getItem(NOTIFIED_KEY) || "{}");
+  } catch (_) {
+    return {};
+  }
+}
+function checkEventReminders() {
+  if (!Array.isArray(appData.events) || !appData.events.length) return;
+  const today = parseDateKey(formatDateKey(new Date()));
+  const notified = loadNotified();
+  let changed = false;
+  appData.events.forEach((ev) => {
+    const offsets = ev.remind > 0 ? [0, ev.remind] : [0];
+    offsets.forEach((off) => {
+      const target = formatDateKey(addDaysTo(today, off));
+      if (!eventOccursOn(ev, target)) return;
+      const k = `${ev.id}|${target}|${off}`;
+      if (notified[k]) return;
+      notified[k] = 1;
+      changed = true;
+      const label = (EVENT_TYPES[ev.type] || EVENT_TYPES.other).label;
+      const msg =
+        off === 0
+          ? `היום: ${ev.title}`
+          : off === 1
+            ? `מחר: ${ev.title}`
+            : `בעוד ${off} ימים: ${ev.title}`;
+      showToast(msg, "i-bell");
+      sendBrowserNotification(label, msg);
+    });
+  });
+  if (changed) {
+    const limit = formatDateKey(addDaysTo(today, -30));
+    Object.keys(notified).forEach((k) => {
+      if (k.split("|")[1] < limit) delete notified[k];
+    });
+    try {
+      localStorage.setItem(NOTIFIED_KEY, JSON.stringify(notified));
+    } catch (_) {}
+  }
+}
+setInterval(checkEventReminders, 60000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") checkEventReminders();
+});
+setTimeout(checkEventReminders, 3000);
+
 function renderYearlyView() {
   $("yearTitle").textContent = selectedYear;
   const now = new Date();
@@ -2343,7 +2589,11 @@ function renderYearlyView() {
         cls = allDone ? "has-done" : "has-active";
         dot = `<span class="day-dot ${allDone ? "dot-done" : "dot-active"}"></span>`;
       }
-      cells += `<button class="day-cell ${cls} ${key === todayKey ? "today" : ""}" data-date="${key}"><span>${day}</span>${dot}</button>`;
+      const evs = eventsOnDay(key);
+      const evAttr = evs.length
+        ? ` style="--ev:${EVENT_TYPES[evs[0].type]?.color || "#3b82f6"}" title="${escapeHtml(evs.map((e) => e.title).join(" · "))}"`
+        : "";
+      cells += `<button class="day-cell ${cls} ${evs.length ? "has-event" : ""} ${key === todayKey ? "today" : ""}" data-date="${key}"${evAttr}><span>${day}</span>${dot}</button>`;
     }
     const isCurrent =
       selectedYear === now.getFullYear() && monthIdx === now.getMonth();
