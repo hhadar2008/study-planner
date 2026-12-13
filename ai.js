@@ -1,447 +1,438 @@
-import { app, auth, db } from "./firebase-config.js";
-import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
-import { doc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-import { renderMessage, escapeHtml as esc } from "./msgformat.js";
+/* ==================== עוזר הלמידה (Gemini) ====================
+   שתי פונקציות מסוג Callable:
 
-/* ==================== עוזר הלמידה (AI) ====================
-   ארבעה כלים, כולם דרך פונקציית השרת aiAssist (המפתח לא נמצא בדפדפן):
-   1. סידור היום: באיזה סדר לעשות את המשימות, ומה המוקד המרכזי.
-   2. פירוק משימה לצעדים קטנים (כפתור ✦ על כל משימה).
-   3. שאלה על החומר: הסבר, סיכום, שאלות תרגול (אפשר להדביק חומר).
-   4. כרטיסיות מחומר: יוצר כרטיסי חזרה ומוסיף לחפיסה.
-   העוזר מופיע רק כשהמנהלת הפעילה אותו (settings/ai.enabled), ורק למחוברות.
-   תשובות טקסט מוצגות דרך msgformat.js: HTML מבחוץ לעולם לא מורץ. */
+   aiAssist      לכל משתמשת מחוברת (כשהעוזר מופעל):
+                 "מה ללמוד היום", "איך הכי קל להתקדם במשימה", שאלה על החומר, כרטיסיות.
+   aiKeysAdmin   רק למנהלת: הוספה, בדיקה והסרה של מפתחות Gemini API.
 
-const $ = (id) => document.getElementById(id);
-const sp = () => window.__sp;
-const toast = (t, ic = "i-sparkles") => sp()?.showToast?.(t, ic);
-const icon = (n) => `<svg class="ic" aria-hidden="true"><use href="#${n}"/></svg>`;
+   איך עובדים המפתחות:
+   - מכניסים מפתח רק דרך לוח הבקרה. לפני שהוא נשמר, השרת שולח ל-Gemini הודעת בדיקה קצרה
+     ומחכה לתשובה. אם הגיעה תשובה, המפתח נכנס לרשימת המפתחות המאושרים.
+     אם לא, הוא לא נשמר, והמנהלת מקבלת הסבר בעברית למה.
+   - אפשר כמה מפתחות. כל בקשה בוחרת מפתח מאושר; אם הוא חסום/נגמרה לו המכסה, עוברים לבא בתור.
+   - המפתחות שמורים ב-aiKeys/{id}. רק השרת והמנהלת יכולים לגשת לשם (חוקי Firestore),
+     והם לא נשלחים לדפדפן של המשתמשות אף פעם. ללוח הבקרה חוזר רק מפתח מוסתר (למשל AQ.A…AbCd).
+   פורמט המפתחות: גוגל עוברת מהמפתחות הישנים (AIza...) למפתחות החדשים (AQ.Ab...),
+   שיש בהם גם נקודה. שני הסוגים נתמכים; המפתח נשלח בכותרת x-goog-api-key, שעובדת עם שניהם.
 
-let enabled = false;
-let user = null;
-let callFn = null;
-let remaining = null;
-let tab = "plan";
-let chat = []; // [{role:"user"|"assistant", text}]
-let lastFocus = null;
+   הגדרות (לוח הבקרה ← עוזר AI, נשמר ב-settings/ai):
+   enabled, dailyLimit (בקשות ליום לכל משתמשת), model (ברירת מחדל gemini-3.5-flash-lite) */
 
-/* ---------- זמינות ---------- */
-function setAvailable() {
-  const on = enabled && Boolean(user);
-  document.documentElement.classList.toggle("ai-on", on);
-  if (!on) closeDrawer();
-}
-onSnapshot(
-  doc(db, "settings", "ai"),
-  (s) => {
-    // מופיע רק כשהמנהלת הפעילה אותו וגם יש מפתח Gemini מאושר אחד לפחות
-    enabled = s.exists() && s.data().enabled === true && s.data().ready !== false;
-    setAvailable();
-  },
-  () => {
-    enabled = false;
-    setAvailable();
-  },
-);
-onAuthStateChanged(auth, (u) => {
-  user = u;
-  setAvailable();
-});
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { logger } = require("firebase-functions/v2");
+const admin = require("firebase-admin");
+const crypto = require("crypto");
 
-async function call(mode, input) {
-  if (!callFn) {
-    const f = await import("https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js");
-    callFn = f.httpsCallable(f.getFunctions(app, "europe-west1"), "aiAssist", { timeout: 70000 });
-  }
-  try {
-    const res = await callFn({ mode, input });
-    remaining = res.data?.remaining ?? remaining;
-    updateQuota();
-    return res.data;
-  } catch (err) {
-    const code = String(err?.code || "").replace("functions/", "");
-    const msg =
-      code === "resource-exhausted" || code === "failed-precondition" || code === "invalid-argument" || code === "unauthenticated"
-        ? err.message
-        : code === "not-found"
-          ? "העוזר עוד לא הותקן בשרת."
-          : "העוזר לא זמין כרגע. בדקי את החיבור ונסי שוב.";
-    throw new Error(msg);
-  }
+// אותה רשימה כמו isAdmin() ב-firestore.rules. לעדכן בשני המקומות.
+const ADMIN_UIDS = ["Nki2VD3YWQROSr1RPFKLIWvgk7H3", "kAdIgbvdAQYXDERGaOagPOZTLTu1"];
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const MAX_KEYS = 20;
+const TZ = "Asia/Jerusalem";
+const db = () => admin.firestore();
+const OPTS = { region: "europe-west1", timeoutSeconds: 60, memory: "256MiB", maxInstances: 5 };
+
+/* ---------- הנחיות קבועות לעוזר ---------- */
+const SYSTEM = `את "עוזרת הלמידה" של אתר מתכנן הלימודים, אתר לתלמידות.
+כללים:
+- כותבת בעברית, בפנייה בלשון נקבה, בשפה נקייה, מכבדת וחמה, בלי סלנג גס.
+- התוכן מתאים לציבור שומר תורה ומצוות: צנוע, ללא תכנים לא ראויים, ללא התייחסות לתרבות חילונית לא רלוונטית.
+- עוזרת רק בנושאי לימוד, ארגון זמן, משימות והתמדה, בתוך מה שהאתר עושה. אם שואלים על משהו אחר, מחזירה בעדינות לנושא הלימודים.
+- לא פוסקת הלכה למעשה. שאלה הלכתית מעשית: מפנה בנימוס לרב או למורה.
+- לא ממציאה מקורות, ציטוטים או עובדות. אם לא בטוחה, אומרת זאת בפשטות.
+- קצרה וברורה. מעדיפה צעדים קטנים ומעשיים.
+- לא מבקשת ולא שומרת פרטים אישיים.`;
+
+/* ---------- עזרים ---------- */
+const str = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+const longStr = (v, max) => String(v ?? "").replace(/\r\n?/g, "\n").trim().slice(0, max);
+const hashKey = (k) => crypto.createHash("sha256").update(k).digest("hex");
+const maskKey = (k) => (k.length > 10 ? `${k.slice(0, 4)}…${k.slice(-4)}` : "••••");
+function todayIL() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
 
-function updateQuota() {
-  const el = $("aiQuota");
-  if (el) el.textContent = remaining == null ? "" : `נשארו היום ${remaining} בקשות`;
+async function aiSettings() {
+  const s = await db().collection("settings").doc("ai").get();
+  const d = s.exists ? s.data() : {};
+  const model = String(d.model || "").trim();
+  return {
+    enabled: d.enabled === true,
+    dailyLimit: Math.min(500, Math.max(1, Number(d.dailyLimit) || 30)),
+    model: /^[a-z0-9.\-]{3,60}$/i.test(model) ? model : DEFAULT_MODEL,
+  };
 }
 
-/* ---------- מגירת העוזר ---------- */
-function ensureDrawer() {
-  if ($("aiDrawer")) return;
-  const el = document.createElement("aside");
-  el.id = "aiDrawer";
-  el.className = "parking-drawer ai-drawer hidden";
-  el.setAttribute("role", "dialog");
-  el.setAttribute("aria-modal", "false");
-  el.setAttribute("aria-labelledby", "aiTitle");
-  el.innerHTML = `
-    <div class="parking-header">
-      <div>
-        <span class="drawer-kicker">${icon("i-sparkles")} עוזר למידה</span>
-        <h2 id="aiTitle">העוזר שלי</h2>
-        <p class="subtitle">עזרה בסידור הזמן ובחומר. התשובות הן הצעה, ההחלטה שלך.</p>
-      </div>
-      <button class="btn btn-icon" id="btnCloseAi" aria-label="סגירת העוזר">${icon("i-x")}</button>
-    </div>
-    <div class="ai-tabs" role="tablist" aria-label="כלי העוזר">
-      ${[
-        ["plan", "מה ללמוד היום"],
-        ["ask", "שאלה על החומר"],
-        ["cards", "כרטיסיות מחומר"],
-      ]
-        .map(([id, l]) => `<button type="button" role="tab" class="ai-tab" data-ai-tab="${id}" aria-selected="false">${l}</button>`)
-        .join("")}
-    </div>
-    <div class="ai-body" id="aiBody" role="tabpanel"></div>
-    <p class="ai-privacy">${icon("i-lock")} הטקסט נשלח לעיבוד בשירות AI חיצוני. לא לכתוב פרטים אישיים. <span id="aiQuota"></span></p>`;
-  document.body.appendChild(el);
-}
-
-function openDrawer(which = tab) {
-  if (!enabled || !user) return toast("העוזר לא זמין כרגע", "i-lock");
-  ensureDrawer();
-  lastFocus = document.activeElement;
-  $("parkingDrawer")?.classList.add("hidden");
-  $("inboxDrawer")?.classList.add("hidden");
-  $("aiDrawer").classList.remove("hidden");
-  setTab(which);
-  updateQuota();
-}
-function closeDrawer() {
-  if (!$("aiDrawer") || $("aiDrawer").classList.contains("hidden")) return;
-  $("aiDrawer").classList.add("hidden");
-  if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
-}
-
-function setTab(id) {
-  tab = id;
-  document.querySelectorAll("[data-ai-tab]").forEach((b) => {
-    const on = b.dataset.aiTab === id;
-    b.classList.toggle("active", on);
-    b.setAttribute("aria-selected", String(on));
+/** מגדיל את מונה השימוש היומי, ומחזיר כמה נשארו. זורק שגיאה אם המכסה נגמרה. */
+async function takeQuota(uid, limit) {
+  const ref = db().collection("aiUsage").doc(uid);
+  const day = todayIL();
+  return db().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const d = snap.exists ? snap.data() : {};
+    const used = d.day === day ? Number(d.count) || 0 : 0;
+    if (used >= limit) throw new HttpsError("resource-exhausted", "המכסה היומית של העוזר נגמרה. אפשר לנסות שוב מחר.");
+    tx.set(ref, {
+      day,
+      count: used + 1,
+      total: admin.firestore.FieldValue.increment(1),
+      lastAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
+    return limit - used - 1;
   });
-  const body = $("aiBody");
-  if (id === "plan") body.innerHTML = planIntro();
-  if (id === "ask") renderAsk();
-  if (id === "cards") body.innerHTML = cardsForm();
-  body.querySelector("textarea, button")?.focus();
 }
 
-const loading = (text) => `<div class="ai-loading" role="status"><span class="ai-spinner" aria-hidden="true"></span>${esc(text)}</div>`;
-const errorBox = (msg) => `<div class="ai-error" role="alert">${esc(msg)}</div>`;
-
-/* ---------- 1. סידור היום ---------- */
-function openTasks() {
-  const key = sp().planner.selectedKey();
-  return { key, tasks: sp().planner.dayTasks(key).filter((t) => !t.done) };
-}
-function planIntro() {
-  const { tasks } = openTasks();
-  return `<div class="ai-card">
-    <h3>מה ללמוד היום?</h3>
-    <p class="subtitle">העוזר יציע במה להתחיל מתוך ${tasks.length} המשימות הפתוחות, באיזה סדר, כמה זמן לכל אחת, ומה הכי חשוב היום. מבחנים קרובים נלקחים בחשבון.</p>
-    <label class="ai-label" for="aiHours">כמה שעות לימוד נשארו לך היום?</label>
-    <input type="number" id="aiHours" min="0.5" max="14" step="0.5" value="3" class="ai-input-num" />
-    <button type="button" class="btn btn-dark" data-ai="plan" ${tasks.length ? "" : "disabled"}>${icon("i-sparkles")} הצעה לסידור</button>
-    ${tasks.length ? "" : '<p class="subtitle">אין משימות פתוחות ביום הזה. הוסיפי משימות ונסי שוב.</p>'}
-  </div>
-  <div id="aiPlanOut" aria-live="polite"></div>`;
-}
-
-async function runPlan() {
-  const out = $("aiPlanOut");
-  const { key, tasks } = openTasks();
-  const events = (sp().getData().events || [])
-    .map((e) => {
-      const d = new Date(e.date + "T12:00:00");
-      return { title: e.title, type: e.type, inDays: Math.round((d - new Date()) / 86400000) };
-    })
-    .filter((e) => e.inDays >= 0 && e.inDays <= 21)
-    .sort((a, b) => a.inDays - b.inDays)
-    .slice(0, 8);
-  out.innerHTML = loading("העוזר חושב על הסדר הכי נוח…");
+/* ---------- Gemini: בקשה אחת עם מפתח אחד ---------- */
+async function geminiRequest(key, model, body, timeoutMs = 45000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const r = await call("plan_day", {
-      tasks: tasks.map(({ id, title, category, steps, stepsDone }) => ({ id, title, category, steps, stepsDone })),
-      events,
-      time: new Date().toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" }),
-      hoursLeft: Number($("aiHours")?.value) || 3,
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: "POST",
+        signal: ctrl.signal,
+        headers: { "content-type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify(body),
+      },
+    );
+    const data = await res.json().catch(() => ({}));
+    return { status: res.status, data };
+  } catch (err) {
+    return { status: 0, data: {}, network: err?.name === "AbortError" ? "timeout" : "network" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const textOf = (data) => (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+
+/** הסבר בעברית למה מפתח/בקשה נכשלו. kind: invalid | denied | quota | model | region | blocked | network | server */
+function explainError(r, model) {
+  const st = r.status;
+  const e = r.data?.error || {};
+  const msg = String(e.message || "");
+  const reasons = JSON.stringify(e.details || []);
+  if (r.network === "timeout") return { kind: "network", text: "Gemini לא ענה בזמן (יותר מ-45 שניות). נסי שוב בעוד רגע." };
+  if (r.network) return { kind: "network", text: "לא הצלחנו להגיע לשרת של Gemini. נסי שוב בעוד רגע." };
+  if (/API_KEY_INVALID|API key not valid|API key expired/i.test(reasons + msg)) {
+    return { kind: "invalid", text: "המפתח לא תקין או שפג תוקפו. ודאי שהעתקת אותו במלואו מ-Google AI Studio, בלי רווחים בהתחלה או בסוף." };
+  }
+  // מפתחות חדשים (AQ.) שנדחו: בדרך כלל המפתח לא הועתק במלואו, או שהמודל לא זמין בפרויקט החדש
+  if (st === 401 || /ACCESS_TOKEN_TYPE_UNSUPPORTED|invalid authentication credentials|UNAUTHENTICATED/i.test(reasons + msg)) {
+    return {
+      kind: "invalid",
+      text: `Gemini לא קיבל את המפתח (שגיאת אימות). ודאי שהעתקת את כל המפתח (במפתחות החדשים שמתחילים ב-AQ. יש גם נקודה). אם המפתח נוצר עכשיו בפרויקט חדש, ייתכן שהמודל "${model}" עוד לא זמין בו: נסי לשמור בהגדרות מודל Gemini אחר מסדרה 3 ולבדוק שוב.`,
+    };
+  }
+  if (/location is not supported/i.test(msg)) {
+    return { kind: "region", text: "Gemini API לא זמין באזור של השרת. (אפשר להעביר את הפונקציות לאזור us-central1.)" };
+  }
+  if (st === 400 && /model/i.test(msg)) return { kind: "model", text: `המודל "${model}" לא קיים או לא נתמך. בדקי את שם המודל בהגדרות העוזר.` };
+  if (st === 400) return { kind: "invalid", text: `הבקשה נדחתה: ${msg.slice(0, 160) || "מפתח או הגדרה לא תקינים"}.` };
+  if (st === 401 || st === 403) {
+    if (/SERVICE_DISABLED|has not been used|is disabled/i.test(reasons + msg)) {
+      return { kind: "denied", text: "ה-Generative Language API לא מופעל בפרויקט של המפתח. צרי מפתח חדש ב-Google AI Studio, או הפעילי את ה-API בפרויקט." };
+    }
+    if (/referer|referrer|ip address|restricted/i.test(msg)) {
+      return { kind: "denied", text: "המפתח מוגבל לאתרים או לכתובות מסוימים, ולכן השרת לא יכול להשתמש בו. צרי מפתח בלי הגבלת אתרים (או עם הגבלה ל-Generative Language API בלבד)." };
+    }
+    return { kind: "denied", text: "למפתח אין הרשאה להשתמש ב-Gemini API." };
+  }
+  if (st === 404) return { kind: "model", text: `המודל "${model}" לא נמצא. ייתכן שהוחלף בגרסה חדשה; עדכני את שם המודל בהגדרות העוזר.` };
+  if (st === 429) return { kind: "quota", text: "המכסה של המפתח נגמרה כרגע (יותר מדי בקשות). אפשר לנסות שוב מאוחר יותר, או להוסיף מפתח נוסף." };
+  if (st >= 500) return { kind: "server", text: "ל-Gemini יש תקלה זמנית. נסי שוב בעוד כמה דקות." };
+  return { kind: "server", text: `תשובה לא צפויה מ-Gemini (קוד ${st}).` };
+}
+
+/** הודעת בדיקה קצרה: האם המפתח עובד עם המודל */
+async function testKey(key, model) {
+  const r = await geminiRequest(
+    key,
+    model,
+    {
+      contents: [{ role: "user", parts: [{ text: "בדיקת חיבור. עני במילה אחת בלבד: תקין" }] }],
+      generationConfig: { maxOutputTokens: 512 },
+    },
+    30000,
+  );
+  if (r.status === 200 && Array.isArray(r.data?.candidates)) {
+    return { ok: true, reply: str(textOf(r.data), 60) || "(התקבלה תשובה)" };
+  }
+  return { ok: false, ...explainError(r, model) };
+}
+
+/* ---------- מאגר המפתחות המאושרים ---------- */
+// settings/ai.ready: דגל ציבורי (בלי המפתחות עצמם) שאומר לאתר אם יש מפתח מאושר אחד לפחות
+async function refreshReady() {
+  const n = (await db().collection("aiKeys").where("status", "==", "ok").get()).size;
+  await db().collection("settings").doc("ai").set({ ready: n > 0, readyKeys: n }, { merge: true });
+  return n;
+}
+
+let keyCache = { at: 0, list: [] };
+async function approvedKeys() {
+  if (Date.now() - keyCache.at < 60000) return keyCache.list;
+  const snap = await db().collection("aiKeys").where("status", "==", "ok").get();
+  keyCache = { at: Date.now(), list: snap.docs.map((d) => ({ id: d.id, key: d.data().key, cooldownUntil: d.data().cooldownUntil || 0 })) };
+  return keyCache.list;
+}
+
+async function callModel({ prompt, json, maxTokens, model }) {
+  const keys = (await approvedKeys()).filter((k) => k.key && k.cooldownUntil < Date.now());
+  if (!keys.length) throw new HttpsError("failed-precondition", "העוזר עוד לא הוגדר, או שכל המפתחות עמוסים כרגע. נסי שוב מאוחר יותר.");
+  // מתחילים ממפתח אקראי, כדי לחלק את העומס בין המפתחות
+  const start = Math.floor(Math.random() * keys.length);
+  const body = {
+    systemInstruction: { parts: [{ text: SYSTEM }] },
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig: { maxOutputTokens: maxTokens, ...(json ? { responseMimeType: "application/json" } : {}) },
+  };
+  let last = null;
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[(start + i) % keys.length];
+    const r = await geminiRequest(k.key, model, body);
+    if (r.status === 200) {
+      db().collection("aiKeys").doc(k.id).update({ uses: admin.firestore.FieldValue.increment(1), lastUsedAt: Date.now() }).catch(() => {});
+      const text = textOf(r.data);
+      if (!text) throw new HttpsError("internal", "העוזר לא החזיר תשובה לשאלה הזו. נסי לנסח אחרת.");
+      return text;
+    }
+    last = explainError(r, model);
+    const ref = db().collection("aiKeys").doc(k.id);
+    if (last.kind === "quota") {
+      k.cooldownUntil = Date.now() + 5 * 60000;
+      ref.update({ cooldownUntil: k.cooldownUntil, lastError: last.text }).catch(() => {});
+    } else if (last.kind === "invalid" || last.kind === "denied") {
+      // מפתח שהפסיק לעבוד יוצא מהרשימה המאושרת, והמנהלת רואה למה
+      await ref.update({ status: "failed", lastError: last.text, lastCheckedAt: Date.now() }).catch(() => {});
+      keyCache.at = 0;
+      refreshReady().catch(() => {});
+    } else if (last.kind === "model" || last.kind === "region") {
+      break; // לא תלוי במפתח: אין טעם לנסות מפתחות אחרים
+    }
+    logger.warn("Gemini key failed", k.id, r.status, last.kind);
+  }
+  throw new HttpsError("unavailable", last?.kind === "quota" ? "העוזר עמוס כרגע. נסי שוב בעוד כמה דקות." : "העוזר לא זמין כרגע. נסי שוב בעוד רגע.");
+}
+
+function parseJson(text) {
+  const t = String(text || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "");
+  try {
+    return JSON.parse(t);
+  } catch (_) {
+    const m = t.match(/\{[\s\S]*\}/);
+    if (m) {
+      try {
+        return JSON.parse(m[0]);
+      } catch (_) {}
+    }
+  }
+  throw new HttpsError("internal", "העוזר החזיר תשובה לא ברורה. נסי שוב.");
+}
+
+/* ---------- המצבים ---------- */
+const MODES = {
+  // מה ללמוד היום: באיזה סדר, כמה זמן, ומה המוקד
+  async plan_day(input, model) {
+    const tasks = (Array.isArray(input.tasks) ? input.tasks : []).slice(0, 30).map((t) => ({
+      id: str(t.id, 40),
+      title: str(t.title, 120),
+      category: str(t.category, 20),
+      steps: Math.max(0, Math.min(50, Number(t.steps) || 0)),
+      stepsDone: Math.max(0, Math.min(50, Number(t.stepsDone) || 0)),
+    }));
+    if (!tasks.length) throw new HttpsError("invalid-argument", "אין משימות פתוחות לסדר.");
+    const events = (Array.isArray(input.events) ? input.events : []).slice(0, 8).map((e) => ({
+      title: str(e.title, 80),
+      type: str(e.type, 20),
+      inDays: Math.max(0, Math.min(60, Number(e.inDays) || 0)),
+    }));
+    const prompt = `תעזרי לי להחליט מה ללמוד היום ובאיזה סדר. השעה עכשיו בערך ${str(input.time, 10)}, ונשארו לי בערך ${Math.max(0, Math.min(16, Number(input.hoursLeft) || 0))} שעות לימוד.
+המשימות הפתוחות (JSON): ${JSON.stringify(tasks)}
+אירועים ומבחנים קרובים (JSON): ${JSON.stringify(events)}
+החזירי JSON במבנה:
+{"order":[{"id":"...","why":"משפט קצר למה במקום הזה","minutes":מספר}],"focusId":"id של המשימה הכי חשובה להיום","tips":["עד 3 טיפים קצרים"],"note":"משפט עידוד קצר"}
+כללים: כל id חייב להיות מהרשימה, כל משימה פעם אחת. מה שקשור למבחן קרוב קודם. לסירוגין בין קשה לקל. אם אין מספיק זמן לכל המשימות, לשים בסוף את מה שאפשר לדחות.`;
+    const out = parseJson(await callModel({ prompt, json: true, maxTokens: 2048, model }));
+    const ids = new Set(tasks.map((t) => t.id));
+    const seen = new Set();
+    const order = (Array.isArray(out.order) ? out.order : [])
+      .filter((o) => ids.has(String(o?.id)) && !seen.has(String(o.id)) && seen.add(String(o.id)))
+      .map((o) => ({ id: String(o.id), why: str(o.why, 160), minutes: Math.max(5, Math.min(240, Math.round(Number(o.minutes) || 25))) }));
+    tasks.forEach((t) => !seen.has(t.id) && order.push({ id: t.id, why: "", minutes: 25 }));
+    return {
+      order,
+      focusId: ids.has(String(out.focusId)) ? String(out.focusId) : order[0]?.id || "",
+      tips: (Array.isArray(out.tips) ? out.tips : []).slice(0, 3).map((t) => str(t, 160)).filter(Boolean),
+      note: str(out.note, 200),
+    };
+  },
+
+  // איך הכי קל להתקדם במשימה: צעדים קטנים + הצעד הכי קל להתחלה
+  async breakdown(input, model) {
+    const title = str(input.title, 160);
+    if (!title) throw new HttpsError("invalid-argument", "חסר שם משימה.");
+    const existing = (Array.isArray(input.existing) ? input.existing : []).slice(0, 20).map((s) => str(s, 100));
+    const prompt = `איך הכי קל להתקדם במשימה הזו? פרקי אותה לצעדים קטנים ומעשיים (כל צעד 10 עד 30 דקות, מתחיל בפועל, עד 10 מילים).
+משימה: "${title}" (קטגוריה: ${str(input.category, 20) || "לימוד"})
+${existing.length ? `צעדים שכבר קיימים (לא לחזור עליהם): ${JSON.stringify(existing)}` : ""}
+החזירי JSON: {"steps":["...","..."],"easiest":מספר הצעד (מ-0) שהכי קל להתחיל בו עכשיו,"tip":"משפט אחד: איך להתחיל בלי להתקע"}. בין 3 ל-7 צעדים.`;
+    const out = parseJson(await callModel({ prompt, json: true, maxTokens: 1200, model }));
+    const steps = (Array.isArray(out.steps) ? out.steps : []).map((s) => str(s, 100)).filter(Boolean).slice(0, 8);
+    if (!steps.length) throw new HttpsError("internal", "לא התקבלו צעדים. נסי שוב.");
+    const easiest = Number.isInteger(out.easiest) && out.easiest >= 0 && out.easiest < steps.length ? out.easiest : 0;
+    return { steps, easiest, tip: str(out.tip, 200) };
+  },
+
+  // שאלה על החומר
+  async ask(input, model) {
+    const question = longStr(input.question, 1500);
+    if (!question) throw new HttpsError("invalid-argument", "כתבי שאלה.");
+    const material = longStr(input.material, 8000);
+    const history = (Array.isArray(input.history) ? input.history : []).slice(-6).map((h) => ({
+      role: h?.role === "assistant" ? "העוזרת" : "התלמידה",
+      text: longStr(h?.text, 1200),
+    }));
+    const prompt = `${material ? `חומר הלימוד שהתלמידה הדביקה:\n"""\n${material}\n"""\n\n` : ""}${
+      history.length ? `השיחה עד עכשיו:\n${history.map((h) => `${h.role}: ${h.text}`).join("\n")}\n\n` : ""
+    }השאלה: ${question}
+
+עני בעברית, ממוקד וברור. אפשר עיצוב פשוט: כותרות (##), **הדגשה**, רשימות (- או 1.). בלי טבלאות ובלי HTML.
+אם יש חומר מודבק, התבססי עליו בלבד ואל תוסיפי עובדות שלא מופיעות בו בלי לציין זאת.`;
+    return { text: longStr(await callModel({ prompt, json: false, maxTokens: 2500, model }), 8000) };
+  },
+
+  // כרטיסיות חזרה מחומר
+  async flashcards(input, model) {
+    const material = longStr(input.material, 8000);
+    if (material.length < 30) throw new HttpsError("invalid-argument", "הדביקי קצת יותר חומר (לפחות כמה משפטים).");
+    const count = Math.max(3, Math.min(20, Math.round(Number(input.count) || 8)));
+    const prompt = `צרי ${count} כרטיסיות חזרה מהחומר הבא. כל כרטיס: שאלה קצרה בצד א׳ ותשובה קצרה ומדויקת בצד ב׳, רק ממה שכתוב בחומר.
+"""
+${material}
+"""
+החזירי JSON: {"cards":[{"front":"...","back":"..."}]}`;
+    const out = parseJson(await callModel({ prompt, json: true, maxTokens: 3000, model }));
+    const cards = (Array.isArray(out.cards) ? out.cards : [])
+      .map((c) => ({ front: str(c?.front, 300), back: str(c?.back, 500) }))
+      .filter((c) => c.front && c.back)
+      .slice(0, 20);
+    if (!cards.length) throw new HttpsError("internal", "לא נוצרו כרטיסיות. נסי עם חומר ארוך יותר.");
+    return { cards };
+  },
+};
+
+exports._test = { MODES, parseJson, explainError, testKey, maskKey };
+
+/* ==================== למשתמשות: aiAssist ==================== */
+exports.aiAssist = onCall(OPTS, async (req) => {
+  if (!req.auth) throw new HttpsError("unauthenticated", "צריך להתחבר כדי להשתמש בעוזר.");
+  const mode = String(req.data?.mode || "");
+  if (!MODES[mode]) throw new HttpsError("invalid-argument", "בקשה לא מוכרת.");
+  const settings = await aiSettings();
+  if (!settings.enabled) throw new HttpsError("failed-precondition", "העוזר כבוי כרגע.");
+  const remaining = await takeQuota(req.auth.uid, settings.dailyLimit);
+  try {
+    const result = await MODES[mode](req.data?.input || {}, settings.model);
+    return { ok: true, remaining, ...result };
+  } catch (err) {
+    // בקשה שנכשלה לא נספרת במכסה
+    await db().collection("aiUsage").doc(req.auth.uid)
+      .update({ count: admin.firestore.FieldValue.increment(-1) })
+      .catch(() => {});
+    if (err instanceof HttpsError) throw err;
+    logger.error("aiAssist failed", mode, err?.message);
+    throw new HttpsError("unavailable", "העוזר לא זמין כרגע. נסי שוב בעוד רגע.");
+  }
+});
+
+/* ==================== למנהלת בלבד: aiKeysAdmin ==================== */
+function publicKey(d) {
+  const x = d.data();
+  return {
+    id: d.id,
+    label: x.label || "",
+    masked: x.masked || "••••",
+    status: x.status || "failed",
+    lastError: x.lastError || "",
+    lastReply: x.lastReply || "",
+    addedAt: x.addedAt || 0,
+    lastCheckedAt: x.lastCheckedAt || 0,
+    lastUsedAt: x.lastUsedAt || 0,
+    uses: x.uses || 0,
+    cooling: (x.cooldownUntil || 0) > Date.now(),
+  };
+}
+async function listKeys() {
+  const snap = await db().collection("aiKeys").orderBy("addedAt", "asc").get();
+  return snap.docs.map(publicKey);
+}
+
+exports.aiKeysAdmin = onCall(OPTS, async (req) => {
+  if (!req.auth || !ADMIN_UIDS.includes(req.auth.uid)) {
+    throw new HttpsError("permission-denied", "רק המנהלת יכולה לנהל את מפתחות העוזר.");
+  }
+  const action = String(req.data?.action || "list");
+  const { model } = await aiSettings();
+
+  if (action === "list") return { keys: await listKeys(), model };
+
+  if (action === "add") {
+    // מנקים רווחים, ירידות שורה ומרכאות שנדבקו בטעות בהעתקה
+    const key = String(req.data?.key || "").replace(/\s+/g, "").replace(/^["'`]+|["'`]+$/g, "");
+    const label = str(req.data?.label, 40);
+    // כל סוגי המפתחות: הישנים (AIza...) והחדשים (AQ.Ab...). הבדיקה האמיתית היא הודעת הבדיקה ל-Gemini.
+    if (!/^[\x21-\x7E]{20,300}$/.test(key)) {
+      return { ok: false, reason: "זה לא נראה כמו מפתח API (קצר מדי, או שיש בו תווים לא חוקיים). העתיקי את המפתח במלואו מ-Google AI Studio.", keys: await listKeys() };
+    }
+    const hash = hashKey(key);
+    const all = await db().collection("aiKeys").get();
+    if (all.docs.some((d) => d.data().hash === hash)) {
+      return { ok: false, reason: "המפתח הזה כבר נמצא ברשימה.", keys: await listKeys() };
+    }
+    if (all.size >= MAX_KEYS) return { ok: false, reason: `אפשר לשמור עד ${MAX_KEYS} מפתחות. הסירי מפתח ישן קודם.`, keys: await listKeys() };
+    const t = await testKey(key, model);
+    if (!t.ok) return { ok: false, reason: t.text, kind: t.kind, keys: await listKeys() };
+    const ref = await db().collection("aiKeys").add({
+      key,
+      hash,
+      masked: maskKey(key),
+      label,
+      status: "ok",
+      lastError: "",
+      lastReply: t.reply,
+      addedAt: Date.now(),
+      lastCheckedAt: Date.now(),
+      addedBy: req.auth.uid,
+      uses: 0,
     });
-    const byId = new Map(tasks.map((t) => [t.id, t]));
-    out.innerHTML = `<div class="ai-card ai-result">
-      <h3>ההצעה להיום</h3>
-      <ol class="ai-order">${r.order
-        .map(
-          (o) => `<li class="${o.id === r.focusId ? "is-focus" : ""}">
-            <b dir="auto">${esc(byId.get(o.id)?.title || "")}</b>
-            <span class="ai-min">${o.minutes} דק׳${o.id === r.focusId ? " · המוקד המרכזי" : ""}</span>
-            ${o.why ? `<small dir="auto">${esc(o.why)}</small>` : ""}
-          </li>`,
-        )
-        .join("")}</ol>
-      ${r.tips?.length ? `<ul class="ai-tips">${r.tips.map((t) => `<li dir="auto">${esc(t)}</li>`).join("")}</ul>` : ""}
-      ${r.note ? `<p class="ai-note" dir="auto">${esc(r.note)}</p>` : ""}
-      <div class="ai-actions">
-        <button type="button" class="btn btn-dark" data-ai="apply-plan">החלת הסדר על המשימות</button>
-        <button type="button" class="btn btn-ghost" data-ai="plan">הצעה אחרת</button>
-      </div>
-    </div>`;
-    out.dataset.plan = JSON.stringify({ key, ids: r.order.map((o) => o.id), focusId: r.focusId });
-    out.querySelector("h3")?.setAttribute("tabindex", "-1");
-    out.querySelector("h3")?.focus();
-  } catch (err) {
-    out.innerHTML = errorBox(err.message);
+    keyCache.at = 0;
+    await refreshReady();
+    return { ok: true, id: ref.id, reply: t.reply, keys: await listKeys() };
   }
-}
 
-function applyPlan() {
-  const p = JSON.parse($("aiPlanOut")?.dataset.plan || "null");
-  if (!p) return;
-  sp().planner.applyOrder(p.key, p.ids, p.focusId);
-  sp().planner.commit();
-  toast("המשימות סודרו לפי ההצעה", "i-check");
-  closeDrawer();
-}
+  const id = str(req.data?.id, 60);
+  if (!id) throw new HttpsError("invalid-argument", "חסר מזהה מפתח.");
+  const ref = db().collection("aiKeys").doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) return { ok: false, reason: "המפתח לא נמצא.", keys: await listKeys() };
 
-/* ---------- 2. פירוק משימה לצעדים ---------- */
-function ensureModal() {
-  if ($("aiModal")) return;
-  const el = document.createElement("div");
-  el.className = "modal-backdrop hidden";
-  el.id = "aiModal";
-  el.innerHTML = `<div class="modal-card ai-modal-card" role="dialog" aria-modal="true" aria-labelledby="aiModalTitle">
-    <div class="modal-header">
-      <div><span class="drawer-kicker">${icon("i-sparkles")} עוזר למידה</span><h2 id="aiModalTitle">איך הכי קל להתקדם?</h2></div>
-      <button type="button" class="btn btn-icon" data-ai="close-modal" aria-label="סגירה">${icon("i-x")}</button>
-    </div>
-    <div id="aiModalBody" aria-live="polite"></div>
-  </div>`;
-  document.body.appendChild(el);
-  el.addEventListener("mousedown", (e) => e.target === el && closeModal());
-}
-function closeModal() {
-  $("aiModal")?.classList.add("hidden");
-  if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
-}
-
-async function runBreakdown(taskId) {
-  if (!enabled || !user) return;
-  const key = sp().planner.selectedKey();
-  const task = sp().planner.dayTasks(key).find((t) => t.id === taskId);
-  if (!task) return;
-  lastFocus = document.activeElement;
-  ensureModal();
-  const body = $("aiModalBody");
-  $("aiModal").classList.remove("hidden");
-  body.innerHTML = `<p class="ai-task-name" dir="auto">${esc(task.title)}</p>${loading("חושבת איך הכי קל להתקדם…")}`;
-  try {
-    const r = await call("breakdown", { title: task.title, category: task.category, existing: task.subtasks });
-    body.innerHTML = `<p class="ai-task-name" dir="auto">${esc(task.title)}</p>
-      <fieldset class="ai-steps"><legend class="sr-only">צעדים מוצעים</legend>
-        ${r.steps
-          .map(
-            (s, i) => `<label class="ai-step ${i === r.easiest ? "is-easiest" : ""}"><input type="checkbox" checked data-step="${i}" /><span dir="auto">${esc(s)}${
-              i === r.easiest ? ' <em class="ai-easy-tag">הכי קל להתחיל כאן</em>' : ""
-            }</span></label>`,
-          )
-          .join("")}
-      </fieldset>
-      ${r.tip ? `<p class="ai-note" dir="auto">${icon("i-sparkles")} ${esc(r.tip)}</p>` : ""}
-      <div class="ai-actions">
-        <button type="button" class="btn btn-dark" data-ai="add-steps">הוספת הצעדים המסומנים</button>
-        <button type="button" class="btn btn-ghost" data-ai="close-modal">ביטול</button>
-      </div>`;
-    body.dataset.task = JSON.stringify({ key, taskId, steps: r.steps });
-    body.querySelector("input")?.focus();
-  } catch (err) {
-    body.innerHTML = `<p class="ai-task-name" dir="auto">${esc(task.title)}</p>${errorBox(err.message)}`;
+  if (action === "remove") {
+    await ref.delete();
+    keyCache.at = 0;
+    await refreshReady();
+    return { ok: true, keys: await listKeys() };
   }
-}
-
-function addSteps() {
-  const body = $("aiModalBody");
-  const d = JSON.parse(body.dataset.task || "null");
-  if (!d) return;
-  const chosen = [...body.querySelectorAll("[data-step]:checked")].map((c) => d.steps[Number(c.dataset.step)]);
-  const n = sp().planner.addSubtasks(d.key, d.taskId, chosen);
-  sp().planner.commit();
-  closeModal();
-  toast(n ? `נוספו ${n} צעדים קטנים` : "לא נוספו צעדים חדשים", "i-check");
-}
-
-/* ---------- 3. שאלה על החומר ---------- */
-function renderAsk() {
-  const body = $("aiBody");
-  body.innerHTML = `
-    <div class="ai-chat" id="aiChat" aria-live="polite">${
-      chat.length
-        ? chat
-            .map((m) =>
-              m.role === "user"
-                ? `<div class="ai-msg ai-user" dir="auto">${esc(m.text)}</div>`
-                : `<div class="ai-msg ai-bot msg-content">${renderMessage(m.text)}</div>`,
-            )
-            .join("")
-        : `<div class="ai-empty">
-            <p>אפשר לשאול על כל חומר שלומדים: הסבר, סיכום, דוגמה, או שאלות לתרגול.</p>
-            <div class="ai-chips">
-              ${["הסבירי לי בפשטות", "סכמי לי בנקודות", "תני לי 3 שאלות לתרגול", "מה הכי חשוב לזכור?"]
-                .map((q) => `<button type="button" class="ai-chip" data-ai-q="${esc(q)}">${esc(q)}</button>`)
-                .join("")}
-            </div>
-          </div>`
-    }</div>
-    <details class="ai-material" ${$("aiMaterial")?.value ? "open" : ""}>
-      <summary>הדבקת חומר לימוד (לא חובה)</summary>
-      <textarea id="aiMaterial" class="feedback-box" rows="5" maxlength="8000" placeholder="הדביקי כאן קטע מהסיכום או מהספר, והעוזר יענה לפיו"></textarea>
-    </details>
-    <form class="ai-ask-form" id="aiAskForm">
-      <textarea id="aiQuestion" class="chat-input" rows="1" maxlength="1500" placeholder="מה רצית לשאול?" aria-label="השאלה שלך"></textarea>
-      <button class="btn btn-dark" type="submit" aria-label="שליחה">${icon("i-send")}</button>
-    </form>
-    ${chat.length ? '<button type="button" class="gate-link ai-clear" data-ai="clear">שיחה חדשה</button>' : ""}`;
-  const c = $("aiChat");
-  c.scrollTop = c.scrollHeight;
-}
-
-let savedMaterial = "";
-async function ask(q) {
-  q = String(q || "").trim();
-  if (!q) return;
-  const material = $("aiMaterial")?.value || savedMaterial;
-  savedMaterial = material;
-  chat.push({ role: "user", text: q });
-  renderAsk();
-  if (material) {
-    $("aiMaterial").value = material;
-    $("aiMaterial").closest("details").open = true;
+  if (action === "test") {
+    const t = await testKey(snap.data().key, model);
+    await ref.update(
+      t.ok
+        ? { status: "ok", lastError: "", lastReply: t.reply, lastCheckedAt: Date.now(), cooldownUntil: 0 }
+        : { status: "failed", lastError: t.text, lastCheckedAt: Date.now() },
+    );
+    keyCache.at = 0;
+    await refreshReady();
+    return { ok: t.ok, reason: t.ok ? "" : t.text, reply: t.reply || "", keys: await listKeys() };
   }
-  $("aiChat").insertAdjacentHTML("beforeend", loading("העוזר כותב תשובה…"));
-  $("aiChat").scrollTop = $("aiChat").scrollHeight;
-  try {
-    const r = await call("ask", { question: q, material, history: chat.slice(-7, -1) });
-    chat.push({ role: "assistant", text: r.text || "לא התקבלה תשובה." });
-  } catch (err) {
-    chat.push({ role: "assistant", text: `> ${err.message}` });
-  }
-  chat = chat.slice(-20);
-  renderAsk();
-  if (savedMaterial) $("aiMaterial").value = savedMaterial;
-  $("aiQuestion")?.focus();
-}
-
-/* ---------- 4. כרטיסיות מחומר ---------- */
-function cardsForm() {
-  const decks = window.__cards?.decks() || [];
-  return `<div class="ai-card">
-    <h3>כרטיסיות חזרה מחומר</h3>
-    <p class="subtitle">מדביקים סיכום או קטע, והעוזר מכין ממנו שאלות ותשובות קצרות לחזרה.</p>
-    <label class="ai-label" for="aiCardsMat">החומר</label>
-    <textarea id="aiCardsMat" class="feedback-box" rows="6" maxlength="8000" placeholder="הדביקי כאן את החומר"></textarea>
-    <div class="ai-row">
-      <label class="ai-label" for="aiCardsCount">כמה כרטיסים?</label>
-      <input type="number" id="aiCardsCount" class="ai-input-num" min="3" max="20" value="8" />
-    </div>
-    <label class="ai-label" for="aiCardsDeck">להוסיף לחפיסה</label>
-    <select id="aiCardsDeck" class="event-field">
-      <option value="">חפיסה חדשה</option>
-      ${decks.map((d) => `<option value="${esc(d.id)}">${esc(d.name)} (${d.count})</option>`).join("")}
-    </select>
-    <button type="button" class="btn btn-dark" data-ai="make-cards">${icon("i-sparkles")} יצירת כרטיסיות</button>
-  </div>
-  <div id="aiCardsOut" aria-live="polite"></div>`;
-}
-
-async function makeCards() {
-  const out = $("aiCardsOut");
-  const material = $("aiCardsMat").value.trim();
-  if (material.length < 30) return (out.innerHTML = errorBox("הדביקי קצת יותר חומר (לפחות כמה משפטים)."));
-  out.innerHTML = loading("מכינה כרטיסיות…");
-  try {
-    const r = await call("flashcards", { material, count: Number($("aiCardsCount").value) || 8 });
-    out.innerHTML = `<div class="ai-card ai-result">
-      <h3 tabindex="-1">${r.cards.length} כרטיסים מוכנים</h3>
-      <fieldset class="ai-steps"><legend class="sr-only">כרטיסים מוצעים</legend>
-      ${r.cards
-        .map(
-          (c, i) => `<label class="ai-step ai-cardrow"><input type="checkbox" checked data-card="${i}" />
-            <span><b dir="auto">${esc(c.front)}</b><small dir="auto">${esc(c.back)}</small></span></label>`,
-        )
-        .join("")}</fieldset>
-      <div class="ai-actions"><button type="button" class="btn btn-dark" data-ai="save-cards">הוספת המסומנים לחפיסה</button></div>
-    </div>`;
-    out.dataset.cards = JSON.stringify(r.cards);
-    out.querySelector("h3")?.focus();
-  } catch (err) {
-    out.innerHTML = errorBox(err.message);
-  }
-}
-
-function saveCards() {
-  const out = $("aiCardsOut");
-  const cards = JSON.parse(out.dataset.cards || "[]");
-  const chosen = [...out.querySelectorAll("[data-card]:checked")].map((c) => cards[Number(c.dataset.card)]);
-  if (!chosen.length || !window.__cards) return;
-  const deckId = $("aiCardsDeck").value;
-  const firstLine = $("aiCardsMat").value.trim().split("\n")[0].slice(0, 40);
-  const r = window.__cards.add(deckId, deckId ? "" : `מהעוזר: ${firstLine || "חומר"}`, chosen.map((c) => [c.front, c.back]));
-  toast(`נוספו ${r.n} כרטיסים לחפיסה "${r.name}"`, "i-book");
-  out.innerHTML = `<div class="ai-card"><p>נוספו ${r.n} כרטיסים לחפיסה <b>${esc(r.name)}</b>.</p>
-    <button type="button" class="btn btn-ghost" data-ai="goto-cards">מעבר לכרטיסיות</button></div>`;
-}
-
-/* ---------- אירועים ---------- */
-document.addEventListener("click", (e) => {
-  const t = e.target.closest?.("[data-ai], [data-ai-tab], [data-ai-q], [data-action='ai-breakdown'], #btnOpenAi, #btnAiPlanDay, #btnCloseAi");
-  if (!t) return;
-  if (t.id === "btnOpenAi") return openDrawer();
-  if (t.id === "btnAiPlanDay") return openDrawer("plan");
-  if (t.id === "btnCloseAi") return closeDrawer();
-  if (t.dataset.action === "ai-breakdown") return runBreakdown(t.dataset.id);
-  if (t.dataset.aiTab) return setTab(t.dataset.aiTab);
-  if (t.dataset.aiQ) return ask(t.dataset.aiQ);
-  const a = t.dataset.ai;
-  if (a === "plan") runPlan();
-  else if (a === "apply-plan") applyPlan();
-  else if (a === "add-steps") addSteps();
-  else if (a === "close-modal") closeModal();
-  else if (a === "make-cards") makeCards();
-  else if (a === "save-cards") saveCards();
-  else if (a === "clear") {
-    chat = [];
-    savedMaterial = "";
-    renderAsk();
-  } else if (a === "goto-cards") {
-    closeDrawer();
-    sp().switchView("cards");
-  }
+  throw new HttpsError("invalid-argument", "פעולה לא מוכרת.");
 });
-document.addEventListener("submit", (e) => {
-  if (e.target?.id !== "aiAskForm") return;
-  e.preventDefault();
-  const q = $("aiQuestion").value;
-  $("aiQuestion").value = "";
-  ask(q);
-});
-document.addEventListener("keydown", (e) => {
-  if (e.target?.id === "aiQuestion" && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-    e.preventDefault();
-    $("aiAskForm").requestSubmit();
-  }
-  if (e.key === "Escape") {
-    if ($("aiModal") && !$("aiModal").classList.contains("hidden")) closeModal();
-    else closeDrawer();
-  }
-});
-
-window.__ai = { open: openDrawer, breakdown: runBreakdown };
