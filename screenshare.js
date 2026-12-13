@@ -3,6 +3,8 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/fi
 import {
   collection,
   doc,
+  getDoc,
+  getDocs,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -17,8 +19,10 @@ import {
    או לגעת בנקודות, בהגדרות או בחשבון. השליטה נגמרת כשהשיתוף נעצר או בביטול.
 
    Firestore:
-   teams/{t}/sessions/{hostUid}                 - שידור פעיל (+ מי שולט כרגע)
-   teams/{t}/sessions/{hostUid}/peers/{viewer}  - offer/answer ו-ICE של כל צופה */
+   teams/{t}/sessions/{hostUid}                 - שידור פעיל לקבוצה (+ מי שולט כרגע)
+   teams/{t}/sessions/{hostUid}/peers/{viewer}  - offer/answer ו-ICE של כל צופה
+   shareRooms/{CODE}                            - שידור עם קוד, לכל משתמשת מחוברת שיודעת את הקוד
+   shareRooms/{CODE}/peers/{viewer}             - כנ"ל */
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) =>
@@ -43,6 +47,23 @@ const RTC_CONFIG = {
   ],
 };
 const MAX_VIEWERS = 4;
+const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const WATCH_KEY = "sp_pending_watch";
+
+// "יעד" של שידור: לקבוצה או לחדר עם קוד
+const hostDocRef = (target, uid) =>
+  target.kind === "code"
+    ? doc(db, "shareRooms", target.code)
+    : doc(db, "teams", target.teamId, "sessions", uid);
+const peerDocRef = (target, hostUid, viewerUid) =>
+  doc(hostDocRef(target, hostUid), "peers", viewerUid);
+function genCode() {
+  const arr = new Uint32Array(6);
+  crypto.getRandomValues(arr);
+  return Array.from(arr, (n) => CODE_CHARS[n % CODE_CHARS.length]).join("");
+}
+const cleanCode = (c) =>
+  String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
 const BEAT_MS = 20000;
 const STALE_MS = 75000;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -111,9 +132,12 @@ window.addEventListener("sp-teams-changed", syncSessionListeners);
 setInterval(() => emitLive(), 30000);
 
 /* ==================== צד המשדרת ==================== */
-async function start(teamId) {
+const start = (teamId) => startShare({ kind: "team", teamId });
+const startByCode = () => startShare({ kind: "code" });
+
+async function startShare(target) {
   const me = auth.currentUser;
-  if (!me) return;
+  if (!me) return toast("כדי לשתף מסך צריך להתחבר עם Google", "i-lock");
   if (hosting) return toast("את כבר משדרת", "i-users");
   if (watching) leaveWatch();
   if (!navigator.mediaDevices?.getDisplayMedia) {
@@ -122,8 +146,10 @@ async function start(teamId) {
       "i-lock",
     );
   }
+  const who =
+    target.kind === "code" ? "מי שתמסרי לה את הקוד" : "חברות הקבוצה";
   const ok = confirm(
-    "שיתוף מסך עם הקבוצה\n\nחברות הקבוצה יראו את מה שתבחרי לשתף. מומלץ לבחור רק את לשונית מתכנן הלימודים ולא את כל המסך.\n\nאפשר לעצור בכל רגע. שליטה במשימות שלך תתאפשר רק אחרי שתאשרי אותה בנפרד.",
+    `שיתוף מסך\n\n${who} יראו את מה שתבחרי לשתף. מומלץ לבחור רק את לשונית מתכנן הלימודים ולא את כל המסך.\n\nאפשר לעצור בכל רגע. שליטה במשימות שלך תתאפשר רק אחרי שתאשרי אותה בנפרד.`,
   );
   if (!ok) return;
   let stream;
@@ -137,9 +163,10 @@ async function start(teamId) {
     return; // ביטלה את הבחירה
   }
   const name = (me.displayName || "חברה").trim().split(/\s/)[0].slice(0, 20);
-  const ref = doc(db, "teams", teamId, "sessions", me.uid);
+  let ref = null;
   hosting = {
-    teamId,
+    target,
+    teamId: target.teamId || null,
     uid: me.uid,
     name,
     stream,
@@ -151,14 +178,34 @@ async function start(teamId) {
   };
   stream.getVideoTracks()[0].addEventListener("ended", () => stopHosting());
   try {
-    await setDoc(ref, {
+    const base = {
       uid: me.uid,
       name,
       startedAt: Date.now(),
       beat: Date.now(),
       controlUid: null,
       controlName: "",
-    });
+    };
+    if (target.kind === "code") {
+      // קוד אקראי; אם במקרה הוא תפוס, הכללים דוחים את הכתיבה ומנסים קוד אחר
+      let lastErr = null;
+      for (let i = 0; i < 4 && !ref; i++) {
+        const code = genCode();
+        const r = doc(db, "shareRooms", code);
+        try {
+          await setDoc(r, { ...base, hostUid: me.uid });
+          target.code = code;
+          ref = r;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (!ref) throw lastErr || new Error("no code");
+    } else {
+      ref = hostDocRef(target, me.uid);
+      await setDoc(ref, base);
+    }
+    hosting.ref = ref;
   } catch (err) {
     console.warn("Start share failed:", err);
     stream.getTracks().forEach((t) => t.stop());
@@ -174,7 +221,12 @@ async function start(teamId) {
   );
   renderBar();
   emitLive(true);
-  toast("השידור התחיל. החברות יכולות להצטרף לצפייה", "i-check");
+  toast(
+    target.kind === "code"
+      ? `השידור התחיל. הקוד לצפייה: ${target.code}`
+      : "השידור התחיל. החברות יכולות להצטרף לצפייה",
+    "i-check",
+  );
 }
 
 function onPeerChange(ch) {
@@ -350,15 +402,23 @@ async function stopHosting() {
   hosting = null;
   clearInterval(beatTimer);
   h.unsub?.();
+  const dels = [];
   h.peers.forEach((p) => {
     send(p, { t: "bye" });
     try {
       p.pc.close();
     } catch (_) {}
-    deleteDoc(p.ref).catch(() => {});
+    dels.push(deleteDoc(p.ref).catch(() => {}));
   });
   h.stream.getTracks().forEach((t) => t.stop());
-  await deleteDoc(h.ref).catch(() => {});
+  // מוחקים גם בקשות צפייה שלא התחברו, לפני שמוחקים את החדר עצמו
+  try {
+    if (!h.ref) throw 0;
+    const rest = await getDocs(collection(h.ref, "peers"));
+    rest.forEach((d) => dels.push(deleteDoc(d.ref).catch(() => {})));
+  } catch (_) {}
+  await Promise.all(dels);
+  if (h.ref) await deleteDoc(h.ref).catch(() => {});
   renderBar();
   emitLive(true);
 }
@@ -378,6 +438,13 @@ function ensureBar() {
       if (b.dataset.act === "grant") grant(b.dataset.uid);
       if (b.dataset.act === "deny") deny(b.dataset.uid);
       if (b.dataset.act === "revoke") revoke();
+      if (b.dataset.act === "copy" && hosting?.target.code) {
+        const link = `${location.origin}${location.pathname}?watch=${hosting.target.code}`;
+        navigator.clipboard?.writeText(link).then(
+          () => toast("הקישור הועתק", "i-check"),
+          () => window.prompt("העתיקי את הקישור:", link),
+        );
+      }
     });
   }
   return bar;
@@ -394,10 +461,12 @@ function renderBar() {
     ? hosting.peers.get(hosting.controlUid)
     : null;
   bar.classList.remove("hidden");
+  const code = hosting.target.kind === "code" ? hosting.target.code : "";
   bar.innerHTML = `
     <div class="live-bar-row">
       <span class="live-dot"></span>
-      <b>את משדרת את המסך לקבוצה</b>
+      <b>${code ? "את משדרת את המסך" : "את משדרת את המסך לקבוצה"}</b>
+      ${code ? `<span class="live-code" dir="ltr">${esc(code)}</span><button class="btn btn-ghost btn-sm" data-act="copy">העתקת קישור</button>` : ""}
       <span class="subtitle">${viewers.length ? `צופות: ${viewers.join(", ")}` : "אין צופות כרגע"}</span>
       <button class="btn btn-ghost btn-sm" data-act="stop">עצירת שיתוף</button>
     </div>
@@ -493,18 +562,47 @@ function ensurePanel() {
   return panel;
 }
 
-async function watch(teamId, hostUid, hostName) {
+const watch = (teamId, hostUid, hostName) => {
+  if (!isLive(teamId, hostUid)) return toast("השידור כבר לא פעיל", "i-lock");
+  return watchTarget({ kind: "team", teamId }, hostUid, hostName);
+};
+
+async function watchByCode(raw) {
+  const me = auth.currentUser;
+  if (!me) {
+    localStorage.setItem(WATCH_KEY, cleanCode(raw));
+    return toast("כדי לצפות צריך להתחבר עם Google", "i-lock");
+  }
+  const code = cleanCode(raw);
+  if (code.length < 6) return toast("הקוד צריך להיות 6 תווים", "i-lock");
+  try {
+    const snap = await getDoc(doc(db, "shareRooms", code));
+    const d = snap.data();
+    if (!snap.exists() || Date.now() - (d.beat || 0) > STALE_MS) {
+      return toast("לא נמצא שידור פעיל עם הקוד הזה", "i-lock");
+    }
+    if (d.hostUid === me.uid) return toast("זה השידור שלך", "i-lock");
+    return watchTarget({ kind: "code", code }, d.hostUid, d.name);
+  } catch (err) {
+    console.warn("Watch by code failed:", err);
+    toast("לא הצלחנו לבדוק את הקוד. ודאי שכללי Firestore עודכנו", "i-lock");
+  }
+}
+
+async function watchTarget(target, hostUid, hostName) {
   const me = auth.currentUser;
   if (!me) return;
   if (hosting) return toast("עצרי קודם את השיתוף שלך", "i-lock");
   if (watching) leaveWatch();
-  if (!isLive(teamId, hostUid)) return toast("השידור כבר לא פעיל", "i-lock");
+  const teamId = target.teamId || null;
   const panel = ensurePanel();
-  const ref = doc(db, "teams", teamId, "sessions", hostUid, "peers", me.uid);
+  const ref = peerDocRef(target, hostUid, me.uid);
   const pc = new RTCPeerConnection(RTC_CONFIG);
   const w = {
+    target,
     teamId,
     hostUid,
+    roomUnsub: null,
     hostName: hostName || "חברה",
     pc,
     ref,
@@ -549,6 +647,16 @@ async function watch(teamId, hostUid, hostName) {
   w.timer = setTimeout(() => {
     if (watching === w) leaveWatch("לא הצלחנו להתחבר לשידור");
   }, 25000);
+  if (target.kind === "code") {
+    // בשידור עם קוד אין רשימת קבוצה, אז עוקבות ישירות אחרי החדר
+    w.roomUnsub = onSnapshot(
+      hostDocRef(target),
+      (s) => {
+        if (watching === w && !s.exists()) leaveWatch("השידור הסתיים");
+      },
+      () => {},
+    );
+  }
   try {
     await deleteDoc(ref).catch(() => {});
     const offer = await pc.createOffer();
@@ -672,6 +780,7 @@ function leaveWatch(message) {
   watching = null;
   clearTimeout(w.timer);
   w.unsub?.();
+  w.roomUnsub?.();
   try {
     w.pc.close();
   } catch (_) {}
@@ -682,8 +791,76 @@ function leaveWatch(message) {
 }
 
 /* ==================== חיבור לשאר האפליקציה ==================== */
+/* ==================== שיתוף מסך בקוד (בלי קבוצה) ==================== */
+function renderCodeShare() {
+  const root = $("codeShareRoot");
+  if (!root) return;
+  const me = auth.currentUser;
+  const code = hosting?.target.kind === "code" ? hosting.target.code : "";
+  root.innerHTML = `<section class="panel team-box code-share" aria-labelledby="codeShareTitle">
+    <h3 id="codeShareTitle"><svg class="ic"><use href="#i-screen"/></svg> שיתוף מסך בקוד</h3>
+    <p class="subtitle">ללמוד יחד גם עם מי שלא בקבוצה: משתפות מסך ומקבלות קוד בן 6 תווים, והשנייה מקלידה אותו כדי לצפות.</p>
+    ${
+      !me
+        ? '<p class="subtitle">צריך להתחבר עם Google כדי לשתף או לצפות.</p>'
+        : `<div class="code-share-grid">
+      <div class="code-share-box">
+        <b>לשתף את המסך שלי</b>
+        ${
+          code
+            ? `<div class="code-big" dir="ltr" aria-label="קוד השידור">${esc(code)}</div>
+               <div class="team-form"><button class="btn btn-ghost btn-sm" id="btnCodeCopy">העתקת קוד</button>
+               <button class="btn btn-ghost btn-sm" id="btnCodeStop">עצירת שיתוף</button></div>`
+            : hosting
+              ? '<p class="subtitle">את כבר משדרת לקבוצה. עצרי את השידור כדי לשתף בקוד.</p>'
+              : '<div class="team-form"><button class="btn btn-dark" id="btnCodeStart"><svg class="ic"><use href="#i-screen"/></svg> התחלת שיתוף וקבלת קוד</button></div>'
+        }
+      </div>
+      <div class="code-share-box">
+        <b>לצפות עם קוד</b>
+        <form class="team-form" id="codeWatchForm">
+          <input class="team-input team-code-input" id="codeWatchInput" maxlength="8" placeholder="קוד" dir="ltr" autocomplete="off" aria-label="קוד שידור" />
+          <button class="btn btn-dark" type="submit">צפייה</button>
+        </form>
+      </div>
+    </div>`
+    }
+  </section>`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest?.("#btnCodeStart, #btnCodeStop, #btnCodeCopy");
+  if (!b) return;
+  if (b.id === "btnCodeStart") startByCode();
+  if (b.id === "btnCodeStop") stopHosting();
+  if (b.id === "btnCodeCopy" && hosting?.target.code) {
+    navigator.clipboard?.writeText(hosting.target.code).then(
+      () => toast("הקוד הועתק", "i-check"),
+      () => window.prompt("הקוד:", hosting.target.code),
+    );
+  }
+});
+document.addEventListener("submit", (e) => {
+  if (e.target?.id !== "codeWatchForm") return;
+  e.preventDefault();
+  watchByCode($("codeWatchInput").value);
+});
+window.addEventListener("sp-live-changed", renderCodeShare);
+window.addEventListener("sp-view-teams", renderCodeShare);
+
+// קישור ?watch=CODE
+(() => {
+  const c = new URLSearchParams(location.search).get("watch");
+  if (!c) return;
+  localStorage.setItem(WATCH_KEY, cleanCode(c));
+  const url = new URL(location.href);
+  url.searchParams.delete("watch");
+  history.replaceState(null, "", url.pathname + url.search + url.hash);
+})();
+
 window.__live = {
   start,
+  startByCode,
+  watchByCode,
   watch,
   isLive,
   liveList,
@@ -691,9 +868,19 @@ window.__live = {
 };
 
 onAuthStateChanged(auth, (u) => {
+  renderCodeShare();
   if (!u) {
     stopHosting();
     leaveWatch();
+    return;
+  }
+  const pending = localStorage.getItem(WATCH_KEY);
+  if (pending) {
+    localStorage.removeItem(WATCH_KEY);
+    setTimeout(() => {
+      $("btnViewTeams")?.click();
+      watchByCode(pending);
+    }, 1200);
   }
 });
 window.addEventListener("pagehide", () => {

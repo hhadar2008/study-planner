@@ -1,0 +1,332 @@
+import { auth } from "./firebase-config.js";
+import { signOut } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+import { getPrefs, setPrefs } from "./prefs.js";
+import {
+  notify,
+  chime,
+  requestNotifPermission,
+  notifPermission,
+  isIOS,
+  isStandalone,
+} from "./notify.js";
+
+/* ==================== הגדרות מרוכזות ====================
+   חלון אחד עם כל ההגדרות: מראה, התראות, טיימר, תזכורת גלישה, קבוצות, חשבון ונתונים.
+   ההגדרות נשמרות במכשיר (prefs.js), חוץ מהנתונים עצמם שמסונכרנים בענן. */
+
+const $ = (id) => document.getElementById(id);
+const sp = () => window.__sp;
+const toast = (t, ic = "i-check") => sp()?.showToast?.(t, ic);
+const GUARD_KEY = "sp_guard";
+const SHARE_KEY = "sp_team_share_tasks";
+
+/* ---------- תזכורת גלישה (מסונכרן עם התוסף דרך localStorage) ---------- */
+export function readGuard() {
+  try {
+    return JSON.parse(localStorage.getItem(GUARD_KEY));
+  } catch (_) {
+    return null;
+  }
+}
+function saveGuard(settings) {
+  try {
+    localStorage.setItem(
+      GUARD_KEY,
+      JSON.stringify({ ...settings, updatedAt: Date.now() }),
+    );
+  } catch (_) {}
+  window.dispatchEvent(new Event("sp-guard-change")); // התוסף מאזין לזה
+}
+const extensionConnected = () =>
+  document.documentElement.dataset.studyGuard === "1";
+
+/* ---------- תצוגה ---------- */
+const SECTIONS = [
+  ["look", "מראה", "i-sun"],
+  ["notif", "התראות", "i-bell"],
+  ["timer", "טיימר", "i-clock"],
+  ["guard", "תזכורת גלישה", "i-target"],
+  ["teams", "קבוצות", "i-users"],
+  ["account", "חשבון ונתונים", "i-user"],
+];
+let current = "look";
+
+const icon = (n) => `<svg class="ic"><use href="#${n}"/></svg>`;
+const sw = (id, label, checked, hint = "") => `
+  <label class="set-row set-switch">
+    <span class="set-text"><b>${label}</b>${hint ? `<small>${hint}</small>` : ""}</span>
+    <input type="checkbox" role="switch" id="${id}" ${checked ? "checked" : ""} />
+  </label>`;
+
+function permissionHtml() {
+  const p = notifPermission();
+  if (p === "unsupported") {
+    return isIOS() && !isStandalone()
+      ? `<div class="set-note warn">באייפון התראות עובדות רק אחרי התקנה למסך הבית: בספארי לחצי על כפתור השיתוף ואז "הוספה למסך הבית", ופתחי משם.</div>`
+      : `<div class="set-note warn">הדפדפן הזה לא תומך בהתראות. נסי Chrome, Edge או Firefox.</div>`;
+  }
+  if (p === "granted") {
+    return `<div class="set-note ok">${icon("i-check")} ההתראות מאושרות במכשיר הזה.</div>`;
+  }
+  if (p === "denied") {
+    return `<div class="set-note warn">ההתראות חסומות בדפדפן. כדי לפתוח: לחצי על סמל המנעול שליד הכתובת ← הרשאות ← התראות ← "אישור", ורענני את הדף.
+      במחשב Windows בדקי גם: הגדרות ← מערכת ← התראות, ש-Chrome מופעל ו"נא לא להפריע" כבוי.</div>`;
+  }
+  return `<div class="set-note">ההתראות עוד לא אושרו.</div>
+    <button type="button" class="btn btn-dark" data-set="ask-notif">${icon("i-bell")} אישור התראות</button>`;
+}
+
+function pushHtml(p) {
+  const P = window.__push;
+  if (!P?.pushConfigured()) {
+    return `<div class="set-note">כרגע התראות מגיעות כשהאפליקציה פתוחה (גם ממוזערת או בלשונית אחרת). התראות כשהיא סגורה לגמרי עוד לא הופעלו באתר הזה.</div>`;
+  }
+  if (!auth.currentUser) return `<div class="set-note">צריך להתחבר עם Google כדי לקבל התראות כשהאפליקציה סגורה.</div>`;
+  return `<div class="set-group">${sw("pPush", "התראות גם כשהאפליקציה סגורה", p.push, "הודעות מהניהול, צ'אט, חדר לימוד ותזכורת בוקר לאירועים")}</div>
+    ${isIOS() && !isStandalone() ? '<div class="set-note warn">באייפון זה עובד רק אחרי "הוספה למסך הבית" ופתיחה משם.</div>' : ""}`;
+}
+
+function sectionHtml(id) {
+  const p = getPrefs();
+  switch (id) {
+    case "look":
+      return `<h3>ערכת צבעים</h3>
+        <div class="seg" role="radiogroup" aria-label="ערכת צבעים">
+          ${[
+            ["light", "בהיר", "i-sun"],
+            ["dark", "כהה", "i-moon"],
+            ["auto", "לפי המכשיר", "i-sparkles"],
+          ]
+            .map(
+              ([v, l, ic]) =>
+                `<button type="button" role="radio" aria-checked="${p.theme === v}" class="seg-btn ${p.theme === v ? "active" : ""}" data-theme="${v}">${icon(ic)}${l}</button>`,
+            )
+            .join("")}
+        </div>
+        <p class="subtitle">"לפי המכשיר" מחליף אוטומטית לכהה בערב, אם המכשיר מוגדר כך.</p>`;
+    case "notif":
+      return `<h3>התראות</h3>
+        ${permissionHtml()}
+        <div class="set-group">
+          ${sw("pNotifTimer", "סיום טיימר והפסקות", p.notifTimer)}
+          ${sw("pNotifEncourage", "מילות עידוד בזמן למידה", p.notifEncourage)}
+          ${sw("pNotifEvents", "תזכורות לאירועים ומבחנים", p.notifEvents)}
+          ${sw("pNotifInbox", "הודעות ובונוסים מהניהול", p.notifInbox)}
+          ${sw("pNotifChat", "הודעות בצ'אט הקבוצה", p.notifChat, "רק כשאת לא בתוך הצ'אט")}
+          ${sw("pNotifRoom", "חברה פתחה חדר לימוד משותף", p.notifRoom)}
+          ${sw("pDnd", "לא להפריע בזמן למידה", p.dndTimer, "כשהטיימר רץ, הצ'אט שקט. בסוף מקבלים סיכום של מה שהגיע")}
+          ${sw("pSound", "צליל עדין בסיום טיימר", p.sound)}
+        </div>
+        <div class="set-actions">
+          <button type="button" class="btn btn-ghost" data-set="test-notif">${icon("i-bell")} שליחת התראת בדיקה</button>
+        </div>
+        <h3>גם כשהאפליקציה סגורה</h3>
+        ${pushHtml(p)}`;
+    case "timer":
+      return `<h3>טיימר</h3>
+        <div class="set-group">
+          <label class="set-row"><span class="set-text"><b>תזכורת הפסקה אחרי</b><small>בספירה עולה (Flow)</small></span>
+            <span class="set-num"><input type="number" id="pBreak" min="10" max="180" step="5" value="${p.breakMinutes}" /> דק׳</span></label>
+          <label class="set-row"><span class="set-text"><b>מילת עידוד כל</b><small>0 = בלי</small></span>
+            <span class="set-num"><input type="number" id="pEncourage" min="0" max="120" step="5" value="${p.encourageMinutes}" /> דק׳</span></label>
+        </div>`;
+    case "guard": {
+      const g = readGuard() || { on: false, minutes: 30, sites: [] };
+      const ext = extensionConnected();
+      return `<h3>תזכורת לחזור ללמוד</h3>
+        <p class="subtitle">כשגולשים יותר מדי זמן באתרים שאינם ללימודים, קופצת תזכורת עדינה. הרשימה והגלישה נשארות במחשב שלך ולא נשלחות לאף אחד.</p>
+        <div class="set-note ${ext ? "ok" : "warn"}">${
+          ext
+            ? `${icon("i-check")} התוסף מחובר לדפדפן הזה.`
+            : `התוסף לא מותקן בדפדפן הזה (עובד ב-Chrome / Edge במחשב).
+               <ol class="set-steps">
+                 <li><a href="./study-guard.zip" download>הורדת התוסף</a> וחילוץ הקובץ לתיקייה קבועה.</li>
+                 <li>פתיחת <code dir="ltr">chrome://extensions</code> והפעלת "מצב מפתח".</li>
+                 <li>"טעינת פריט שלא ארוז" ובחירת התיקייה study-guard.</li>
+                 <li>רענון הדף הזה.</li>
+               </ol>`
+        }</div>
+        <div class="set-group">
+          ${sw("gOn", "להפעיל תזכורת גלישה", g.on)}
+          <label class="set-row"><span class="set-text"><b>להזכיר אחרי</b></span>
+            <span class="set-num"><input type="number" id="gMinutes" min="1" max="240" value="${g.minutes || 30}" /> דק׳</span></label>
+          <label class="set-col"><b>אתרים לצרכי לימודים</b><small>אחד בכל שורה, למשל: wikipedia.org</small>
+            <textarea id="gSites" rows="4" dir="ltr" class="set-textarea">${(g.sites || []).join("\n")}</textarea></label>
+        </div>
+        <div class="set-actions"><button type="button" class="btn btn-dark" data-set="save-guard">שמירה</button></div>`;
+    }
+    case "teams":
+      return `<h3>קבוצות ופרטיות</h3>
+        <div class="set-group">
+          ${sw("pShareTasks", "להציג לחברות הקבוצה את שמות המשימות שהשלמתי", localStorage.getItem(SHARE_KEY) !== "0", "אם כבוי, החברות רואות רק מספרים")}
+        </div>`;
+    case "account": {
+      const u = auth.currentUser;
+      return `<h3>חשבון</h3>
+        <div class="set-note">${u ? `מחוברת בתור <b>${(u.email || u.displayName || "").replace(/</g, "&lt;")}</b>. הנתונים מסונכרנים בין המכשירים.` : "לא מחוברת. הנתונים נשמרים רק במכשיר הזה."}</div>
+        <div class="set-actions">
+          ${u ? `<button type="button" class="btn btn-ghost" data-set="logout">${icon("i-user")} התנתקות</button>` : `<button type="button" class="btn btn-dark" data-set="login">${icon("i-user")} התחברות עם Google</button>`}
+        </div>
+        <h3>גיבוי</h3>
+        <div class="set-actions">
+          <button type="button" class="btn btn-ghost" data-set="export">הורדת גיבוי</button>
+          <label class="btn btn-ghost">שחזור מגיבוי<input type="file" id="importFile" accept="application/json,.json" hidden /></label>
+        </div>
+        <p class="subtitle">שחזור רק מוסיף משימות ואירועים שחסרים, ולא מוחק כלום.</p>`;
+    }
+  }
+  return "";
+}
+
+function render() {
+  const nav = $("settingsNav");
+  const body = $("settingsBody");
+  if (!nav || !body) return;
+  nav.innerHTML = SECTIONS.map(
+    ([id, label, ic]) =>
+      `<button type="button" role="tab" aria-selected="${id === current}" class="set-tab ${id === current ? "active" : ""}" data-sec="${id}">${icon(ic)}<span>${label}</span></button>`,
+  ).join("");
+  body.innerHTML = sectionHtml(current);
+}
+
+export function openSettings(section = current) {
+  current = section;
+  render();
+  $("settingsModal").classList.remove("hidden");
+  $("settingsModal").querySelector(".set-tab.active")?.focus();
+}
+function closeSettings() {
+  $("settingsModal").classList.add("hidden");
+}
+
+/* ---------- אירועים ---------- */
+$("btnOpenSettings")?.addEventListener("click", () => openSettings());
+$("btnCloseSettings")?.addEventListener("click", closeSettings);
+$("settingsModal")?.addEventListener("mousedown", (e) => {
+  if (e.target === $("settingsModal")) closeSettings();
+});
+
+$("settingsModal")?.addEventListener("click", async (e) => {
+  const tab = e.target.closest("[data-sec]");
+  if (tab) {
+    current = tab.dataset.sec;
+    return render();
+  }
+  const th = e.target.closest("[data-theme]");
+  if (th) {
+    setPrefs({ theme: th.dataset.theme });
+    return render();
+  }
+  const act = e.target.closest("[data-set]")?.dataset.set;
+  if (!act) return;
+  if (act === "ask-notif") {
+    const r = await requestNotifPermission();
+    if (r === "granted") {
+      await notify("test", "ההתראות אושרו", "מעולה. מעכשיו תקבלי תזכורות.");
+      toast("ההתראות אושרו", "i-bell");
+    }
+    render();
+  } else if (act === "test-notif") {
+    if (notifPermission() === "default") await requestNotifPermission();
+    chime();
+    const ok = await notify(
+      "test",
+      "בדיקה: מתכנן לימודים",
+      "אם ראית את ההודעה הזאת, ההתראות עובדות.",
+    );
+    toast(ok ? "נשלחה התראת בדיקה" : "ההתראה לא נשלחה. בדקי את ההרשאה למעלה", ok ? "i-bell" : "i-lock");
+    render();
+  } else if (act === "save-guard") {
+    const sites = ($("gSites").value || "")
+      .split(/\n|,/)
+      .map((v) => v.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0])
+      .filter(Boolean);
+    const minutes = Math.min(240, Math.max(1, Math.round(Number($("gMinutes").value)) || 30));
+    saveGuard({ on: $("gOn").checked, minutes, sites });
+    toast(extensionConnected() ? "נשמר והועבר לתוסף" : "נשמר. התוסף יקבל את ההגדרה כשיותקן", "i-check");
+    render();
+  } else if (act === "logout") {
+    await signOut(auth);
+    localStorage.removeItem("sp_guest");
+    closeSettings();
+    toast("התנתקת מהחשבון", "i-user");
+  } else if (act === "login") {
+    closeSettings();
+    $("btnGoogleAuthTop")?.click();
+  } else if (act === "export") {
+    const blob = new Blob([sp().exportBackup()], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `study-planner-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  }
+});
+
+$("settingsModal")?.addEventListener("change", async (e) => {
+  const t = e.target;
+  const map = {
+    pNotifTimer: "notifTimer",
+    pNotifEncourage: "notifEncourage",
+    pNotifEvents: "notifEvents",
+    pNotifInbox: "notifInbox",
+    pNotifChat: "notifChat",
+    pNotifRoom: "notifRoom",
+    pDnd: "dndTimer",
+    pSound: "sound",
+  };
+  if (t.id === "pPush") {
+    t.disabled = true;
+    try {
+      if (t.checked) {
+        await window.__push.enablePush();
+        toast("מעכשיו תקבלי התראות גם כשהאפליקציה סגורה", "i-bell");
+      } else {
+        await window.__push.disablePush();
+        toast("התראות כשהאפליקציה סגורה כובו", "i-bell");
+      }
+    } catch (err) {
+      console.warn("Push toggle failed:", err);
+      t.checked = false;
+      setPrefs({ push: false });
+      toast(err?.message === "denied" ? "ההתראות חסומות בדפדפן. ראי הסבר למעלה" : "לא הצלחנו להפעיל. הדפדפן הזה אולי לא תומך", "i-lock");
+    }
+    render();
+    return;
+  }
+  if (map[t.id]) setPrefs({ [map[t.id]]: t.checked });
+  if (t.id === "pBreak") setPrefs({ breakMinutes: Math.min(180, Math.max(10, Number(t.value) || 50)) });
+  if (t.id === "pEncourage") setPrefs({ encourageMinutes: Math.min(120, Math.max(0, Number(t.value) || 0)) });
+  if (t.id === "pShareTasks") {
+    localStorage.setItem(SHARE_KEY, t.checked ? "1" : "0");
+    window.dispatchEvent(new Event("sp-share-changed"));
+  }
+  if (t.id === "importFile" && t.files?.[0]) {
+    try {
+      sp().importBackup(await t.files[0].text());
+      toast("הגיבוי שוחזר", "i-check");
+    } catch (_) {
+      toast("הקובץ לא נראה כמו גיבוי של מתכנן הלימודים", "i-lock");
+    }
+    t.value = "";
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("settingsModal")?.classList.contains("hidden")) closeSettings();
+});
+
+// התוסף מסמן את עצמו אחרי טעינת הדף, לכן מרעננים את הסטטוס אם החלון פתוח
+setTimeout(() => {
+  if (!$("settingsModal")?.classList.contains("hidden") && current === "guard") render();
+}, 1500);
+
+/* פעם אחת: רמז עדין שיש תזכורת גלישה בהגדרות (בלי חלון קופץ) */
+setTimeout(() => {
+  if (readGuard() || localStorage.getItem("sp_guard_hint")) return;
+  if (!auth.currentUser || /Mobi|Android|iPhone/i.test(navigator.userAgent)) return;
+  localStorage.setItem("sp_guard_hint", "1");
+  toast("חדש: תזכורת לחזור ללמוד כשגולשים. אפשר להפעיל בהגדרות", "i-bell");
+}, 8000);
+
+window.__settings = { open: openSettings };

@@ -17,6 +17,24 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="style.css" />
+    <script>
+      // מצב כהה לפני הציור הראשון, כדי שלא יהיה "הבזק" לבן
+      (function () {
+        try {
+          var p = JSON.parse(localStorage.getItem("sp_prefs_v1") || "{}");
+          var t = p.theme;
+          if (!t) {
+            var old = JSON.parse(localStorage.getItem("study_planner_pwa_v1") || "{}");
+            t = old.darkMode ? "dark" : "auto";
+          }
+          var dark = t === "dark" || (t !== "light" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+          if (dark) {
+            document.documentElement.classList.add("dark");
+            document.querySelector('meta[name="theme-color"]').setAttribute("content", "#0d1017");
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="inapp-browser-banner" class="inapp-banner hidden">
@@ -177,6 +195,21 @@
         <symbol id="i-menu" viewBox="0 0 24 24">
           <path d="M4 6h16M4 12h16M4 18h16" />
         </symbol>
+        <symbol id="i-gear" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+        </symbol>
+        <symbol id="i-send" viewBox="0 0 24 24">
+          <path d="m22 2-7 20-4-9-9-4z" />
+          <path d="M22 2 11 13" />
+        </symbol>
+        <symbol id="i-msg" viewBox="0 0 24 24">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </symbol>
+        <symbol id="i-screen" viewBox="0 0 24 24">
+          <rect x="2" y="4" width="20" height="13" rx="2" />
+          <path d="M8 21h8M12 17v4" />
+        </symbol>
       </defs>
     </svg>
 
@@ -241,9 +274,16 @@
             >
           </button>
 
+          <button class="nav-item" id="btnViewCards" data-view="cards">
+            <svg class="ic"><use href="#i-book" /></svg
+            ><span>כרטיסיות חזרה</span>
+            <span class="nav-count nav-count-gold hidden" id="cardsBadge">0</span>
+          </button>
+
           <button class="nav-item" id="btnViewTeams" data-view="teams">
             <svg class="ic"><use href="#i-users" /></svg
             ><span>הקבוצה שלי</span>
+            <span class="nav-count nav-count-gold hidden" id="chatBadge">0</span>
           </button>
 
           <span class="side-label">כלים</span>
@@ -263,8 +303,8 @@
             <svg class="ic"><use href="#i-plus" /></svg
             ><span>התקנת האפליקציה</span>
           </button>
-          <button class="nav-item" id="btnOpenSettings" title="התראות">
-            <svg class="ic"><use href="#i-bell" /></svg><span>התראות</span>
+          <button class="nav-item" id="btnOpenSettings" title="הגדרות">
+            <svg class="ic"><use href="#i-gear" /></svg><span>הגדרות</span>
           </button>
         </nav>
 
@@ -412,6 +452,9 @@
               </button>
               <button class="btn btn-chip" id="btnAddEventDaily">
                 <svg class="ic"><use href="#i-plus" /></svg> אירוע
+              </button>
+              <button class="btn btn-chip" id="btnExamPlan">
+                <svg class="ic"><use href="#i-target" /></svg> תכנון מבחן
               </button>
             </div>
           </section>
@@ -587,8 +630,14 @@
         </main>
 
         <!-- מסך 4: קבוצות -->
+        <main class="container container-wide hidden" id="cardsView">
+          <div id="cardsRoot"></div>
+        </main>
+
         <main class="container container-wide hidden" id="teamsView">
           <div id="teamsRoot"></div>
+          <div id="teamChatRoot"></div>
+          <div id="codeShareRoot"></div>
         </main>
 
         <!-- מסך 3: נקודות ופינוקים -->
@@ -729,9 +778,8 @@
       <ul class="inbox-list" id="inboxList"></ul>
       <div style="display:grid;gap:8px;margin-top:16px">
         <label for="feedbackText"><strong>כתיבה למנהלת</strong></label>
-        <textarea id="feedbackText" rows="3" maxlength="1000" placeholder="שאלה, תקלה או רעיון לשיפור"
-          style="width:100%;box-sizing:border-box;padding:10px;border-radius:12px;border:1px solid #8886;background:transparent;color:inherit;font:inherit;resize:vertical"></textarea>
-        <button class="btn btn-primary" type="button" id="btnSendFeedback">שליחה</button>
+        <textarea id="feedbackText" class="feedback-box" rows="3" maxlength="1000" placeholder="שאלה, תקלה או רעיון לשיפור"></textarea>
+        <button class="btn btn-dark" type="button" id="btnSendFeedback">שליחה</button>
       </div>
     </aside>
 
@@ -837,31 +885,21 @@
       </div>
     </div>
 
-    <!-- חלונית התראות -->
-    <div class="modal-backdrop hidden" id="settingsModal">
-      <div class="modal-card">
+    <!-- הגדרות מרוכזות (התוכן נבנה ב-settings.js) -->
+    <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="modal-card settings-card">
         <div class="modal-header">
           <div>
-            <span class="drawer-kicker">הגדרות מיקוד</span>
-            <h2>התראות מערכת בדפדפן</h2>
+            <span class="drawer-kicker">הכול במקום אחד</span>
+            <h2 id="settingsTitle">הגדרות</h2>
           </div>
-          <button class="btn btn-icon" id="btnCloseSettings" title="סגירה">
+          <button class="btn btn-icon" id="btnCloseSettings" title="סגירה" aria-label="סגירה">
             <svg class="ic"><use href="#i-x" /></svg>
           </button>
         </div>
-        <div class="settings-body">
-          <p class="subtitle">
-            אשרי התראות כדי ש-Windows יקפיץ תזכורת רגועה בסיום טיימר הלימודים,
-            גם כשהחלון ממוזער.
-          </p>
-          <div class="setting-footer">
-            <button class="btn btn-dark" id="btnEnableBrowserNotifs">
-              אשרי התראות ב-Windows
-            </button>
-            <button class="btn btn-ghost" id="btnSendTestToast">
-              שלחי התראת בדיקה
-            </button>
-          </div>
+        <div class="settings-layout">
+          <nav class="settings-nav" id="settingsNav" role="tablist" aria-label="קטגוריות הגדרות"></nav>
+          <div class="settings-pane" id="settingsBody" role="tabpanel"></div>
         </div>
       </div>
     </div>
@@ -889,7 +927,12 @@
     <canvas id="confetti" aria-hidden="true"></canvas>
 
     <script type="module" src="renderer.js"></script>
+    <script type="module" src="settings.js"></script>
     <script type="module" src="teams.js"></script>
+    <script type="module" src="chat.js"></script>
     <script type="module" src="screenshare.js"></script>
+    <script type="module" src="tools.js"></script>
+    <script type="module" src="flashcards.js"></script>
+    <script type="module" src="push.js"></script>
   </body>
 </html>

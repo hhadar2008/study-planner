@@ -7,6 +7,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var t = (JSON.parse(localStorage.getItem("sp_prefs_v1") || "{}").theme) || "auto";
+          var dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+          if (dark) document.documentElement.classList.add("dark");
+          var fs = localStorage.getItem("admin_font");
+          if (fs) document.documentElement.style.fontSize = fs + "%";
+        } catch (e) {}
+      })();
+    </script>
     <style>
       :root {
         --bg: #f3f5f8;
@@ -24,6 +35,57 @@
         --success: #18a058;
         --danger: #e14b4b;
         --ease: cubic-bezier(0.22, 1, 0.36, 1);
+        --focus: #2563eb;
+      }
+      html.dark {
+        color-scheme: dark;
+        --bg: #0d1017;
+        --surface: #151a23;
+        --surface-2: #1b212c;
+        --text: #e6eaf1;
+        --muted: #a3adbd;
+        --border: rgba(255, 255, 255, 0.09);
+        --dark: #c7d0ff;
+        --blue-soft: rgba(124, 176, 255, 0.16);
+        --green-soft: rgba(79, 214, 147, 0.15);
+        --amber-soft: rgba(245, 192, 96, 0.16);
+        --violet-soft: rgba(179, 155, 255, 0.17);
+        --pink-soft: rgba(245, 139, 181, 0.16);
+        --success: #4fd693;
+        --danger: #ff7b7b;
+        --focus: #8ab4ff;
+      }
+      html.dark body { background: var(--bg); }
+      html.dark button:not(.secondary):not(.tab):not(.nav-btn) { color: #12162a; }
+      html.dark .stat-icon, html.dark .login-mark { background: #262e3b; color: var(--text); }
+      html.dark .chip span, html.dark .subs li { color: var(--text); }
+      html.dark table.compact th { background: var(--surface); }
+      html.dark .nav-btn.active { color: #12162a; }
+      html.dark .overlay { background: rgba(3, 5, 10, 0.65); }
+      html { font-size: 100%; }
+      :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+      .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+      .skip-link { position: absolute; top: -60px; right: 12px; z-index: 100; background: var(--dark); color: #fff; padding: 10px 16px; border-radius: 12px; text-decoration: none; font-weight: 700; }
+      .skip-link:focus { top: 12px; }
+      .a11y-tools { display: inline-flex; gap: 4px; padding: 3px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+      .a11y-tools button { min-width: 38px; height: 38px; padding: 0 8px; justify-content: center; }
+      .quick-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+      .quick-list { list-style: none; margin: 0; padding: 0; }
+      .quick-list li { padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
+      .quick-list li:last-child { border-bottom: 0; }
+      .fb-item { padding: 14px 0; border-bottom: 1px solid var(--border); }
+      .fb-item .fb-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { animation: none !important; transition: none !important; }
+      }
+      /* טבלת משתמשות בטלפון: כרטיסים במקום טבלה רחבה */
+      @media (max-width: 720px) {
+        #users-table thead { display: none; }
+        #users-table, #users-table tbody, #users-table tr, #users-table td { display: block; width: 100%; }
+        #users-table tr { border: 1px solid var(--border); border-radius: 16px; padding: 8px 12px; margin-bottom: 10px; }
+        #users-table td { border: 0; padding: 4px 0; display: flex; justify-content: space-between; gap: 10px; }
+        #users-table td[data-label]::before { content: attr(data-label); color: var(--muted); font-weight: 600; font-size: 0.82rem; }
+        #users-table td.name { display: block; }
       }
       * { box-sizing: border-box; font-family: "Rubik", "Heebo", system-ui, -apple-system, sans-serif; }
       h1, h2, h3 { font-family: "Fredoka", "Rubik", "Heebo", system-ui, sans-serif; font-weight: 600; }
@@ -50,7 +112,7 @@
       }
       h1, h2, h3 { margin-top: 0; }
       h3 { display: flex; align-items: center; gap: 8px; font-size: 18px; }
-      label { display: block; margin-bottom: 6px; color: var(--muted); font-size: 0.9rem; font-weight: 500; }
+      label { display: block; margin-bottom: 6px; color: var(--muted); font-size: 0.92rem; font-weight: 600; }
       input[type="email"], input[type="password"], input[type="text"], input[type="number"], input[type="date"], input[type="search"], textarea, select {
         width: 100%; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border);
         background: var(--surface-2); color: var(--text); font-size: 0.98rem; margin-bottom: 14px;
@@ -226,6 +288,7 @@
     </style>
   </head>
   <body>
+    <a href="#main" class="skip-link">דילוג לתוכן</a>
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
       <defs>
         <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
@@ -241,24 +304,26 @@
         <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
         <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
         <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></symbol>
         <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></symbol>
       </defs>
     </svg>
 
-    <div class="container">
+    <main class="container" id="main" tabindex="-1">
       <!-- מסך התחברות -->
       <div id="login-view" class="card login-box">
         <div class="login-mark"><svg class="ic"><use href="#i-lock"/></svg></div>
         <span class="kicker">אזור ניהול</span>
-        <h2>כניסת מנהלת</h2>
+        <h1 style="font-size: 26px">כניסת מנהלת</h1>
         <p class="sub" style="margin-top: 0">התחברי עם חשבון ה-Admin שיצרת ב-Firebase.</p>
         <form id="login-form">
           <label for="email">אימייל</label>
-          <input type="email" id="email" required placeholder="admin@example.com" />
+          <input type="email" id="email" required autocomplete="username" placeholder="admin@example.com" />
           <label for="password">סיסמה</label>
-          <input type="password" id="password" required placeholder="••••••••" />
+          <input type="password" id="password" required autocomplete="current-password" placeholder="••••••••" />
           <button type="submit" style="width: 100%; justify-content: center">התחברות</button>
-          <div id="login-error" class="status-msg error"></div>
+          <div id="login-error" class="status-msg error" role="alert"></div>
         </form>
       </div>
 
@@ -270,21 +335,43 @@
             <h1>לוח בקרה</h1>
             <a href="./index.html" class="back-link">חזרה לאתר הראשי ←</a>
           </div>
-          <div style="display: flex; gap: 10px">
-            <button id="refresh-btn" class="secondary round" title="רענון נתונים"><svg class="ic"><use href="#i-reset"/></svg></button>
-            <button id="logout-btn"><svg class="ic"><use href="#i-out"/></svg> התנתקות</button>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center">
+            <div class="a11y-tools" role="group" aria-label="תצוגה">
+              <button class="secondary small" id="font-down" aria-label="הקטנת טקסט" title="הקטנת טקסט">א-</button>
+              <button class="secondary small" id="font-up" aria-label="הגדלת טקסט" title="הגדלת טקסט">א+</button>
+              <button class="secondary small" id="theme-btn" aria-label="מעבר בין מצב בהיר לכהה" title="מצב בהיר / כהה"><svg class="ic"><use href="#i-moon"/></svg></button>
+            </div>
+            <button id="refresh-btn" class="secondary round" title="רענון נתונים" aria-label="רענון נתונים"><svg class="ic" aria-hidden="true"><use href="#i-reset"/></svg></button>
+            <button id="logout-btn"><svg class="ic" aria-hidden="true"><use href="#i-out"/></svg> התנתקות</button>
           </div>
         </div>
 
-        <nav class="nav" id="nav">
-          <button class="nav-btn active" data-nav="overview">סקירה</button>
-          <button class="nav-btn" data-nav="users">משתמשות <span class="badge" id="nav-users-count">0</span></button>
-          <button class="nav-btn" data-nav="messages">הודעות</button>
-          <button class="nav-btn" data-nav="feedback">פניות <span class="badge" id="nav-fb-count">0</span></button>
-          <button class="nav-btn" data-nav="log">יומן פעילות</button>
+        <nav class="nav" id="nav" role="tablist" aria-label="אזורי לוח הבקרה">
+          <button class="nav-btn active" role="tab" id="tab-overview" aria-controls="page-overview" aria-selected="true" data-nav="overview">סקירה</button>
+          <button class="nav-btn" role="tab" id="tab-users" aria-controls="page-users" aria-selected="false" tabindex="-1" data-nav="users">משתמשות <span class="badge" id="nav-users-count">0</span></button>
+          <button class="nav-btn" role="tab" id="tab-messages" aria-controls="page-messages" aria-selected="false" tabindex="-1" data-nav="messages">הודעות</button>
+          <button class="nav-btn" role="tab" id="tab-feedback" aria-controls="page-feedback" aria-selected="false" tabindex="-1" data-nav="feedback">פניות <span class="badge" id="nav-fb-count" aria-label="פניות חדשות">0</span></button>
+          <button class="nav-btn" role="tab" id="tab-log" aria-controls="page-log" aria-selected="false" tabindex="-1" data-nav="log">יומן פעילות</button>
         </nav>
 
-        <section data-page="overview">
+        <section data-page="overview" id="page-overview" role="tabpanel" aria-labelledby="tab-overview">
+        <div class="quick-grid" style="margin-bottom: 18px">
+          <div class="card" style="margin: 0">
+            <h2 style="font-size: 18px">מה דורש תשומת לב</h2>
+            <ul class="quick-list" id="attention-list"><li>טוען…</li></ul>
+          </div>
+          <div class="card" style="margin: 0">
+            <h2 style="font-size: 18px">פעולות מהירות</h2>
+            <label for="quick-user">חיפוש משתמשת</label>
+            <input type="search" id="quick-user" list="quick-user-list" placeholder="שם או אימייל, ואז Enter" />
+            <datalist id="quick-user-list"></datalist>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap">
+              <button class="secondary small" data-go="messages"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg> הודעה לכולן</button>
+              <button class="secondary small" data-go="feedback"><svg class="ic" aria-hidden="true"><use href="#i-msg"/></svg> פניות</button>
+              <button class="secondary small" data-go="users"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg> כל המשתמשות</button>
+            </div>
+          </div>
+        </div>
         <div class="stats-grid">
           <div class="stat-card t-blue">
             <div class="stat-icon"><svg class="ic"><use href="#i-activity"/></svg></div>
@@ -313,7 +400,7 @@
           </div>
         </div>
 
-        <div class="section-title">פעילות משתמשות רשומות</div>
+        <h2 class="section-title">פעילות משתמשות רשומות</h2>
         <div class="stats-grid">
           <div class="stat-card t-green">
             <div class="stat-value" id="st-daily">-</div>
@@ -331,7 +418,7 @@
         </section>
 
         <!-- משתמשות -->
-        <section data-page="users" class="hidden">
+        <section data-page="users" id="page-users" role="tabpanel" aria-labelledby="tab-users" class="hidden">
         <div class="card">
           <h3><svg class="ic"><use href="#i-users"/></svg> משתמשות רשומות (Google)</h3>
           <div class="toolbar">
@@ -368,20 +455,21 @@
               <button class="secondary small" id="export-full-btn" title="כולל כל המשימות והצעדים הקטנים של כל המשתמשות"><svg class="ic"><use href="#i-download"/></svg> ייצוא מלא</button>
             </div>
           </div>
-          <div class="count-line" id="users-count"></div>
-          <div id="export-status" class="status-msg" style="margin: 0 0 8px"></div>
+          <div class="count-line" id="users-count" role="status"></div>
+          <div id="export-status" class="status-msg" role="status" style="margin: 0 0 8px"></div>
           <div style="overflow-x: auto">
-            <table>
+            <table id="users-table">
+              <caption class="sr-only">משתמשות רשומות, עם נקודות, מיקוד, רצף ומשימות</caption>
               <thead>
                 <tr>
-                  <th>משתמשת</th>
-                  <th class="num">נקודות</th>
-                  <th class="num">מיקוד</th>
-                  <th class="num">רצף</th>
-                  <th class="num">משימות</th>
-                  <th>סטטוס</th>
-                  <th>כניסה אחרונה</th>
-                  <th></th>
+                  <th scope="col">משתמשת</th>
+                  <th scope="col" class="num">נקודות</th>
+                  <th scope="col" class="num">מיקוד</th>
+                  <th scope="col" class="num">רצף</th>
+                  <th scope="col" class="num">משימות</th>
+                  <th scope="col">סטטוס</th>
+                  <th scope="col">כניסה אחרונה</th>
+                  <th scope="col"><span class="sr-only">פעולות</span></th>
                 </tr>
               </thead>
               <tbody id="users-tbody">
@@ -394,7 +482,7 @@
         </section>
 
         <!-- הודעה גלובלית -->
-        <section data-page="messages" class="hidden">
+        <section data-page="messages" id="page-messages" role="tabpanel" aria-labelledby="tab-messages" class="hidden">
         <div class="card">
           <h3><svg class="ic"><use href="#i-send"/></svg> הודעה גלובלית למשתמשות</h3>
           <p class="sub">ההודעה מוצגת לכל משתמשת פעם אחת בלבד, בכניסה הבאה שלה לאתר, ואז היא נעלמת מראש הדף ונשמרת בתיבת ההודעות שלה. כל שליחה נחשבת הודעה חדשה, גם אם הטקסט זהה. להודעה אישית, פתחי משתמשת בלשונית &quot;משתמשות&quot;.</p>
@@ -405,21 +493,30 @@
           <label for="ann-text">תוכן ההודעה</label>
           <textarea id="ann-text" rows="2" placeholder="לדוגמה: גרסה חדשה זמינה! נוספה אפשרות לסינון משימות לפי קטגוריה."></textarea>
           <button id="save-ann-btn"><svg class="ic"><use href="#i-send"/></svg> שליחת הודעה</button>
-          <div id="ann-status" class="status-msg"></div>
+          <div id="ann-status" class="status-msg" role="status"></div>
         </div>
 
         </section>
 
         <!-- פניות מהמשתמשות -->
-        <section data-page="feedback" class="hidden">
+        <section data-page="feedback" id="page-feedback" role="tabpanel" aria-labelledby="tab-feedback" class="hidden">
         <div class="card">
           <h3>פניות מהמשתמשות</h3>
-          <div id="fb-list"><div class="empty">טוען פניות…</div></div>
+          <div class="toolbar tight">
+            <div class="field">
+              <label for="fb-filter">הצגה</label>
+              <select id="fb-filter">
+                <option value="all">כל הפניות</option>
+                <option value="new">רק חדשות</option>
+              </select>
+            </div>
+          </div>
+          <div id="fb-list" aria-live="polite"><div class="empty">טוען פניות…</div></div>
         </div>
         </section>
 
         <!-- יומן פעילות -->
-        <section data-page="log" class="hidden">
+        <section data-page="log" id="page-log" role="tabpanel" aria-labelledby="tab-log" class="hidden">
         <div class="card">
           <h3><svg class="ic"><use href="#i-list"/></svg> יומן פעילות</h3>
           <div class="toolbar tight">
@@ -450,7 +547,7 @@
                 </div>
                 <div class="actions" style="align-items: center">
                   <span style="font-size: 0.82rem; color: var(--muted)">מחיקת אירועים מעל</span>
-                  <input type="number" id="ev-older-days" value="30" min="1" style="width: 70px; margin: 0; padding: 6px 8px" />
+                  <input type="number" id="ev-older-days" aria-label="מספר ימים" value="30" min="1" style="width: 70px; margin: 0; padding: 6px 8px" />
                   <span style="font-size: 0.82rem; color: var(--muted)">ימים</span>
                   <button class="secondary small danger" id="ev-del-older-btn">מחיקה</button>
                 </div>
@@ -464,14 +561,14 @@
               </div>
             </div>
           </details>
-          <div class="count-line" id="ev-count"></div>
-          <div id="ev-status" class="status-msg" style="margin: 0 0 8px"></div>
+          <div class="count-line" id="ev-count" role="status"></div>
+          <div id="ev-status" class="status-msg" role="status" style="margin: 0 0 8px"></div>
           <div class="scroll-box">
             <table class="compact">
               <thead>
                 <tr>
-                  <th style="width: 30px"><input type="checkbox" id="ev-select-all" title="סימון כל התוצאות המסוננות" /></th>
-                  <th>סוג פעולה</th><th>פרטים</th><th>משתמשת</th><th>זמן</th>
+                  <th scope="col" style="width: 30px"><input type="checkbox" id="ev-select-all" aria-label="סימון כל התוצאות המסוננות" title="סימון כל התוצאות המסוננות" /></th>
+                  <th scope="col">סוג פעולה</th><th scope="col">פרטים</th><th scope="col">משתמשת</th><th scope="col">זמן</th>
                 </tr>
               </thead>
               <tbody id="events-tbody">
@@ -485,19 +582,19 @@
         </div>
         </section>
       </div>
-    </div>
+    </main>
 
     <!-- חלון פרטי משתמשת -->
     <div class="overlay hidden" id="user-overlay">
-      <div class="panel" id="user-panel"></div>
+      <div class="panel" id="user-panel" role="dialog" aria-modal="true" aria-label="פרטי משתמשת"></div>
     </div>
 
     <!-- חלון שליחת בונוס / הודעה -->
     <div class="overlay hidden" id="compose-overlay">
-      <div class="panel narrow">
+      <div class="panel narrow" role="dialog" aria-modal="true" aria-labelledby="compose-title">
         <div class="panel-head">
           <div><h2 id="compose-title"></h2><div class="mail" id="compose-sub" style="direction: rtl"></div></div>
-          <button class="secondary round" id="compose-close" title="סגירה"><svg class="ic"><use href="#i-x"/></svg></button>
+          <button class="secondary round" id="compose-close" title="סגירה" aria-label="סגירה"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
         </div>
         <div id="compose-bonus-fields">
           <label for="bonus-amount">כמות נקודות (אפשר מספר שלילי להפחתה)</label>
@@ -513,7 +610,7 @@
           <button id="compose-send">שליחה</button>
           <button class="secondary" id="compose-cancel">ביטול</button>
         </div>
-        <div id="compose-status" class="status-msg"></div>
+        <div id="compose-status" class="status-msg" role="status"></div>
       </div>
     </div>
 
@@ -646,14 +743,82 @@
       });
 
       /* ==================== ניווט בין אזורים ==================== */
-      function showPage(name) {
+      function showPage(name, focusTab = false) {
         document.querySelectorAll("[data-page]").forEach((el) => el.classList.toggle("hidden", el.dataset.page !== name));
-        document.querySelectorAll("[data-nav]").forEach((b) => b.classList.toggle("active", b.dataset.nav === name));
+        document.querySelectorAll("[data-nav]").forEach((b) => {
+          const on = b.dataset.nav === name;
+          b.classList.toggle("active", on);
+          b.setAttribute("aria-selected", String(on));
+          b.tabIndex = on ? 0 : -1;
+          if (on && focusTab) b.focus();
+        });
         try { sessionStorage.setItem("admin_page", name); } catch (_) {}
       }
       $("nav").addEventListener("click", (e) => {
         const b = e.target.closest("[data-nav]");
         if (b) showPage(b.dataset.nav);
+      });
+      // ניווט במקלדת בין הלשוניות (חיצים, Home, End). ב-RTL חץ שמאלה = הבא
+      $("nav").addEventListener("keydown", (e) => {
+        const tabs = [...document.querySelectorAll("[data-nav]")];
+        const i = tabs.findIndex((t) => t.classList.contains("active"));
+        let n = null;
+        if (e.key === "ArrowLeft") n = (i + 1) % tabs.length;
+        if (e.key === "ArrowRight") n = (i - 1 + tabs.length) % tabs.length;
+        if (e.key === "Home") n = 0;
+        if (e.key === "End") n = tabs.length - 1;
+        if (n === null) return;
+        e.preventDefault();
+        showPage(tabs[n].dataset.nav, true);
+      });
+      document.addEventListener("click", (e) => {
+        const g = e.target.closest("[data-go]");
+        if (g) showPage(g.dataset.go, true);
+      });
+
+      /* ---- גודל טקסט וערכת צבעים ---- */
+      const FONT_STEPS = [90, 100, 112, 125, 140];
+      function setFont(dir) {
+        const cur = Number(localStorage.getItem("admin_font") || 100);
+        let i = FONT_STEPS.indexOf(cur);
+        if (i < 0) i = 1;
+        const next = FONT_STEPS[Math.min(FONT_STEPS.length - 1, Math.max(0, i + dir))];
+        document.documentElement.style.fontSize = next + "%";
+        localStorage.setItem("admin_font", String(next));
+      }
+      $("font-up").addEventListener("click", () => setFont(1));
+      $("font-down").addEventListener("click", () => setFont(-1));
+      $("theme-btn").addEventListener("click", () => {
+        const dark = !document.documentElement.classList.contains("dark");
+        document.documentElement.classList.toggle("dark", dark);
+        try {
+          const p = JSON.parse(localStorage.getItem("sp_prefs_v1") || "{}");
+          localStorage.setItem("sp_prefs_v1", JSON.stringify({ ...p, theme: dark ? "dark" : "light" }));
+        } catch (_) {}
+      });
+
+      /* ---- חלונות: מיקוד נכון ומלכודת Tab ---- */
+      let lastFocus = null;
+      function focusInto(container) {
+        lastFocus = document.activeElement;
+        setTimeout(() => {
+          const f = container.querySelector("input, textarea, select, button:not([data-close-user])") || container.querySelector("button");
+          f?.focus();
+        }, 30);
+      }
+      function restoreFocus() {
+        if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+        lastFocus = null;
+      }
+      document.addEventListener("keydown", (e) => {
+        if (e.key !== "Tab") return;
+        const open = [...document.querySelectorAll(".overlay:not(.hidden)")].pop();
+        if (!open) return;
+        const f = [...open.querySelectorAll("a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex='-1'])")].filter((x) => x.offsetParent !== null);
+        if (!f.length) return;
+        const first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
       });
       let savedPage = null;
       try { savedPage = sessionStorage.getItem("admin_page"); } catch (_) {}
@@ -670,24 +835,36 @@
       }
 
       let fbUnsub = null;
+      let fbDocs = [];
+      function renderFeedback() {
+        const onlyNew = $("fb-filter").value === "new";
+        const list = fbDocs.filter((d) => !onlyNew || d.data().status === "new");
+        $("fb-list").innerHTML = list.map((d) => {
+          const m = d.data();
+          const when = m.createdAt?.toDate().toLocaleString("he-IL") || "";
+          const who = escapeHtml(m.name || m.email || "משתמשת");
+          return `<article class="fb-item" aria-label="פנייה מ${who}">
+            <strong>${who}</strong> ${m.status === "new" ? '<span class="pill blue">חדשה</span>' : ""}
+            <div style="color:var(--muted);font-size:.85rem">${escapeHtml(m.email || "")} · ${escapeHtml(when)}</div>
+            <p style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0">${escapeHtml(m.text || "")}</p>
+            <div class="fb-actions">
+              <button class="small" data-fb="reply" data-id="${d.id}" data-uid="${escapeHtml(m.uid || "")}" ${userMap.has(m.uid) ? "" : "disabled title='המשתמשת לא נמצאה'"}>תשובה אישית</button>
+              ${m.status === "new" ? `<button class="small secondary" data-fb="read" data-id="${d.id}">סימון כנקראה</button>` : ""}
+              <button class="small danger secondary" data-fb="delete" data-id="${d.id}" aria-label="מחיקת הפנייה של ${who}">מחיקה</button>
+            </div>
+          </article>`;
+        }).join("") || `<div class="empty">${onlyNew ? "אין פניות חדשות." : "אין פניות כרגע."}</div>`;
+      }
+      $("fb-filter").addEventListener("change", renderFeedback);
       function watchFeedback() {
         if (fbUnsub) return;
         fbUnsub = onSnapshot(
           query(collection(db, "feedback"), orderBy("createdAt", "desc")),
           (snap) => {
+            fbDocs = snap.docs;
             $("nav-fb-count").textContent = snap.docs.filter((d) => d.data().status === "new").length;
-            $("fb-list").innerHTML = snap.docs.map((d) => {
-              const m = d.data();
-              const when = m.createdAt?.toDate().toLocaleString("he-IL") || "";
-              return `<div style="padding:14px 0;border-bottom:1px solid var(--border)">
-                <strong>${escapeHtml(m.name || m.email || "משתמשת")}</strong> ${m.status === "new" ? "🔵 חדשה" : ""}
-                <div style="color:var(--muted);font-size:.85rem">${escapeHtml(m.email || "")} · ${escapeHtml(when)}</div>
-                <p style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0">${escapeHtml(m.text || "")}</p>
-                <button class="small" data-fb="reply" data-id="${d.id}" data-uid="${escapeHtml(m.uid || "")}">תשובה</button>
-                ${m.status === "new" ? `<button class="small secondary" data-fb="read" data-id="${d.id}">סימון כנקראה</button>` : ""}
-                <button class="small danger secondary" data-fb="delete" data-id="${d.id}">מחיקה</button>
-              </div>`;
-            }).join("") || '<div class="empty">אין פניות כרגע.</div>';
+            renderFeedback();
+            renderAttention();
           },
           (err) => {
             console.warn("Feedback load:", err);
@@ -782,7 +959,38 @@
         countUp($("st-monthly"), cnt.monthly);
         countUp($("st-inactive"), cnt.inactive);
         $("nav-users-count").textContent = users.length;
+        renderAttention();
+        $("quick-user-list").innerHTML = users
+          .map((u) => `<option value="${escapeHtml(u.email || u.name || "")}">${escapeHtml(u.name || "")}</option>`)
+          .join("");
       }
+
+      function renderAttention() {
+        const items = [];
+        const newFb = fbDocs.filter((d) => d.data().status === "new").length;
+        if (newFb) items.push(`<li><button class="secondary small" data-go="feedback">${newFb} פניות חדשות מחכות לתשובה</button></li>`);
+        const syncErr = users.filter((u) => u.syncError);
+        if (syncErr.length) items.push(`<li>${syncErr.length} משתמשות עם שגיאת סנכרון: ${syncErr.slice(0, 3).map((u) => `<button class="secondary small" data-open-user="${escapeHtml(u.id)}">${escapeHtml(u.name || u.email || "?")}</button>`).join(" ")}</li>`);
+        const away = users.filter((u) => {
+          const s = userSeen(u)?.getTime();
+          return s && Date.now() - s > 14 * 86400000 && Date.now() - s < 45 * 86400000;
+        });
+        if (away.length) items.push(`<li>${away.length} משתמשות לא נכנסו כבר שבועיים. אולי שווה הודעה מעודדת.</li>`);
+        $("attention-list").innerHTML = items.join("") || "<li>הכול רגוע. אין משהו דחוף.</li>";
+      }
+      document.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-open-user]");
+        if (b) openUser(b.dataset.openUser);
+      });
+      $("quick-user").addEventListener("keydown", (e) => {
+        if (e.key !== "Enter") return;
+        const q = e.target.value.trim().toLowerCase();
+        if (!q) return;
+        const u = users.find((x) => (x.email || "").toLowerCase() === q) ||
+          users.find((x) => `${x.name || ""} ${x.email || ""}`.toLowerCase().includes(q));
+        if (u) openUser(u.id);
+        else { $("user-search").value = e.target.value; showPage("users", true); renderUsers(); }
+      });
 
       /* ==================== טבלת משתמשות ==================== */
       function userSeen(u) { return parseDate(u.lastSeen); }
@@ -823,7 +1031,7 @@
           focus: (a, b) => (b.focusMinutes || 0) - (a.focusMinutes || 0),
           streak: (a, b) => (b.streak || 0) - (a.streak || 0),
           tasks: (a, b) => (b.tasksDone || 0) - (a.tasksDone || 0),
-          name: (a, b) => (a.name || a.email || "").localeCompare(b.name || a.email || "", "he"),
+          name: (a, b) => (a.name || a.email || "").localeCompare(b.name || b.email || "", "he"),
         }[s];
         return list.sort(cmp);
       }
@@ -844,16 +1052,16 @@
             const streak = u.streak || 0;
             return `<tr>
               <td class="name">${escapeHtml(u.name || "-")}<small>${escapeHtml(u.email || "-")}</small></td>
-              <td class="num">${hasData ? (u.points || 0).toLocaleString("he-IL") : "-"}</td>
-              <td class="num">${hasData ? fmtMinutes(u.focusMinutes) : "-"}</td>
-              <td class="num">${hasData ? (streak ? `<span class="pill amber">${streak} ימים</span>` : "0") : "-"}</td>
-              <td class="num">${hasData ? `${u.tasksDone || 0}/${u.tasksTotal || 0}` : "-"}</td>
-              <td><span class="pill ${activityStatus(u).cls}">${activityStatus(u).label}</span></td>
-              <td>${fmtDT(userSeen(u))}</td>
+              <td class="num" data-label="נקודות">${hasData ? (u.points || 0).toLocaleString("he-IL") : "-"}</td>
+              <td class="num" data-label="מיקוד">${hasData ? fmtMinutes(u.focusMinutes) : "-"}</td>
+              <td class="num" data-label="רצף">${hasData ? (streak ? `<span class="pill amber">${streak} ימים</span>` : "0") : "-"}</td>
+              <td class="num" data-label="משימות">${hasData ? `${u.tasksDone || 0}/${u.tasksTotal || 0}` : "-"}</td>
+              <td data-label="סטטוס"><span class="pill ${activityStatus(u).cls}">${activityStatus(u).label}</span></td>
+              <td data-label="כניסה אחרונה">${fmtDT(userSeen(u))}</td>
               <td style="white-space: nowrap">
-                <button class="secondary small" data-open="${escapeHtml(u.id)}">${icon("i-eye")} פרטים</button>
-                <button class="secondary small" data-bonus="${escapeHtml(u.id)}" title="הענקת נקודות בונוס">${icon("i-gift")}</button>
-                <button class="secondary small" data-msg="${escapeHtml(u.id)}" title="שליחת הודעה אישית">${icon("i-msg")}</button>
+                <button class="secondary small" data-open="${escapeHtml(u.id)}" aria-label="פרטים על ${escapeHtml(u.name || u.email || "")}">${icon("i-eye")} פרטים</button>
+                <button class="secondary small" data-bonus="${escapeHtml(u.id)}" title="הענקת נקודות בונוס" aria-label="בונוס ל${escapeHtml(u.name || u.email || "")}">${icon("i-gift")}</button>
+                <button class="secondary small" data-msg="${escapeHtml(u.id)}" title="שליחת הודעה אישית" aria-label="הודעה ל${escapeHtml(u.name || u.email || "")}">${icon("i-msg")}</button>
               </td>
             </tr>`;
           })
@@ -897,14 +1105,17 @@
       async function openUser(uid, tab = "tasks") {
         openUserId = uid;
         openTab = tab;
+        if ($("user-overlay").classList.contains("hidden")) lastFocus = document.activeElement;
         $("user-overlay").classList.remove("hidden");
         $("user-panel").innerHTML = '<div class="empty">טוען...</div>';
         await renderUserPanel();
+        $("user-panel").querySelector("[data-close-user]")?.focus();
       }
 
       function closeUser() {
         openUserId = null;
         $("user-overlay").classList.add("hidden");
+        restoreFocus();
       }
       $("user-overlay").addEventListener("mousedown", (e) => {
         if (e.target === $("user-overlay")) closeUser();
@@ -923,7 +1134,7 @@
               ${u.syncError ? `<div class="count-line" style="margin: 6px 0 0; color: #c0392b">שגיאת סנכרון אחרונה: ${escapeHtml(u.syncError)}</div>` : ""}
               ${!hasData ? `<div class="count-line" style="margin: 6px 0 0">עדיין לא התקבל סנכרון נתונים ממכשיר המשתמשת. הנתונים יופיעו אחרי שתפתח את האפליקציה המעודכנת כשהיא מחוברת.</div>` : ""}
             </div>
-            <button class="secondary round" data-close-user title="סגירה">${icon("i-x")}</button>
+            <button class="secondary round" data-close-user title="סגירה" aria-label="סגירת חלון הפרטים">${icon("i-x")}</button>
           </div>
           <div class="chips">
             <div class="chip t-amber"><b>${hasData ? (u.points || 0).toLocaleString("he-IL") : "-"}</b><span>נקודות</span></div>
@@ -936,12 +1147,12 @@
             <button class="small" data-compose="message">${icon("i-msg")} הודעה אישית</button>
             <button class="secondary small" data-export-user>${icon("i-download")} ייצוא לאקסל</button>
           </div>
-          <div class="tabs">
+          <div class="tabs" role="tablist" aria-label="פרטי המשתמשת">
             ${[["tasks", "משימות"], ["points", "יומן נקודות"], ["focus", "מיקוד"], ["inbox", "הודעות ובונוסים שנשלחו"]]
-              .map(([id, label]) => `<button class="tab ${openTab === id ? "active" : ""}" data-tab="${id}">${label}</button>`)
+              .map(([id, label]) => `<button class="tab ${openTab === id ? "active" : ""}" role="tab" aria-selected="${openTab === id}" data-tab="${id}">${label}</button>`)
               .join("")}
           </div>
-          <div id="tab-body"><div class="empty">טוען...</div></div>`;
+          <div id="tab-body" role="tabpanel"><div class="empty">טוען...</div></div>`;
         $("user-panel").innerHTML = head;
         const body = $("tab-body");
         try {
@@ -960,7 +1171,8 @@
         const tab = e.target.closest("[data-tab]");
         if (tab) {
           openTab = tab.dataset.tab;
-          return renderUserPanel();
+          await renderUserPanel();
+          return $("user-panel").querySelector(`[data-tab="${openTab}"]`)?.focus();
         }
         const comp = e.target.closest("[data-compose]");
         if (comp) return openCompose(comp.dataset.compose, openUserId);
@@ -985,18 +1197,18 @@
         const allDays = await loadUserDays(u.id);
         const filtersHtml = `
           <div class="toolbar">
-            <div class="field"><label>טווח</label>
-              <select data-task-filter="range">
+            <div class="field"><label for="tf-range">טווח</label>
+              <select id="tf-range" data-task-filter="range">
                 ${[["7", "7 ימים אחרונים"], ["14", "14 ימים אחרונים"], ["30", "30 ימים אחרונים"], ["all", "הכול"]]
                   .map(([v, l]) => `<option value="${v}" ${taskFilters.range === v ? "selected" : ""}>${l}</option>`).join("")}
               </select></div>
-            <div class="field"><label>קטגוריה</label>
-              <select data-task-filter="cat">
+            <div class="field"><label for="tf-cat">קטגוריה</label>
+              <select id="tf-cat" data-task-filter="cat">
                 <option value="">הכול</option>
                 ${Object.entries(CATEGORY_LABELS).map(([v, l]) => `<option value="${v}" ${taskFilters.cat === v ? "selected" : ""}>${l}</option>`).join("")}
               </select></div>
-            <div class="field"><label>סטטוס</label>
-              <select data-task-filter="status">
+            <div class="field"><label for="tf-status">סטטוס</label>
+              <select id="tf-status" data-task-filter="status">
                 <option value="" ${taskFilters.status === "" ? "selected" : ""}>הכול</option>
                 <option value="done" ${taskFilters.status === "done" ? "selected" : ""}>הושלמו</option>
                 <option value="open" ${taskFilters.status === "open" ? "selected" : ""}>פתוחות</option>
@@ -1088,7 +1300,7 @@
               const content = i.type === "bonus"
                 ? `<span class="${i.amount >= 0 ? "amt-plus" : "amt-minus"}">${i.amount > 0 ? "+" : ""}${i.amount}</span> נקודות${i.reason ? ` · ${escapeHtml(i.reason)}` : ""}`
                 : escapeHtml(i.text);
-              return `<tr><td>${fmtDT(parseDate(i.createdAt))}</td><td>${i.type === "bonus" ? "בונוס" : i.type === "announcement" ? "הודעה גלובלית" : "הודעה אישית"}</td><td>${content}</td><td><span class="pill ${sc}">${sl}</span>${i.appliedAt ? `<div class="count-line" style="margin:2px 0 0">${fmtDT(parseDate(i.appliedAt))}</div>` : ""}</td>
+              return `<tr><td>${fmtDT(parseDate(i.createdAt))}</td><td>${i.type === "bonus" ? "בונוס" : i.type === "announcement" ? "הודעה גלובלית" : i.type === "weekly" ? "סיכום שבועי" : "הודעה אישית"}</td><td>${content}</td><td><span class="pill ${sc}">${sl}</span>${i.appliedAt ? `<div class="count-line" style="margin:2px 0 0">${fmtDT(parseDate(i.appliedAt))}</div>` : ""}</td>
               <td>${i.status === "pending" ? `<button class="secondary small danger" data-del-inbox="${escapeHtml(i.id)}" title="ביטול">${icon("i-trash")}</button>` : ""}</td></tr>`;
             })
             .join("")}
@@ -1114,8 +1326,13 @@
         $("compose-send").disabled = false;
         setStatus($("compose-status"), "");
         $("compose-overlay").classList.remove("hidden");
+        focusInto($("compose-overlay"));
       }
-      function closeCompose() { $("compose-overlay").classList.add("hidden"); }
+      function closeCompose() {
+        $("compose-overlay").classList.add("hidden");
+        if (openUserId) $("user-panel").querySelector("[data-compose]")?.focus();
+        else restoreFocus();
+      }
       $("compose-close").addEventListener("click", closeCompose);
       $("compose-cancel").addEventListener("click", closeCompose);
 
@@ -1240,7 +1457,7 @@
         tbody.innerHTML = filteredEvents
           .slice(0, evShown)
           .map((e) => `<tr>
-            <td><input type="checkbox" data-ev="${escapeHtml(e.id)}" ${selectedEvents.has(e.id) ? "checked" : ""} /></td>
+            <td><input type="checkbox" aria-label="סימון אירוע" data-ev="${escapeHtml(e.id)}" ${selectedEvents.has(e.id) ? "checked" : ""} /></td>
             <td class="name">${escapeHtml(e.type)}</td>
             <td>${escapeHtml(e.details)}</td>
             <td>${escapeHtml(userLabel(e.userId))}</td>
@@ -1493,7 +1710,7 @@
               name: "בונוסים והודעות",
               rows: inbox.map((i) => ({
                 נשלח: fmtDT(parseDate(i.createdAt)),
-                סוג: i.type === "bonus" ? "בונוס" : i.type === "announcement" ? "הודעה גלובלית" : "הודעה אישית",
+                סוג: i.type === "bonus" ? "בונוס" : i.type === "announcement" ? "הודעה גלובלית" : i.type === "weekly" ? "סיכום שבועי" : "הודעה אישית",
                 תוכן: i.type === "bonus" ? `${i.amount} נקודות${i.reason ? " - " + i.reason : ""}` : i.text,
                 סטטוס: { pending: "טרם נקראה", unread: "טרם נקראה", applied: "הוענק", read: "נקראה", dismissed: "נמחקה על ידה" }[i.status] || i.status,
               })),

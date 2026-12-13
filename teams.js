@@ -12,6 +12,7 @@ import {
   arrayUnion,
   arrayRemove,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { notify } from "./notify.js";
 
 /* ==================== קבוצות: מבנה הנתונים ====================
    teams/{teamId}                 - שם, מנהלת הקבוצה וקוד הזמנה
@@ -50,6 +51,12 @@ let lastRenderSig = "";
 const openCards = new Set(); // כרטיסים פתוחים, כדי שלא ייסגרו בעדכון
 let publishTimer = null;
 let lastPublishedSig = "";
+let rooms = {}; // teamId -> חדר לימוד משותף (teams/{id}/room/timer)
+const extraUnsubs = {}; // teamId -> [מאזינים למסמך הקבוצה ולחדר]
+const roomInit = {};
+let editingGoal = false;
+let goalDraft = null;
+const PRESENCE_STALE = 5 * 60000;
 
 /* ==================== עזרים ==================== */
 const shareTasks = () => localStorage.getItem(SHARE_KEY) !== "0";
@@ -183,6 +190,10 @@ async function persistTeamIds(fn) {
 function stopMemberListener(id) {
   memberUnsubs[id]?.();
   delete memberUnsubs[id];
+  (extraUnsubs[id] || []).forEach((f) => f());
+  delete extraUnsubs[id];
+  delete rooms[id];
+  delete roomInit[id];
 }
 
 function listenMembers(id) {
@@ -198,6 +209,240 @@ function listenMembers(id) {
       if (err?.code === "permission-denied") dropTeam(id);
     },
   );
+  // מסמך הקבוצה (בשביל היעד השבועי) והחדר המשותף, בזמן אמת
+  extraUnsubs[id] = [
+    onSnapshot(
+      doc(db, "teams", id),
+      (s) => {
+        if (!s.exists()) return;
+        teams[id] = { id, ...s.data() };
+        render();
+      },
+      () => {},
+    ),
+    onSnapshot(
+      doc(db, "teams", id, "room", "timer"),
+      (s) => {
+        const d = s.data() || null;
+        const prev = rooms[id];
+        rooms[id] = d;
+        if (
+          roomInit[id] &&
+          d &&
+          d.byUid !== user?.uid &&
+          d.endsAt > Date.now() &&
+          d.startedAt !== prev?.startedAt
+        ) {
+          const where = teams[id]?.name || "הקבוצה";
+          toast(`${d.byName || "חברה"} פתחה חדר לימוד ל-${d.minutes} דק׳ ב${where}. אפשר להצטרף מהקבוצה`, "i-users");
+          notify("room", "חדר לימוד משותף", `${d.byName || "חברה"} התחילה סשן של ${d.minutes} דקות ב${where}. הצטרפי!`, { tag: "room-" + id });
+        }
+        roomInit[id] = true;
+        render();
+      },
+      () => {},
+    ),
+  ];
+}
+
+/* ==================== "לומדת עכשיו" ==================== */
+const isStudying = (m) =>
+  Boolean(m.studyingSince) && Date.now() - (Number(m.studyBeat) || 0) < PRESENCE_STALE;
+
+async function publishPresence() {
+  if (!user || !teamIds.length) return;
+  const t = sp()?.timer;
+  const studying = Boolean(t?.running());
+  const data = {
+    uid: user.uid,
+    studyingSince: studying ? t.since() || Date.now() : null,
+    studyBeat: Date.now(),
+  };
+  teamIds.forEach((id) =>
+    setDoc(doc(db, "teams", id, "members", user.uid), data, { merge: true }).catch(() => {}),
+  );
+}
+window.addEventListener("sp-timer-changed", publishPresence);
+setInterval(() => {
+  if (sp()?.timer?.running()) publishPresence();
+}, 120000);
+// מצב "לומדת עכשיו" תלוי בזמן, אז מרעננות את התצוגה מדי דקה
+setInterval(() => {
+  if (!viewIsOpen()) return;
+  lastRenderSig = "";
+  render();
+}, 60000);
+
+/* ==================== חדר לימוד משותף ==================== */
+const roomActive = (id) => Boolean(rooms[id]) && rooms[id].endsAt > Date.now();
+
+async function startRoom(min) {
+  min = Math.min(180, Math.max(5, Math.round(Number(min)) || 25));
+  if (sp()?.timer?.running() && !confirm("הטיימר שלך כבר רץ. להתחיל מחדש עם הסשן המשותף?")) return;
+  const now = Date.now();
+  try {
+    await setDoc(doc(db, "teams", activeTeam, "room", "timer"), {
+      startedAt: now,
+      endsAt: now + min * 60000,
+      minutes: min,
+      byUid: user.uid,
+      byName: firstName(),
+    });
+    sp()?.timer?.startCountdown(min * 60);
+    toast("הסשן המשותף התחיל. החברות קיבלו הודעה", "i-users");
+  } catch (err) {
+    console.warn("Room start failed:", err);
+    toast("לא הצלחנו לפתוח חדר. ודאי שכללי Firestore עודכנו", "i-lock");
+  }
+}
+function joinRoom() {
+  const r = rooms[activeTeam];
+  if (!r || r.endsAt <= Date.now()) return toast("הסשן כבר הסתיים", "i-lock");
+  sp()?.timer?.startCountdown((r.endsAt - Date.now()) / 1000);
+  toast("הצטרפת לסשן המשותף. בהצלחה!", "i-check");
+}
+async function endRoom() {
+  const r = rooms[activeTeam];
+  if (!r || !confirm("לסיים את הסשן המשותף לכולן?")) return;
+  try {
+    await setDoc(doc(db, "teams", activeTeam, "room", "timer"), {
+      startedAt: r.startedAt,
+      minutes: r.minutes,
+      endsAt: Date.now(),
+      byUid: user.uid,
+      byName: firstName(),
+    });
+  } catch (err) {
+    console.warn("Room end failed:", err);
+  }
+}
+// ספירה לאחור חיה בלי לצייר מחדש את כל העמוד
+setInterval(() => {
+  document.querySelectorAll("[data-ends]").forEach((el) => {
+    const left = Math.max(0, Number(el.dataset.ends) - Date.now());
+    const s = Math.round(left / 1000);
+    el.textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+    if (!left) {
+      lastRenderSig = "";
+      render();
+    }
+  });
+}, 1000);
+
+function roomView() {
+  const t = teams[activeTeam];
+  const r = rooms[activeTeam];
+  const list = members[activeTeam] || [];
+  const studying = list.filter(isStudying);
+  const active = roomActive(activeTeam);
+  const mineRunning = sp()?.timer?.running();
+  const canEnd = active && (r.byUid === user.uid || t.ownerUid === user.uid);
+  const chips = studying.length
+    ? studying
+        .map((m) => {
+          const min = Math.max(1, Math.round((Date.now() - m.studyingSince) / 60000));
+          return `<span class="study-chip"><span class="live-dot"></span>${esc(m.name || "חברה")}${m.uid === user.uid ? " (את)" : ""} · ${min} דק׳</span>`;
+        })
+        .join("")
+    : '<span class="subtitle">כרגע אף אחת לא לומדת עם טיימר.</span>';
+  const body = active
+    ? `<div class="room-live">
+        <div class="room-count" data-ends="${r.endsAt}" aria-label="זמן שנשאר">--:--</div>
+        <div><b>${esc(r.byName || "חברה")}</b> פתחה סשן של ${r.minutes} דק׳</div>
+        <div class="team-form">
+          ${mineRunning ? '<span class="pill-soft">הטיימר שלך רץ</span>' : '<button class="btn btn-dark" id="btnRoomJoin">הצטרפות לסשן</button>'}
+          ${canEnd ? '<button class="btn btn-ghost btn-sm" id="btnRoomEnd">סיום לכולן</button>' : ""}
+        </div>
+      </div>`
+    : `<p class="subtitle">פותחות סשן אחד לכולן: הטיימר מתחיל אצלך, והחברות מקבלות הודעה ומצטרפות לאותו זמן סיום.</p>
+      <div class="team-form">${[25, 45, 50]
+        .map((m) => `<button class="btn btn-ghost" data-room-start="${m}">${m} דק׳</button>`)
+        .join("")}</div>`;
+  return `<section class="panel team-box room-box">
+    <div class="team-head"><h3>חדר לימוד משותף</h3><span class="subtitle">לומדות עכשיו: ${studying.length}</span></div>
+    <div class="study-chips">${chips}</div>
+    ${body}
+  </section>`;
+}
+
+/* ==================== יעד שבועי לקבוצה ==================== */
+const GOAL_KINDS = {
+  tasks: ["משימות שהושלמו", "משימות"],
+  focus: ["שעות מיקוד", "שעות"],
+  points: ["נקודות", "נקודות"],
+};
+function memberGoalValue(kind, m) {
+  if (kind === "tasks") return (Array.isArray(m.days) ? m.days : []).reduce((a, d) => a + (d.done || 0), 0);
+  if (kind === "focus") return (Number(m.focusWeekMin) || 0) / 60;
+  return Number(m.pointsWeek) || 0;
+}
+const fmtGoal = (kind, v) => (kind === "focus" ? (Math.round(v * 10) / 10).toLocaleString("he-IL") : Math.round(v).toLocaleString("he-IL"));
+
+function goalView() {
+  const t = teams[activeTeam];
+  const g = t.weeklyGoal;
+  const owner = t.ownerUid === user.uid;
+  const list = members[activeTeam] || [];
+  if (owner && (editingGoal || !g)) {
+    const d = goalDraft || { kind: g?.kind || "tasks", target: g?.target || 30 };
+    return `<section class="panel team-box goal-box">
+      <h3>יעד שבועי לקבוצה</h3>
+      <p class="subtitle">יעד משותף ל-7 הימים האחרונים. כל אחת תורמת, וכולן רואות את ההתקדמות.</p>
+      <div class="team-form">
+        <select class="team-input" id="goalKind" aria-label="סוג היעד">
+          ${Object.entries(GOAL_KINDS).map(([k, [l]]) => `<option value="${k}" ${d.kind === k ? "selected" : ""}>${l}</option>`).join("")}
+        </select>
+        <input class="team-input" id="goalTarget" type="number" min="1" max="100000" value="${esc(d.target)}" aria-label="היעד" />
+        <button class="btn btn-dark" id="btnGoalSave">שמירה</button>
+        ${g ? '<button class="btn btn-ghost" id="btnGoalCancel">ביטול</button><button class="btn btn-ghost btn-danger-text" id="btnGoalClear">הסרת היעד</button>' : ""}
+      </div>
+    </section>`;
+  }
+  if (!g) {
+    return `<section class="panel team-box goal-box"><h3>יעד שבועי לקבוצה</h3>
+      <p class="subtitle">מנהלת הקבוצה עוד לא קבעה יעד שבועי.</p></section>`;
+  }
+  const cur = list.reduce((a, m) => a + memberGoalValue(g.kind, m), 0);
+  const pct = Math.min(100, Math.round((cur / g.target) * 100));
+  const contrib = [...list]
+    .map((m) => [m, memberGoalValue(g.kind, m)])
+    .filter(([, v]) => v > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([m, v]) => `<span class="goal-chip">${esc(m.name || "חברה")}: ${fmtGoal(g.kind, v)}</span>`)
+    .join("");
+  return `<section class="panel team-box goal-box">
+    <div class="team-head">
+      <h3>יעד שבועי: ${fmtGoal(g.kind, g.target)} ${GOAL_KINDS[g.kind]?.[1] || ""}</h3>
+      ${owner ? '<button class="btn btn-ghost btn-sm" id="btnGoalEdit">עריכת היעד</button>' : ""}
+    </div>
+    <div class="goal-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="התקדמות ליעד">
+      <span style="width:${pct}%"></span>
+    </div>
+    <div class="goal-line"><b>${fmtGoal(g.kind, cur)} מתוך ${fmtGoal(g.kind, g.target)}</b>
+      <span>${pct >= 100 ? "🎉 הגעתן ליעד! כל הכבוד לכולן" : `${pct}% · ב-7 הימים האחרונים`}</span></div>
+    ${contrib ? `<div class="goal-chips">${contrib}</div>` : ""}
+  </section>`;
+}
+
+async function saveGoal(clear = false) {
+  try {
+    const weeklyGoal = clear
+      ? null
+      : {
+          kind: GOAL_KINDS[$("goalKind")?.value] ? $("goalKind").value : "tasks",
+          target: Math.min(100000, Math.max(1, Math.round(Number($("goalTarget")?.value)) || 1)),
+        };
+    await setDoc(doc(db, "teams", activeTeam), { weeklyGoal }, { merge: true });
+    teams[activeTeam] = { ...teams[activeTeam], weeklyGoal };
+    editingGoal = false;
+    goalDraft = null;
+    lastRenderSig = "";
+    render();
+    toast(clear ? "היעד הוסר" : "היעד נשמר", "i-check");
+  } catch (err) {
+    console.warn("Goal save failed:", err);
+    toast("השמירה לא הצליחה", "i-lock");
+  }
 }
 
 async function dropTeam(id, message) {
@@ -358,10 +603,18 @@ async function leaveTeam(id) {
   if (!confirm(msg)) return;
   try {
     if (isOwner) {
+      // קודם מוחקים את הצ'אט (במנות), אחר כך את החברות ואת הקבוצה
+      const chat = await getDocs(collection(db, "teams", id, "chat"));
+      for (let i = 0; i < chat.docs.length; i += 400) {
+        const b = writeBatch(db);
+        chat.docs.slice(i, i + 400).forEach((d) => b.delete(d.ref));
+        await b.commit();
+      }
       const all = await getDocs(collection(db, "teams", id, "members"));
       const batch = writeBatch(db);
       all.forEach((d) => batch.delete(d.ref));
       if (t.inviteCode) batch.delete(doc(db, "teamInvites", t.inviteCode));
+      batch.delete(doc(db, "teams", id, "room", "timer"));
       batch.delete(doc(db, "teams", id));
       await batch.commit();
     } else {
@@ -452,11 +705,12 @@ function memberCard(teamId, m, rank, isOwnerView) {
     isOwnerView && !me
       ? `<button class="btn btn-ghost btn-sm" data-remove="${esc(m.uid)}" data-name="${esc(m.name || "")}">הסרה</button>`
       : "";
+  const studyingBadge = isStudying(m) ? ' <span class="study-badge">● לומדת עכשיו</span>' : "";
   return `<article class="panel member-card ${me ? "is-me" : ""}">
     <div class="member-top">
       <span class="member-rank">${rank}</span>
       ${avatar(m)}
-      <div class="member-name"><strong>${esc(m.name || "חברה")}</strong>${me ? ' <span class="subtitle">(את)</span>' : ""}${live ? ' <span class="live-badge">● שידור חי</span>' : ""}</div>
+      <div class="member-name"><strong>${esc(m.name || "חברה")}</strong>${me ? ' <span class="subtitle">(את)</span>' : ""}${live ? ' <span class="live-badge">● שידור חי</span>' : ""}${studyingBadge}</div>
       ${watchBtn}${removeBtn}
     </div>
     <div class="member-stats">
@@ -533,7 +787,7 @@ function teamView() {
         <span class="subtitle">${list.length} חברות · הדירוג לפי נקודות ב-7 הימים האחרונים</span>
       </div>
       <div class="team-head-actions">
-        <button class="btn btn-ghost btn-sm" id="btnStartShare">${window.__live?.isHosting() ? "את משדרת כעת" : "שיתוף מסך"}</button>
+        <button class="btn btn-ghost btn-sm" id="btnStartShare"><svg class="ic"><use href="#i-screen" /></svg> ${window.__live?.isHosting() ? "את משדרת כעת" : "שיתוף מסך לקבוצה"}</button>
         <button class="btn btn-ghost btn-sm" id="btnLeaveTeam">${isOwnerView ? "מחיקת הקבוצה" : "עזיבת הקבוצה"}</button>
       </div>
     </div>
@@ -548,6 +802,8 @@ function teamView() {
       <span>להציג לחברות את שמות המשימות שהשלמתי (אם לא, יוצגו רק מספרים)</span>
     </label>
   </section>
+  ${roomView()}
+  ${goalView()}
   <section class="members-grid">
     ${list.map((m, i) => memberCard(activeTeam, m, i + 1, isOwnerView)).join("") || '<p class="subtitle">טוענות את החברות…</p>'}
   </section>
@@ -570,8 +826,10 @@ function renderSignature() {
     joinPreview,
     shareTasks(),
     window.__live?.liveList?.() || "",
-    teamIds.map((id) => [teams[id]?.name, members[id]]),
+    teamIds.map((id) => [teams[id]?.name, teams[id]?.weeklyGoal, members[id], rooms[id]]),
     [...openCards],
+    editingGoal,
+    Boolean(sp()?.timer?.running()),
   ]);
 }
 
@@ -631,13 +889,32 @@ document.addEventListener("click", (e) => {
       return copyText(teams[activeTeam].inviteCode, "הקוד הועתק");
     case "btnCopyLink":
       return copyText(el.dataset.link, "הקישור הועתק");
+    case "btnRoomJoin":
+      return joinRoom();
+    case "btnRoomEnd":
+      return endRoom();
+    case "btnGoalEdit":
+      editingGoal = true;
+      lastRenderSig = "";
+      return render();
+    case "btnGoalCancel":
+      editingGoal = false;
+      goalDraft = null;
+      lastRenderSig = "";
+      return render();
+    case "btnGoalSave":
+      return saveGoal(false);
+    case "btnGoalClear":
+      return confirm("להסיר את היעד השבועי?") && saveGoal(true);
   }
+  if (el.dataset.roomStart) return startRoom(el.dataset.roomStart);
   if (el.dataset.watch) {
     return window.__live?.watch(activeTeam, el.dataset.watch, el.dataset.name || "חברה");
   }
   if (el.dataset.team) {
     activeTeam = el.dataset.team;
     localStorage.setItem(ACTIVE_KEY, activeTeam);
+    emitTeams();
     return render();
   }
   if (el.dataset.remove) {
@@ -666,12 +943,45 @@ document.addEventListener("change", (e) => {
   publishAll(true);
 });
 
+// טיוטת היעד נשמרת, כדי שעדכון של חברה לא ימחק את מה שהוקלד
+document.addEventListener("input", (e) => {
+  if (e.target?.id === "goalTarget" || e.target?.id === "goalKind") {
+    goalDraft = { kind: $("goalKind")?.value, target: $("goalTarget")?.value };
+  }
+});
+document.addEventListener("change", (e) => {
+  if (e.target?.id === "goalKind") goalDraft = { kind: e.target.value, target: $("goalTarget")?.value };
+});
+window.addEventListener("sp-timer-changed", () => {
+  lastRenderSig = "";
+  render();
+});
+
 window.addEventListener("sp-view-teams", () => {
   lastRenderSig = "";
   render();
 });
 
-window.__teams = { ids: () => [...teamIds] };
+window.__teams = {
+  ids: () => [...teamIds],
+  active: () => (teamIds.includes(activeTeam) ? activeTeam : null),
+  name: (id) => teams[id]?.name || "",
+  isOwner: (id) => Boolean(user) && teams[id]?.ownerUid === user.uid,
+  myName: () => (user ? firstName() : ""),
+  select: (id) => {
+    if (!teamIds.includes(id)) return;
+    activeTeam = id;
+    localStorage.setItem(ACTIVE_KEY, id);
+    lastRenderSig = "";
+    emitTeams();
+    render();
+  },
+};
+window.addEventListener("sp-share-changed", () => {
+  lastRenderSig = "";
+  render();
+  publishAll(true);
+});
 window.addEventListener("sp-live-changed", () => {
   lastRenderSig = "";
   render();

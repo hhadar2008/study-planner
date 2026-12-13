@@ -25,6 +25,11 @@ export const firebaseConfig = {
   measurementId: "G-ESEC5S297M",
 };
 
+// מפתח להתראות Push (כשהאפליקציה סגורה). איפה מוצאים אותו:
+// Firebase Console ← הגדרות הפרויקט ← Cloud Messaging ← Web Push certificates ← Generate key pair
+// מעתיקים את ה-Key pair לכאן. כל עוד זה ריק, האפליקציה עובדת רגיל, רק בלי Push.
+export const VAPID_KEY = "";
+
 export const app = initializeApp(firebaseConfig);
 export const auth = initializeAuth(app, {
   persistence: [

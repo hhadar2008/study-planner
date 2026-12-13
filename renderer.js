@@ -19,6 +19,8 @@ import {
   onSnapshot,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { getPrefs, setPrefs, applyTheme, resolveDark } from "./prefs.js";
+import { notify, chime, requestNotifPermission, notifPermission } from "./notify.js";
 
 const STORAGE_KEY = "study_planner_pwa_v1";
 const VISITOR_KEY = "sp_visitor_id";
@@ -111,7 +113,7 @@ let pendingRewards = [];
 let timerMode = "flow";
 let timerRunning = false;
 let elapsedSeconds = 0;
-let flowBreakLimit = 50 * 60;
+let flowBreakLimit = (getPrefs().breakMinutes || 50) * 60;
 let countdownMinutes = 50;
 let remainingSeconds = 50 * 60;
 
@@ -224,7 +226,7 @@ async function loadGlobalAnnouncement(user = auth.currentUser) {
       <div class="break-actions"><button class="btn btn-dark btn-sm" data-ann-ok>הבנתי</button></div>
     </div>`;
     banner.classList.remove("hidden");
-    sendBrowserNotification("הודעת מערכת", msg);
+    sendBrowserNotification("הודעת מערכת", msg, "inbox");
 
     try {
       await setDoc(itemRef, {
@@ -709,9 +711,7 @@ async function pullFromCloud(user) {
         ];
       }
 
-      if (!hadLocalTasks && typeof c.darkMode === "boolean") {
-        appData.darkMode = c.darkMode;
-      }
+      // ערכת הצבעים נשמרת עכשיו לכל מכשיר בנפרד (בהגדרות)
       if (c.lastCat) {
         appData.lastCat = c.lastCat;
       }
@@ -792,9 +792,7 @@ function startCloudListeners(user) {
         if (Array.isArray(c.events)) {
           appData.events = c.events;
         }
-        if (typeof c.darkMode === "boolean") {
-          appData.darkMode = c.darkMode;
-        }
+
         if (c.lastCat) {
           appData.lastCat = c.lastCat;
         }
@@ -1006,7 +1004,7 @@ const inboxTime = (it) => {
 };
 const isUnread = (it) =>
   (it.type === "message" && it.status === "pending") ||
-  (it.type === "announcement" && it.status === "unread");
+  ((it.type === "announcement" || it.type === "weekly") && it.status === "unread");
 const visibleInbox = () =>
   [...inboxItems, ...localInbox]
     .filter(
@@ -1037,7 +1035,9 @@ function renderInbox() {
           ? ["i-gift", "בונוס נקודות"]
           : it.type === "announcement"
             ? ["i-bell", "הודעת מערכת"]
-            : ["i-heart", "הודעה אישית"];
+            : it.type === "weekly"
+              ? ["i-chart", "סיכום שבועי"]
+              : ["i-heart", "הודעה אישית"];
       const body =
         it.type === "bonus"
           ? `${Number(it.amount) > 0 ? "+" : ""}${Number(it.amount)} נקודות${it.reason ? ` · ${escapeHtml(it.reason)}` : ""}`
@@ -1161,7 +1161,7 @@ async function handleInboxItem(docSnap) {
     const text = String(data.text || "").trim();
     if (!text) return;
     showToast("הודעה חדשה מהניהול", "i-bell");
-    sendBrowserNotification("הודעה אישית", text);
+    sendBrowserNotification("הודעה אישית מהניהול", text, "inbox");
     return;
   }
   if (data.type === "bonus") {
@@ -1230,6 +1230,48 @@ function stopInbox() {
   renderInbox();
 }
 
+/* ==================== סיכום שבועי אוטומטי לתיבת ההודעות ==================== */
+async function maybeWeeklySummary(user) {
+  try {
+    const prevStart = startOfWeek(new Date());
+    prevStart.setDate(prevStart.getDate() - 7);
+    const weekKey = formatDateKey(prevStart);
+    const doneKey = "sp_weekly_done_" + user.uid;
+    if (localStorage.getItem(doneKey) === weekKey) return;
+    const w = collectWeek(prevStart);
+    const before = new Date(prevStart);
+    before.setDate(before.getDate() - 7);
+    const p = collectWeek(before);
+    localStorage.setItem(doneKey, weekKey);
+    if (!w.totalTasks && !w.focusMin && !w.points) return; // שבוע ריק: לא שולחים כלום
+    const ref = doc(db, "users", user.uid, "inbox", "wk_" + weekKey);
+    if ((await getDoc(ref)).exists()) return;
+    const last = w.days[6].date;
+    const range = `${w.days[0].date.getDate()}.${w.days[0].date.getMonth() + 1}–${last.getDate()}.${last.getMonth() + 1}`;
+    const best = [...w.days].sort((a, b) => b.done - a.done || b.focusMin - a.focusMin)[0];
+    const lines = [
+      `השבוע שעבר (${range}):`,
+      `✔ ${w.doneTasks} משימות הושלמו מתוך ${w.totalTasks}`,
+      `📅 ${w.activeDays} ימים פעילים`,
+      `⏱ ${w.focusMin} דקות מיקוד`,
+      `⭐ ${w.points} נקודות`,
+    ];
+    if (best && best.done) lines.push(`היום החזק שלך: יום ${HEBREW_DAYS[best.date.getDay()]} (${best.done} משימות).`);
+    if (p.doneTasks && w.doneTasks > p.doneTasks) lines.push(`זה ${w.doneTasks - p.doneTasks} משימות יותר מהשבוע שלפניו. כל הכבוד!`);
+    else if (p.focusMin && w.focusMin > p.focusMin) lines.push("זמן המיקוד שלך עלה. יפה מאוד!");
+    else lines.push("כל שבוע הוא התחלה חדשה. מתחילות מצעד קטן אחד.");
+    await setDoc(ref, {
+      type: "weekly",
+      text: lines.join("\n"),
+      status: "unread",
+      weekKey,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn("Weekly summary failed:", err);
+  }
+}
+
 function logVisitOnce() {
   if (sessionStorage.getItem("sp_visit_logged")) return;
   sessionStorage.setItem("sp_visit_logged", "1");
@@ -1269,7 +1311,9 @@ onAuthStateChanged(auth, (user) => {
   updateLoginGate(user);
   logVisitOnce();
   if (user) {
-    registerUser(user).then(() => pullFromCloud(user));
+    registerUser(user)
+      .then(() => pullFromCloud(user))
+      .then(() => maybeWeeklySummary(user));
     startInbox(user);
     loadGlobalAnnouncement(user);
   } else {
@@ -1337,6 +1381,10 @@ function loadData() {
   } catch (err) {
     console.error("Failed to load from localStorage:", err);
   }
+  // מעבר מהגרסה הקודמת: מי שהייתה במצב כהה נשארת בו
+  if (appData.darkMode && !localStorage.getItem("sp_prefs_v1")) {
+    setPrefs({ theme: "dark" });
+  }
   if (!appData.rewards.length) {
     appData.rewards = DEFAULT_REWARDS.map((r) => ({
       id: uid(),
@@ -1357,12 +1405,9 @@ function persist() {
 }
 
 /* ==================== עזרים ==================== */
-function sendBrowserNotification(title, body) {
-  if (!("Notification" in window)) return;
-  if (Notification.permission === "granted") {
-    const notif = new Notification(title, { body, icon: "icon.png" });
-    notif.onclick = () => window.focus();
-  }
+// kind: timer | encourage | events | inbox | chat (ראו notify.js)
+function sendBrowserNotification(title, body, kind = "timer") {
+  notify(kind, title, body).catch(() => {});
 }
 
 function formatDateKey(date) {
@@ -1603,6 +1648,7 @@ function showNextRewardModal() {
   sendBrowserNotification(
     "מגיע לך פינוק",
     `${r.title}. ${pick(TREAT_MESSAGES)}`,
+    "encourage",
   );
 }
 
@@ -1715,7 +1761,7 @@ function tickFocus() {
 }
 
 // הספירה לפי השעון ולא לפי מספר הפעימות, כדי שלא תיעצר כשהחלון ממוזער
-const ENCOURAGE_EVERY = 15 * 60;
+const encourageEvery = () => (Number(getPrefs().encourageMinutes) || 0) * 60;
 const MAX_GAP = 10 * 60; // פער ארוך יותר = המחשב היה במצב שינה, ולא נספר
 const ENCOURAGEMENTS = [
   "כל הכבוד! עוד רבע שעה של למידה מאחורייך.",
@@ -1749,7 +1795,9 @@ function catchUp() {
   let encourage = false;
   while (seconds-- > 0 && timerRunning) {
     tickSecond();
-    if (++studiedSeconds % ENCOURAGE_EVERY === 0) encourage = true;
+    const every = encourageEvery();
+    studiedSeconds++;
+    if (every && studiedSeconds % every === 0) encourage = true;
   }
   updateTimerUI();
   if (encourage && timerRunning) showEncouragement();
@@ -1778,33 +1826,31 @@ function tickSecond() {
 function showEncouragement() {
   const text = pick(ENCOURAGEMENTS);
   document.getElementById("encouragePopup")?.remove();
+  if (!getPrefs().notifEncourage) return;
   const box = document.createElement("div");
   box.id = "encouragePopup";
+  box.className = "encourage-pop";
   box.dir = "rtl";
-  box.setAttribute("role", "alert");
-  box.style.cssText =
-    "position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:9999;width:min(340px,90vw);padding:20px;border-radius:20px;background:#fff;color:#222;border:3px solid #ff8fab;box-shadow:0 12px 36px #0004;text-align:center;font-size:1.1rem;font-weight:700";
-  const msg = document.createElement("p");
-  msg.textContent = "🌟 " + text;
-  const ok = document.createElement("button");
-  ok.type = "button";
-  ok.textContent = "תודה!";
-  ok.style.cssText =
-    "margin-top:12px;padding:8px 24px;border:0;border-radius:99px;background:#ff5a8c;color:#fff;font:inherit;cursor:pointer";
-  ok.addEventListener("click", () => box.remove());
-  box.append(msg, ok);
+  box.setAttribute("role", "status");
+  box.innerHTML = `<span class="encourage-ic">${icon("i-sparkles")}</span><p></p><button type="button" class="btn btn-dark btn-sm">תודה!</button>`;
+  box.querySelector("p").textContent = text;
+  box.querySelector("button").addEventListener("click", () => box.remove());
   document.body.appendChild(box);
-  sendBrowserNotification("כל הכבוד!", text);
+  setTimeout(() => box.remove(), 12000);
+  sendBrowserNotification("כל הכבוד!", text, "encourage");
 }
 
+let runningSince = null;
 function setTimerRunning(running) {
   if (!running) catchUpBeforePause();
+  const changed = timerRunning !== running;
   timerRunning = running;
+  runningSince = running ? runningSince || Date.now() : null;
+  if (changed) window.dispatchEvent(new Event("sp-timer-changed"));
   if (running) {
     lastTick = Date.now();
-    if ("Notification" in window && Notification.permission === "default") {
-      Notification.requestPermission();
-    }
+    // הבקשה חייבת לצאת מלחיצה של המשתמשת, ולכן היא כאן
+    if (notifPermission() === "default") requestNotifPermission();
   }
   updateTimerUI();
 }
@@ -1821,14 +1867,15 @@ function catchUpBeforePause() {
 function triggerBreakReminder(message) {
   $("breakBannerText").textContent = message;
   $("breakBanner").classList.remove("hidden");
-  sendBrowserNotification("זמן להפסקה קצרה", message);
+  if (getPrefs().notifTimer) chime();
+  sendBrowserNotification("זמן להפסקה קצרה", message, "timer");
 }
 
 function resetTimer() {
   setTimerRunning(false);
   studiedSeconds = 0;
   elapsedSeconds = 0;
-  flowBreakLimit = 50 * 60;
+  flowBreakLimit = (getPrefs().breakMinutes || 50) * 60;
   remainingSeconds = countdownMinutes * 60;
   $("breakBanner").classList.add("hidden");
   updateTimerUI();
@@ -1948,7 +1995,7 @@ function renderAll() {
 }
 
 function renderAllInner() {
-  document.body.classList.toggle("dark", Boolean(appData.darkMode));
+  appData.darkMode = applyTheme();
   $("parkingBadge").textContent = appData.parkingLot.length;
   $("sidePoints").textContent = appData.points;
   $("navRewardDot").classList.toggle(
@@ -2504,9 +2551,7 @@ $("eventForm").addEventListener("submit", (e) => {
   closeEventModal();
   renderAll();
   showToast("האירוע נשמר", "i-check");
-  if ("Notification" in window && Notification.permission === "default") {
-    Notification.requestPermission();
-  }
+  if (notifPermission() === "default") requestNotifPermission();
   checkEventReminders();
 });
 
@@ -2548,7 +2593,7 @@ function checkEventReminders() {
             ? `מחר: ${ev.title}`
             : `בעוד ${off} ימים: ${ev.title}`;
       showToast(msg, "i-bell");
-      sendBrowserNotification(label, msg);
+      sendBrowserNotification(label, msg, "events");
     });
   });
   if (changed) {
@@ -2875,6 +2920,7 @@ function switchView(view) {
   $("weeklyView").classList.toggle("hidden", view !== "weekly");
   $("rewardsView").classList.toggle("hidden", view !== "rewards");
   $("teamsView")?.classList.toggle("hidden", view !== "teams");
+  $("cardsView")?.classList.toggle("hidden", view !== "cards");
   document
     .querySelectorAll(".nav-item[data-view]")
     .forEach((b) => b.classList.toggle("active", b.dataset.view === view));
@@ -2882,11 +2928,13 @@ function switchView(view) {
   if (view === "weekly") renderWeeklyView();
   if (view === "rewards") renderRewardsView();
   if (view === "teams") window.dispatchEvent(new Event("sp-view-teams"));
+  if (view === "cards") window.dispatchEvent(new Event("sp-view-cards"));
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 $("btnViewDaily").addEventListener("click", () => switchView("daily"));
 $("btnViewTeams")?.addEventListener("click", () => switchView("teams"));
+$("btnViewCards")?.addEventListener("click", () => switchView("cards"));
 $("btnViewYearly").addEventListener("click", () => {
   selectedYear = selectedDate.getFullYear();
   switchView("yearly");
@@ -2953,11 +3001,15 @@ $("monthsGrid").addEventListener("click", (e) => {
 
 ["btnToggleTheme", "btnToggleThemeTop"].forEach((id) =>
   $(id).addEventListener("click", () => {
-    appData.darkMode = !appData.darkMode;
+    setPrefs({ theme: resolveDark() ? "light" : "dark" });
     persist();
     renderAll();
   }),
 );
+window.addEventListener("sp-prefs-changed", () => {
+  appData.darkMode = applyTheme();
+  if (!timerRunning) flowBreakLimit = (getPrefs().breakMinutes || 50) * 60;
+});
 
 $("btnToggleParking").addEventListener("click", () => {
   if (inboxDrawerOpen()) closeInbox();
@@ -2974,32 +3026,7 @@ $("btnExitTunnel").addEventListener("click", () => {
 $("btnRewardOk").addEventListener("click", () => closeRewardModal(true));
 $("btnRewardLater").addEventListener("click", () => closeRewardModal(false));
 
-/* ==================== התראות ==================== */
-$("btnOpenSettings").addEventListener("click", () =>
-  $("settingsModal").classList.remove("hidden"),
-);
-$("btnCloseSettings").addEventListener("click", () =>
-  $("settingsModal").classList.add("hidden"),
-);
-
-$("btnEnableBrowserNotifs").addEventListener("click", async () => {
-  if (!("Notification" in window)) return;
-  const permission = await Notification.requestPermission();
-  if (permission === "granted")
-    sendBrowserNotification(
-      "התראות אושרו!",
-      "מעולה. תקבלי התראה בסיום טיימר הלימודים.",
-    );
-});
-
-$("btnSendTestToast").addEventListener("click", async () => {
-  if ("Notification" in window && Notification.permission !== "granted")
-    await Notification.requestPermission();
-  sendBrowserNotification(
-    "בדיקת התראה - מתכנן לימודים",
-    "ההתראות פעילות ועובדות תקין!",
-  );
-});
+/* ==================== הגדרות והתראות: ראו settings.js ==================== */
 
 /* ==================== משימות ==================== */
 $("catPicker").addEventListener("click", (e) => {
@@ -3273,6 +3300,79 @@ window.__sp = {
   calculateTaskProgress,
   formatDateKey,
   showToast,
+  persist,
+  renderAll,
+  switchView,
+  addPoints: (n, reason, ic = "i-sparkles") => {
+    addPoints(n, reason, { icon: ic, tone: "violet" });
+    persist();
+    renderAll();
+  },
+  timer: {
+    running: () => timerRunning,
+    since: () => runningSince,
+    // מפעיל ספירה לאחור של מספר שניות (חדר לימוד משותף)
+    startCountdown: (sec) => {
+      sec = Math.max(60, Math.round(sec));
+      timerMode = "countdown";
+      $("timerModeSelect").value = "countdown";
+      $("countdownPresets").classList.remove("hidden");
+      countdownMinutes = Math.round(sec / 60);
+      document.querySelectorAll(".preset-btn").forEach((b) =>
+        b.classList.toggle("active", Number(b.dataset.mins) === countdownMinutes),
+      );
+      remainingSeconds = sec;
+      $("breakBanner").classList.add("hidden");
+      setTimerRunning(true);
+    },
+    stop: () => setTimerRunning(false),
+  },
+  planner: {
+    addTask: (key, title, category = "study", subtasks = []) => {
+      const rec = getDayRecord(key);
+      const prev = rec.tasks[rec.tasks.length - 1];
+      const prevTone = prev ? (Number.isInteger(prev.tone) ? prev.tone : rec.tasks.length - 1) : -1;
+      rec.tasks.push({
+        id: uid(),
+        title: String(title).slice(0, 120),
+        tone: (prevTone + 1) % TONE_COUNT,
+        category,
+        done: false,
+        isTopPriority: rec.tasks.length === 0,
+        subtasks: subtasks.map((t) => ({ id: uid(), title: String(t).slice(0, 120), done: false })),
+        updatedAt: Date.now(),
+      });
+      rec.updatedAt = Date.now();
+    },
+    addEvent: (ev) => {
+      if (!Array.isArray(appData.events)) appData.events = [];
+      appData.events.push({ id: uid(), repeat: "none", remind: 1, notes: "", ...ev });
+    },
+    commit: () => {
+      persist();
+      renderAll();
+    },
+  },
+  collectWeek,
+  startOfWeek,
+  exportBackup: () => JSON.stringify({ app: "study-planner", v: 1, at: Date.now(), data: appData }, null, 2),
+  importBackup: (json) => {
+    const parsed = JSON.parse(json);
+    const d = parsed?.data || parsed;
+    if (!d || typeof d !== "object" || typeof d.days !== "object") throw new Error("bad file");
+    // מיזוג: לא מוחקים נתונים קיימים, רק מוסיפים
+    Object.entries(d.days || {}).forEach(([k, rec]) => {
+      const cur = getDayRecord(k);
+      const ids = new Set(cur.tasks.map((t) => t.id));
+      (rec.tasks || []).forEach((t) => t?.id && !ids.has(t.id) && cur.tasks.push(t));
+    });
+    appData.points = Math.max(appData.points, Number(d.points) || 0);
+    (d.events || []).forEach((ev) => {
+      if (ev?.id && !appData.events.some((e) => e.id === ev.id)) appData.events.push(ev);
+    });
+    persist();
+    renderAll();
+  },
   // שליטה מרחוק מוגבלת (screenshare.js): הוספה, שינוי שם ומחיקה של משימות שלא הושלמו.
   // אין כאן השלמת משימות, נקודות, הגדרות או חשבון.
   remote: {
@@ -3337,85 +3437,3 @@ if ("serviceWorker" in navigator) {
   });
 }
 
-/* ==================== תזכורת גלישה (באישור המשתמשת) ==================== */
-const GUARD_KEY = "sp_guard";
-
-function readGuard() {
-  try {
-    return JSON.parse(localStorage.getItem(GUARD_KEY));
-  } catch (_) {
-    return null;
-  }
-}
-
-function saveGuard(settings) {
-  try {
-    localStorage.setItem(GUARD_KEY, JSON.stringify(settings));
-  } catch (_) {}
-  window.dispatchEvent(new Event("sp-guard-change")); // התוסף מאזין לזה
-}
-
-const guardDialog = document.createElement("dialog");
-guardDialog.dir = "rtl";
-guardDialog.style.cssText =
-  "width:min(400px,92vw);padding:22px;border:3px solid #ff8fab;border-radius:22px;background:#fff;color:#222;line-height:1.5";
-guardDialog.innerHTML = `
-  <h2 style="margin:0 0 8px">תזכורת לחזור ללמוד</h2>
-  <p>רוצה לקבל תזכורת כשאת גולשת באתרים שאינם ללימודים? הרשימה והגלישה נשארות במחשב שלך ולא נשלחות לאף אחד.</p>
-  <label style="display:block"><input type="checkbox" id="guardOn"> כן, אני מעוניינת בתזכורת</label>
-  <div id="guardDetails">
-    <label style="display:block;margin-top:10px">אחרי כמה דקות?
-      <input type="number" id="guardMinutes" min="1" max="240" style="width:80px"></label>
-    <label style="display:block;margin-top:10px">אתרים לצרכי לימודים (אחד בכל שורה)
-      <textarea id="guardSites" rows="5" dir="ltr" style="width:100%;box-sizing:border-box"></textarea></label>
-    <p id="guardStatus"></p>
-  </div>
-  <button type="button" id="guardSave" style="margin-top:12px;width:100%;padding:10px;border:0;border-radius:99px;background:#d6336c;color:#fff;font:inherit;cursor:pointer">שמירה</button>`;
-document.body.appendChild(guardDialog);
-
-function openGuard() {
-  const s = readGuard() || { on: false, minutes: 30, sites: [] };
-  $("guardOn").checked = s.on;
-  $("guardMinutes").value = s.minutes;
-  $("guardSites").value = s.sites.join("\n");
-  $("guardDetails").hidden = !s.on;
-  $("guardStatus").innerHTML = document.documentElement.dataset.studyGuard
-    ? "✅ התוסף מחובר. לבדיקה לחצי על סמל התוסף בסרגל הכלים."
-    : 'כדי שזה יעבוד צריך תוסף ל-Chrome או Edge במחשב. <a href="./study-guard.zip" download>הורדה</a>, חילוץ, ובדף התוספים: מצב מפתח ואז טעינת פריט שלא ארוז. אחר כך רענני את הדף.';
-  guardDialog.showModal();
-}
-
-$("guardOn").addEventListener("change", (e) => {
-  $("guardDetails").hidden = !e.target.checked;
-});
-
-$("guardSave").addEventListener("click", () => {
-  const sites = $("guardSites")
-    .value.split("\n")
-    .map((v) => v.trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0])
-    .filter(Boolean);
-  const minutes = Math.min(240, Math.max(1, Math.round(Number($("guardMinutes").value)) || 30));
-  saveGuard({ on: $("guardOn").checked, minutes, sites });
-  guardDialog.close();
-  showToast("ההעדפה נשמרה", "i-bell");
-});
-
-// סגירה ב-Esc בלי לבחור נחשבת "לא"
-guardDialog.addEventListener("close", () => {
-  if (!readGuard()) saveGuard({ on: false, minutes: 30, sites: [] });
-});
-
-const guardButton = document.createElement("button");
-guardButton.type = "button";
-guardButton.className = "nav-item";
-guardButton.innerHTML = `${icon("i-bell")}<span>תזכורת גלישה</span>`;
-guardButton.addEventListener("click", openGuard);
-$("btnToggleInbox")?.after(guardButton);
-
-// שואלים כל משתמשת פעם אחת, אחרי ההתחברות וכשאין חלון אחר פתוח
-const guardAsk = setInterval(() => {
-  if (readGuard()) return clearInterval(guardAsk);
-  if (!auth.currentUser || document.querySelector(".modal-backdrop:not(.hidden)")) return;
-  clearInterval(guardAsk);
-  openGuard();
-}, 4000);
