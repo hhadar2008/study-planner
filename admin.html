@@ -6,13 +6,14 @@
     <title>לוח בקרה למנהלת - מתכנן לימודים</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <script>
       (function () {
         try {
           var t = (JSON.parse(localStorage.getItem("sp_prefs_v1") || "{}").theme) || "auto";
           var dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
           if (dark) document.documentElement.classList.add("dark");
+          document.documentElement.setAttribute("data-accent", (JSON.parse(localStorage.getItem("sp_prefs_v1") || "{}").accent) || "indigo");
           var fs = localStorage.getItem("admin_font");
           if (fs) document.documentElement.style.fontSize = fs + "%";
         } catch (e) {}
@@ -87,8 +88,22 @@
         #users-table td[data-label]::before { content: attr(data-label); color: var(--muted); font-weight: 600; font-size: 0.82rem; }
         #users-table td.name { display: block; }
       }
-      * { box-sizing: border-box; font-family: "Rubik", "Heebo", system-ui, -apple-system, sans-serif; }
-      h1, h2, h3 { font-family: "Fredoka", "Rubik", "Heebo", system-ui, sans-serif; font-weight: 600; }
+      * { box-sizing: border-box; font-family: "Heebo", "Segoe UI", system-ui, -apple-system, sans-serif; }
+      h1, h2, h3 { font-family: "Heebo", "Segoe UI", system-ui, sans-serif; font-weight: 700; letter-spacing: -0.01em; }
+      code, kbd, pre { font-family: ui-monospace, Consolas, monospace; }
+      /* צבע מוביל: אותו צבע שנבחר באתר (הגדרות ← מראה) */
+      :root { --dark: #4f46e5; }
+      :root[data-accent="blue"] { --dark: #1d64d8; }
+      :root[data-accent="teal"] { --dark: #0f766e; }
+      :root[data-accent="violet"] { --dark: #6d3fd1; }
+      :root[data-accent="rose"] { --dark: #b42a63; }
+      :root[data-accent="graphite"] { --dark: #121417; }
+      html.dark { --dark: #a5b4fc; }
+      html.dark[data-accent="blue"] { --dark: #93c5fd; }
+      html.dark[data-accent="teal"] { --dark: #5eead4; }
+      html.dark[data-accent="violet"] { --dark: #c4b5fd; }
+      html.dark[data-accent="rose"] { --dark: #f9a8d4; }
+      html.dark[data-accent="graphite"] { --dark: #e5e7eb; }
       body {
         margin: 0; min-height: 100vh; padding: 28px 18px; color: var(--text);
         background:
@@ -387,6 +402,18 @@
               <button class="secondary small" data-go="feedback"><svg class="ic" aria-hidden="true"><use href="#i-msg"/></svg> פניות</button>
               <button class="secondary small" data-go="users"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg> כל המשתמשות</button>
             </div>
+          </div>
+          <div class="card" style="margin: 0" aria-labelledby="ai-card-title">
+            <h2 style="font-size: 18px" id="ai-card-title">עוזר למידה (AI)</h2>
+            <div class="toggle-row">
+              <input type="checkbox" id="ai-enabled" />
+              <label for="ai-enabled" style="margin: 0; color: var(--text)">העוזר פעיל למשתמשות</label>
+            </div>
+            <label for="ai-limit">מכסת בקשות ליום לכל משתמשת</label>
+            <input type="number" id="ai-limit" min="1" max="500" value="30" />
+            <button class="small" id="ai-save">שמירה</button>
+            <div class="status-msg" id="ai-status" role="status"></div>
+            <p class="sub" id="ai-usage" style="margin: 8px 0 0"></p>
           </div>
         </div>
         <div class="stats-grid">
@@ -902,7 +929,36 @@
       if (savedPage && document.querySelector(`[data-page="${savedPage}"]`)) showPage(savedPage);
 
       /* ==================== טעינת נתונים ==================== */
+      /* ==================== עוזר AI: הפעלה, מכסה ושימוש היום ==================== */
+      async function loadAiSettings() {
+        try {
+          const s = await getDoc(doc(db, "settings", "ai"));
+          const d = s.exists() ? s.data() : {};
+          $("ai-enabled").checked = d.enabled === true;
+          $("ai-limit").value = d.dailyLimit || 30;
+          const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+          const u = await getDocs(query(collection(db, "aiUsage"), where("day", "==", day)));
+          let n = 0;
+          u.forEach((x) => (n += Number(x.data().count) || 0));
+          $("ai-usage").textContent = u.size ? `היום: ${n} בקשות מ-${u.size} משתמשות.` : "היום עוד לא היו בקשות לעוזר.";
+        } catch (e) {
+          console.warn("AI settings load:", e);
+          $("ai-usage").textContent = "";
+        }
+      }
+      $("ai-save").addEventListener("click", async () => {
+        const st = $("ai-status");
+        const dailyLimit = Math.min(500, Math.max(1, Math.round(Number($("ai-limit").value)) || 30));
+        try {
+          await setDoc(doc(db, "settings", "ai"), { enabled: $("ai-enabled").checked, dailyLimit, updatedAt: serverTimestamp() }, { merge: true });
+          setStatus(st, $("ai-enabled").checked ? "העוזר פעיל. הוא יופיע אצל המשתמשות תוך כמה שניות." : "העוזר כבוי.", "ok");
+        } catch (e) {
+          setStatus(st, "השמירה נכשלה. בדקי את חוקי Firestore.", "error");
+        }
+      });
+
       async function loadDashboardData() {
+        loadAiSettings();
         await Promise.all([loadAnnouncement(), loadUsers(), loadEvents()]);
         watchFeedback();
         renderStats();

@@ -1,6 +1,6 @@
 import { auth } from "./firebase-config.js";
 import { signOut } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
-import { getPrefs, setPrefs } from "./prefs.js";
+import { getPrefs, setPrefs, loadFont, FONT_URLS } from "./prefs.js";
 import {
   notify,
   chime,
@@ -42,7 +42,7 @@ const extensionConnected = () =>
 
 /* ---------- תצוגה ---------- */
 const SECTIONS = [
-  ["look", "מראה", "i-sun"],
+  ["look", "מראה ועיצוב", "i-sun"],
   ["notif", "התראות", "i-bell"],
   ["timer", "טיימר", "i-clock"],
   ["guard", "תזכורת גלישה", "i-target"],
@@ -86,10 +86,31 @@ function pushHtml(p) {
     ${isIOS() && !isStandalone() ? '<div class="set-note warn">באייפון זה עובד רק אחרי "הוספה למסך הבית" ופתיחה משם.</div>' : ""}`;
 }
 
+const ACCENTS = [
+  ["indigo", "אינדיגו", "#4f46e5"],
+  ["blue", "כחול", "#1d64d8"],
+  ["teal", "טורקיז", "#0f766e"],
+  ["violet", "סגול", "#6d3fd1"],
+  ["rose", "פטל", "#b42a63"],
+  ["graphite", "גרפיט", "#1c1f24"],
+];
+function seg(pref, cur, opts) {
+  return `<div class="seg seg-wrap" role="radiogroup">
+    ${opts
+      .map(
+        ([v, l, style]) =>
+          `<button type="button" role="radio" aria-checked="${cur === v}" class="seg-btn ${cur === v ? "active" : ""}" data-pref="${pref}" data-val="${v}"${style ? ` style="${style}"` : ""}>${l}</button>`,
+      )
+      .join("")}
+  </div>`;
+}
+
 function sectionHtml(id) {
   const p = getPrefs();
   switch (id) {
     case "look":
+      // טוענים את כל הגופנים רק כשפותחים את המסך הזה, כדי שהתצוגה המקדימה תהיה אמיתית
+      Object.keys(FONT_URLS).forEach(loadFont);
       return `<h3>ערכת צבעים</h3>
         <div class="seg" role="radiogroup" aria-label="ערכת צבעים">
           ${[
@@ -103,7 +124,46 @@ function sectionHtml(id) {
             )
             .join("")}
         </div>
-        <p class="subtitle">"לפי המכשיר" מחליף אוטומטית לכהה בערב, אם המכשיר מוגדר כך.</p>`;
+        <p class="subtitle">"לפי המכשיר" מחליף אוטומטית לכהה בערב, אם המכשיר מוגדר כך.</p>
+        <h3>צבע מוביל</h3>
+        <div class="swatches" role="radiogroup" aria-label="צבע מוביל">
+          ${ACCENTS.map(
+            ([v, l, c]) =>
+              `<button type="button" role="radio" aria-checked="${p.accent === v}" aria-label="${l}" title="${l}" class="swatch ${p.accent === v ? "active" : ""}" data-pref="accent" data-val="${v}" style="--sw:${c}"><span></span></button>`,
+          ).join("")}
+        </div>
+        <h3>גופן</h3>
+        ${seg("font", p.font, [
+          ["heebo", "Heebo", "font-family:Heebo,sans-serif"],
+          ["assistant", "Assistant", "font-family:Assistant,sans-serif"],
+          ["rubik", "Rubik", "font-family:Rubik,sans-serif"],
+          ["plex", "IBM Plex", "font-family:'IBM Plex Sans Hebrew',sans-serif"],
+          ["system", "גופן המכשיר", "font-family:system-ui"],
+        ])}
+        <h3>גודל טקסט</h3>
+        ${seg("textSize", p.textSize, [
+          ["small", "קטן"],
+          ["normal", "רגיל"],
+          ["large", "גדול"],
+          ["xlarge", "גדול מאוד"],
+        ])}
+        <h3>פינות</h3>
+        ${seg("corners", p.corners, [
+          ["sharp", "חדות"],
+          ["soft", "עדינות"],
+          ["round", "מעוגלות"],
+        ])}
+        <h3>צפיפות</h3>
+        ${seg("density", p.density, [
+          ["comfortable", "מרווח"],
+          ["compact", "צפוף (יותר על המסך)"],
+        ])}
+        <h3>רקע</h3>
+        ${seg("background", p.background, [
+          ["subtle", "עם גוון עדין"],
+          ["plain", "חלק"],
+        ])}
+        <div class="set-actions"><button type="button" class="btn btn-ghost btn-sm" data-set="reset-look">חזרה לברירת המחדל</button></div>`;
     case "notif":
       return `<h3>התראות</h3>
         ${permissionHtml()}
@@ -165,7 +225,7 @@ function sectionHtml(id) {
       return `<h3>חשבון</h3>
         <div class="set-note">${u ? `מחוברת בתור <b>${(u.email || u.displayName || "").replace(/</g, "&lt;")}</b>. הנתונים מסונכרנים בין המכשירים.` : "לא מחוברת. הנתונים נשמרים רק במכשיר הזה."}</div>
         <div class="set-actions">
-          ${u ? `<button type="button" class="btn btn-ghost" data-set="logout">${icon("i-user")} התנתקות</button>` : `<button type="button" class="btn btn-dark" data-set="login">${icon("i-user")} התחברות עם Google</button>`}
+          ${u ? `<button type="button" class="btn btn-ghost" data-set="logout">${icon("i-user")} התנתקות</button>` : `<button type="button" class="btn btn-dark" data-set="login">${icon("i-user")} התחברות</button>`}
         </div>
         <h3>גיבוי</h3>
         <div class="set-actions">
@@ -212,6 +272,13 @@ $("settingsModal")?.addEventListener("click", async (e) => {
     current = tab.dataset.sec;
     return render();
   }
+  const pr = e.target.closest("[data-pref]");
+  if (pr) {
+    setPrefs({ [pr.dataset.pref]: pr.dataset.val });
+    render();
+    $("settingsModal").querySelector(`[data-pref="${pr.dataset.pref}"][data-val="${pr.dataset.val}"]`)?.focus();
+    return;
+  }
   const th = e.target.closest("[data-theme]");
   if (th) {
     setPrefs({ theme: th.dataset.theme });
@@ -245,6 +312,9 @@ $("settingsModal")?.addEventListener("click", async (e) => {
     saveGuard({ on: $("gOn").checked, minutes, sites });
     toast(extensionConnected() ? "נשמר והועבר לתוסף" : "נשמר. התוסף יקבל את ההגדרה כשיותקן", "i-check");
     render();
+  } else if (act === "reset-look") {
+    setPrefs({ accent: "indigo", font: "heebo", textSize: "normal", corners: "soft", density: "comfortable", background: "subtle" });
+    render();
   } else if (act === "logout") {
     await signOut(auth);
     localStorage.removeItem("sp_guest");
@@ -252,7 +322,7 @@ $("settingsModal")?.addEventListener("click", async (e) => {
     toast("התנתקת מהחשבון", "i-user");
   } else if (act === "login") {
     closeSettings();
-    $("btnGoogleAuthTop")?.click();
+    window.__authHelp?.openLoginGate();
   } else if (act === "export") {
     const blob = new Blob([sp().exportBackup()], { type: "application/json" });
     const a = document.createElement("a");

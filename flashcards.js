@@ -419,5 +419,19 @@ document.addEventListener("click", (e) => {
 });
 
 window.addEventListener("sp-view-cards", render);
+
+// גישה לעוזר ה-AI: רשימת חפיסות והוספת כרטיסים
+window.__cards = {
+  decks: () => liveDecks().map((d) => ({ id: d.id, name: d.name, count: (d.cards || []).length })),
+  add: (deckId, newName, pairs) => {
+    let d = deckId && decks[deckId] && !decks[deckId].deleted ? decks[deckId] : null;
+    if (!d) {
+      d = { id: rid(), name: String(newName || "כרטיסיות מהעוזר").slice(0, 50), cards: [], createdAt: Date.now() };
+    }
+    const n = addCards(d, pairs);
+    render();
+    return { n, deckId: d.id, name: d.name };
+  },
+};
 updateBadge();
 setInterval(updateBadge, 60000);
