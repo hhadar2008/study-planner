@@ -113,6 +113,19 @@ service cloud.firestore {
         allow update: if isOwner(uid) && request.resource.data.uid == uid;
         allow delete: if isOwner(uid) || isTeamOwner(teamId);
       }
+
+      // שיתוף מסך: השידור עצמו עובר ישירות בין המכשירים, כאן רק ההתחברות
+      match /sessions/{hostUid} {
+        allow read: if isTeamMember(teamId);
+        allow create, update: if isOwner(hostUid) && isTeamMember(teamId);
+        allow delete: if isOwner(hostUid);
+
+        match /peers/{viewerUid} {
+          allow read: if isOwner(hostUid) || isOwner(viewerUid);
+          allow create: if isOwner(viewerUid) && isTeamMember(teamId);
+          allow update, delete: if isOwner(hostUid) || isOwner(viewerUid);
+        }
+      }
     }
 
     // מנהלת: גישה מלאה לכל השאר

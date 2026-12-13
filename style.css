@@ -2946,3 +2946,127 @@ body.dark .ring-bg {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== שיתוף מסך ==================== */
+.team-head-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.live-badge {
+  color: #e5484d;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.live-bar {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  width: min(640px, calc(100vw - 24px));
+  background: var(--surface);
+  border: 2px solid #e5484d;
+  border-radius: 16px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+  padding: 8px 12px;
+}
+.live-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 4px 0;
+}
+.live-bar-row .btn:first-of-type:last-child,
+.live-bar-row > .btn:last-child {
+  margin-inline-start: auto;
+}
+.live-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #e5484d;
+  animation: livePulse 1.2s infinite;
+}
+@keyframes livePulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+.live-req {
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+.live-control-on {
+  background: #e5484d;
+  color: #fff;
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+.live-panel {
+  position: fixed;
+  inset-inline-end: 16px;
+  bottom: 16px;
+  z-index: 85;
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+  padding: 12px;
+}
+.live-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.live-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.live-stage video {
+  width: 100%;
+  border-radius: 12px;
+  background: #000;
+  aspect-ratio: 16 / 9;
+}
+.live-ctl {
+  margin-top: 10px;
+}
+.live-ctl-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#liveTasks {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+#liveTasks li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--surface-2);
+  border-radius: 10px;
+}
+#liveTasks li span {
+  flex: 1;
+  min-width: 0;
+}
+.live-done {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}

@@ -3273,6 +3273,60 @@ window.__sp = {
   calculateTaskProgress,
   formatDateKey,
   showToast,
+  // שליטה מרחוק מוגבלת (screenshare.js): הוספה, שינוי שם ומחיקה של משימות שלא הושלמו.
+  // אין כאן השלמת משימות, נקודות, הגדרות או חשבון.
+  remote: {
+    list: (key) =>
+      (appData.days[key]?.tasks || []).map((t) => ({
+        id: t.id,
+        title: t.title,
+        done: calculateTaskProgress(t) === 100,
+      })),
+    add: (key, title, by) => {
+      const rec = getDayRecord(key);
+      rec.tasks.push({
+        id: uid(),
+        title,
+        tone: rec.tasks.length % TONE_COUNT,
+        category: appData.lastCat,
+        done: false,
+        isTopPriority: rec.tasks.length === 0,
+        subtasks: [],
+        addedBy: by || "",
+        updatedAt: Date.now(),
+      });
+      rec.updatedAt = Date.now();
+      persist();
+      renderAll();
+    },
+    rename: (key, id, title) => {
+      const t = (appData.days[key]?.tasks || []).find((x) => x.id === id);
+      if (!t) return false;
+      t.title = title;
+      t.updatedAt = Date.now();
+      appData.days[key].updatedAt = Date.now();
+      persist();
+      renderAll();
+      return true;
+    },
+    remove: (key, id) => {
+      const rec = appData.days[key];
+      const t = rec?.tasks.find((x) => x.id === id);
+      if (!t) return false;
+      if (
+        calculateTaskProgress(t) === 100 ||
+        t.done ||
+        t.awarded ||
+        (t.subtasks || []).some((s) => s.done || s.awarded)
+      )
+        return false;
+      rec.tasks = rec.tasks.filter((x) => x.id !== id);
+      rec.updatedAt = Date.now();
+      persist();
+      renderAll();
+      return true;
+    },
+  },
 };
 
 if ("serviceWorker" in navigator) {

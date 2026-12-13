@@ -32,6 +32,7 @@ const esc = (s) =>
 const sp = () => window.__sp;
 const toast = (text, icon = "i-check") => sp()?.showToast?.(text, icon);
 
+const emitTeams = () => window.dispatchEvent(new Event("sp-teams-changed"));
 const SHARE_KEY = "sp_team_share_tasks";
 const ACTIVE_KEY = "sp_team_active";
 const PENDING_JOIN_KEY = "sp_pending_join";
@@ -207,6 +208,7 @@ async function dropTeam(id, message) {
   if (activeTeam === id) activeTeam = teamIds[0] || null;
   if (user) await persistTeamIds(arrayRemove(id));
   if (message) toast(message, "i-lock");
+  emitTeams();
   render();
 }
 
@@ -235,6 +237,7 @@ async function loadTeams() {
   }
   loading = false;
   render();
+  emitTeams();
   schedulePublish(3000);
   checkPendingJoin();
 }
@@ -247,6 +250,7 @@ onAuthStateChanged(auth, (u) => {
   members = {};
   joinPreview = null;
   lastPublishedSig = "";
+  emitTeams();
   if (u) loadTeams();
   else render();
 });
@@ -286,6 +290,7 @@ async function createTeam(name) {
       await persistTeamIds(arrayUnion(teamRef.id));
       listenMembers(teamRef.id);
       toast("הקבוצה נוצרה", "i-users");
+      emitTeams();
       render();
       return;
     } catch (err) {
@@ -336,6 +341,7 @@ async function confirmJoin() {
     listenMembers(teamId);
     joinPreview = null;
     toast("הצטרפת לקבוצה", "i-users");
+    emitTeams();
     render();
   } catch (err) {
     console.warn("Join failed:", err);
@@ -438,6 +444,10 @@ function memberCard(teamId, m, rank, isOwnerView) {
       return `<div class="member-day"><b>${esc(dayLabel(x.k))}</b> <span class="subtitle">(${x.done}/${x.total})</span>${items}</div>`;
     })
     .join("");
+  const live = !me && window.__live?.isLive(teamId, m.uid);
+  const watchBtn = live
+    ? `<button class="btn btn-dark btn-sm" data-watch="${esc(m.uid)}" data-name="${esc(m.name || "")}">צפייה בשידור</button>`
+    : "";
   const removeBtn =
     isOwnerView && !me
       ? `<button class="btn btn-ghost btn-sm" data-remove="${esc(m.uid)}" data-name="${esc(m.name || "")}">הסרה</button>`
@@ -446,8 +456,8 @@ function memberCard(teamId, m, rank, isOwnerView) {
     <div class="member-top">
       <span class="member-rank">${rank}</span>
       ${avatar(m)}
-      <div class="member-name"><strong>${esc(m.name || "חברה")}</strong>${me ? ' <span class="subtitle">(את)</span>' : ""}</div>
-      ${removeBtn}
+      <div class="member-name"><strong>${esc(m.name || "חברה")}</strong>${me ? ' <span class="subtitle">(את)</span>' : ""}${live ? ' <span class="live-badge">● שידור חי</span>' : ""}</div>
+      ${watchBtn}${removeBtn}
     </div>
     <div class="member-stats">
       <div><b>${(m.pointsWeek || 0).toLocaleString("he-IL")}</b><span>נקודות השבוע</span></div>
@@ -522,7 +532,10 @@ function teamView() {
         <h2>${esc(t.name)}</h2>
         <span class="subtitle">${list.length} חברות · הדירוג לפי נקודות ב-7 הימים האחרונים</span>
       </div>
-      <button class="btn btn-ghost btn-sm" id="btnLeaveTeam">${isOwnerView ? "מחיקת הקבוצה" : "עזיבת הקבוצה"}</button>
+      <div class="team-head-actions">
+        <button class="btn btn-ghost btn-sm" id="btnStartShare">${window.__live?.isHosting() ? "את משדרת כעת" : "שיתוף מסך"}</button>
+        <button class="btn btn-ghost btn-sm" id="btnLeaveTeam">${isOwnerView ? "מחיקת הקבוצה" : "עזיבת הקבוצה"}</button>
+      </div>
     </div>
     <div class="team-invite">
       <span class="subtitle">קוד הזמנה:</span>
@@ -556,6 +569,7 @@ function renderSignature() {
     activeTeam,
     joinPreview,
     shareTasks(),
+    window.__live?.liveList?.() || "",
     teamIds.map((id) => [teams[id]?.name, members[id]]),
     [...openCards],
   ]);
@@ -609,12 +623,17 @@ document.addEventListener("click", (e) => {
     case "btnCancelJoin":
       joinPreview = null;
       return render();
+    case "btnStartShare":
+      return window.__live?.start(activeTeam);
     case "btnLeaveTeam":
       return leaveTeam(activeTeam);
     case "btnCopyCode":
       return copyText(teams[activeTeam].inviteCode, "הקוד הועתק");
     case "btnCopyLink":
       return copyText(el.dataset.link, "הקישור הועתק");
+  }
+  if (el.dataset.watch) {
+    return window.__live?.watch(activeTeam, el.dataset.watch, el.dataset.name || "חברה");
   }
   if (el.dataset.team) {
     activeTeam = el.dataset.team;
@@ -648,6 +667,12 @@ document.addEventListener("change", (e) => {
 });
 
 window.addEventListener("sp-view-teams", () => {
+  lastRenderSig = "";
+  render();
+});
+
+window.__teams = { ids: () => [...teamIds] };
+window.addEventListener("sp-live-changed", () => {
   lastRenderSig = "";
   render();
 });
