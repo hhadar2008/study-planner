@@ -74,6 +74,31 @@
       .quick-list li { padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
       .quick-list li:last-child { border-bottom: 0; }
       .fb-item { padding: 14px 0; border-bottom: 1px solid var(--border); }
+      /* ---- תוכן הודעות מעוצב ותצוגה מקדימה ---- */
+      .msg-content { font-size: 0.95rem; line-height: 1.65; overflow-wrap: anywhere; }
+      .msg-content > :first-child { margin-top: 0; }
+      .msg-content > :last-child { margin-bottom: 0; }
+      .msg-content p { margin: 0 0 0.6em; }
+      .msg-content .msg-h { margin: 0.8em 0 0.3em; line-height: 1.3; font-weight: 600; }
+      .msg-content h3.msg-h { font-size: 1.08em; } .msg-content h4.msg-h { font-size: 1em; } .msg-content h5.msg-h { font-size: 0.92em; color: var(--muted); }
+      .msg-content ul, .msg-content ol { margin: 0.2em 0 0.7em; padding-inline-start: 1.35em; }
+      .msg-content li { margin: 0.15em 0; }
+      .msg-content a { color: var(--focus); font-weight: 600; }
+      .msg-content code { font: 0.9em ui-monospace, Consolas, monospace; padding: 1px 6px; border-radius: 6px; background: var(--surface-2); direction: ltr; unicode-bidi: isolate; }
+      .msg-content blockquote { margin: 0.3em 0 0.7em; padding: 8px 12px; border-inline-start: 3px solid #d98a0b; background: var(--amber-soft); border-radius: 10px; }
+      .msg-content hr { border: 0; border-top: 1px solid var(--border); margin: 0.8em 0; }
+      .msg-preview { border: 1px dashed var(--border); border-radius: 18px; padding: 14px 16px; margin: 4px 0 14px; background: var(--surface-2); }
+      .msg-preview .pv-kicker { font-size: 0.75rem; font-weight: 700; color: var(--muted); display: block; margin-bottom: 6px; }
+      .msg-preview .pv-title { font-size: 1.05rem; font-weight: 700; margin: 0 0 8px; }
+      .msg-preview .pv-push { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); font-size: 0.85rem; }
+      .msg-preview .pv-push b { display: block; }
+      .msg-preview .pv-push span { color: var(--muted); }
+      .fmt-help { margin: -6px 0 12px; font-size: 0.85rem; }
+      .fmt-help summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+      .fmt-grid { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin-top: 8px; align-items: center; }
+      .fmt-grid code { font: 0.85rem ui-monospace, Consolas, monospace; background: var(--surface-2); padding: 2px 8px; border-radius: 6px; direction: rtl; justify-self: start; }
+      .inbox-msg-title { font-weight: 700; margin-bottom: 4px; }
+      td .msg-content { max-width: 420px; max-height: 12em; overflow: auto; }
       .fb-item .fb-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
       @media (prefers-reduced-motion: reduce) {
         *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -285,23 +310,6 @@
       @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
       @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
       @keyframes spin { to { transform: rotate(360deg); } }
-      .ann-format-help { color: var(--muted); font-size: .84rem; margin: 7px 0 14px; line-height: 1.6; }
-      .ann-preview-wrap { margin: 14px 0 18px; }
-      .ann-preview-caption { color: var(--muted); font-weight: 700; font-size: .82rem; margin-bottom: 7px; }
-      .ann-preview-card { padding: 16px; border: 1px solid var(--border); border-radius: 15px; background: linear-gradient(135deg, var(--surface), var(--violet-soft)); color: var(--text); }
-      .ann-preview-label { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 99px; background: var(--violet-soft); color: var(--muted); font-size: .78rem; font-weight: 700; }
-      .ann-preview-label .ic { width: 14px; height: 14px; }
-      .ann-preview-card h4 { font-size: 1.1rem; margin: 10px 0 7px; }
-      .ann-preview-body { font-size: .92rem; line-height: 1.7; overflow-wrap: anywhere; }
-      .ann-preview-body p { margin: 0 0 8px; }
-      .ann-preview-body > :last-child { margin-bottom: 0; }
-      .ann-preview-body h1, .ann-preview-body h2, .ann-preview-body h3 { margin: 10px 0 5px; line-height: 1.35; }
-      .ann-preview-body h1 { font-size: 1.25em; } .ann-preview-body h2 { font-size: 1.15em; } .ann-preview-body h3 { font-size: 1.05em; }
-      .ann-preview-body ul, .ann-preview-body ol { margin: 5px 0 8px; padding-inline-start: 1.4em; }
-      .ann-preview-body li { margin: 2px 0; }
-      .ann-preview-body blockquote { margin: 6px 0; padding: 5px 10px; border-inline-start: 3px solid var(--focus); background: var(--surface-2); border-radius: 7px; }
-      .ann-preview-body code { padding: 1px 4px; background: var(--surface-2); border-radius: 4px; }
-      html.dark .ann-preview-card { background: linear-gradient(135deg, var(--surface), var(--surface-2)); }
     </style>
   </head>
   <body>
@@ -507,19 +515,25 @@
             <input type="checkbox" id="ann-active" />
             <label for="ann-active" style="margin: 0; color: var(--text)">הודעה פעילה (תישלח בשמירה)</label>
           </div>
-          <label for="ann-title">כותרת ההודעה (לא חובה)</label>
-          <input id="ann-title" type="text" maxlength="100" placeholder="לדוגמה: מתכנן הלמידה התחדש!" />
+          <label for="ann-title">כותרת (לא חובה)</label>
+          <input type="text" id="ann-title" maxlength="80" placeholder="לדוגמה: גרסה חדשה זמינה" />
           <label for="ann-text">תוכן ההודעה</label>
-          <textarea id="ann-text" rows="7" placeholder="כתבי כאן את ההודעה. אפשר להשתמש ב-**טקסט מודגש**, # כותרת ורשימות עם -."></textarea>
-          <p class="ann-format-help">אפשר להשתמש ב-Markdown: <b>**מודגש**</b>, <i>*נטוי*</i>, כותרות שמתחילות ב-#, ורשימות שמתחילות ב--.</p>
-          <div class="ann-preview-wrap">
-            <div class="ann-preview-caption">תצוגה מקדימה</div>
-            <article class="ann-preview-card">
-              <div class="ann-preview-label">🔔 הודעת מערכת</div>
-              <h4 id="ann-preview-title">כותרת ההודעה</h4>
-              <div id="ann-preview-body" class="ann-preview-body">תצוגת ההודעה תופיע כאן.</div>
-            </article>
-          </div>
+          <textarea id="ann-text" rows="6" maxlength="3000" placeholder="לדוגמה:&#10;נוספו כמה דברים חדשים:&#10;- **צ'אט** לקבוצות&#10;- כרטיסיות חזרה"></textarea>
+          <details class="fmt-help">
+            <summary>איך מעצבים את ההודעה?</summary>
+            <div class="fmt-grid">
+              <code># כותרת</code><span>כותרת</span>
+              <code>## כותרת משנה</code><span>כותרת קטנה יותר</span>
+              <code>**מודגש**</code><span><b>מודגש</b></span>
+              <code>*נטוי*</code><span><i>נטוי</i></span>
+              <code>- פריט</code><span>רשימה</span>
+              <code>1. פריט</code><span>רשימה ממוספרת</span>
+              <code>&gt; הערה</code><span>מסגרת הדגשה</span>
+              <code>[טקסט](https://...)</code><span>קישור</span>
+            </div>
+            <p class="sub" style="margin: 6px 0 0">שורה ריקה = פסקה חדשה. HTML לא נתמך ומוצג כטקסט רגיל.</p>
+          </details>
+          <div class="msg-preview" id="ann-preview" aria-live="polite"></div>
           <button id="save-ann-btn"><svg class="ic"><use href="#i-send"/></svg> שליחת הודעה</button>
           <div id="ann-status" class="status-msg" role="status"></div>
         </div>
@@ -631,8 +645,11 @@
           <input type="text" id="bonus-reason" maxlength="120" placeholder="לדוגמה: על ההתמדה בשבוע האחרון" />
         </div>
         <div id="compose-msg-fields" class="hidden">
+          <label for="msg-title">כותרת (לא חובה)</label>
+          <input type="text" id="msg-title" maxlength="80" placeholder="לדוגמה: כל הכבוד על השבוע!" />
           <label for="msg-text">תוכן ההודעה האישית</label>
-          <textarea id="msg-text" rows="4" maxlength="500" placeholder="ההודעה תגיע לתיבת ההודעות שלה באתר בפעם הבאה שהיא פותחת אותו."></textarea>
+          <textarea id="msg-text" rows="5" maxlength="2000" placeholder="ההודעה תגיע לתיבת ההודעות שלה באתר בפעם הבאה שהיא פותחת אותו. אפשר **הדגשה**, רשימות וכותרות."></textarea>
+          <div class="msg-preview" id="msg-preview" aria-live="polite"></div>
         </div>
         <div style="display: flex; gap: 8px">
           <button id="compose-send">שליחה</button>
@@ -644,6 +661,7 @@
 
     <script type="module">
       import { auth, db } from "./firebase-config.js";
+      import { renderMessage, splitTitle, plainText, notificationText } from "./msgformat.js";
       import {
         signInWithEmailAndPassword,
         signOut,
@@ -689,55 +707,6 @@
           .replace(/>/g, "&gt;")
           .replace(/"/g, "&quot;")
           .replace(/'/g, "&#39;");
-      }
-      function renderMarkdownInline(value) {
-        return escapeHtml(value)
-          .replace(/`([^`]+)`/g, "<code>$1</code>")
-          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-          .replace(/__(.+?)__/g, "<strong>$1</strong>")
-          .replace(/~~(.+?)~~/g, "<del>$1</del>")
-          .replace(/\*([^*\n]+)\*/g, "<em>$1</em>")
-          .replace(/(^|[\s(])_([^_\n]+)_/g, "$1<em>$2</em>");
-      }
-      function renderAnnouncementMarkdown(value) {
-        let sourceText = String(value ?? "");
-        if (!sourceText.includes("\n") && !sourceText.includes("\r")) {
-          sourceText = sourceText.replace(/\s+(?=\*\*[^*]{2,80}\*\*\s*[-–—:])/g, "\n- ");
-        }
-        const lines = sourceText.replace(/\r\n?/g, "\n").split("\n");
-        const out = []; let paragraph = []; let listType = ""; let inCode = false; let codeLines = [];
-        const closeList = () => { if (listType) { out.push(`</${listType}>`); listType = ""; } };
-        const flush = () => { if (paragraph.length) { out.push(`<p>${paragraph.map(renderMarkdownInline).join("<br>")}</p>`); paragraph = []; } };
-        for (const raw of lines) {
-          const line = raw.trim();
-          if (/^```/.test(line)) { flush(); closeList(); if (inCode) { out.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`); codeLines = []; } inCode = !inCode; continue; }
-          if (inCode) { codeLines.push(raw); continue; }
-          if (!line) { flush(); closeList(); continue; }
-          const h = line.match(/^(#{1,3})\s+(.+)$/);
-          if (h) {
-            flush(); closeList();
-            let headingText = h[2], remainder = "";
-            const end = headingText.search(/[.!?]\s+(?=\S)/);
-            if (end > 0 && end < 90) { remainder = headingText.slice(end + 2); headingText = headingText.slice(0, end + 1); }
-            const n = h[1].length; out.push(`<h${n}>${renderMarkdownInline(headingText)}</h${n}>`);
-            if (remainder) out.push(`<p>${renderMarkdownInline(remainder)}</p>`);
-            continue;
-          }
-          if (/^(---+|\*\*\*+|___+)$/.test(line)) { flush(); closeList(); out.push("<hr>"); continue; }
-          const bullet = line.match(/^[-*+]\s+(.+)$/), number = line.match(/^\d+[.)]\s+(.+)$/);
-          if (bullet || number) { flush(); const wanted = bullet ? "ul" : "ol"; if (listType !== wanted) { closeList(); out.push(`<${wanted}>`); listType = wanted; } out.push(`<li>${renderMarkdownInline((bullet || number)[1])}</li>`); continue; }
-          const quote = line.match(/^>\s?(.*)$/);
-          if (quote) { flush(); closeList(); out.push(`<blockquote>${renderMarkdownInline(quote[1])}</blockquote>`); continue; }
-          closeList(); paragraph.push(raw);
-        }
-        flush(); closeList(); if (inCode) out.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
-        return out.join("");
-      }
-      function updateAnnouncementPreview() {
-        const title = $("ann-title")?.value.trim() || "הודעת מערכת";
-        const body = $("ann-text")?.value.trim() || "תצוגת ההודעה תופיע כאן.";
-        $("ann-preview-title").textContent = title;
-        $("ann-preview-body").innerHTML = renderAnnouncementMarkdown(body);
       }
       function parseDate(raw) {
         if (!raw) return null;
@@ -973,7 +942,7 @@
             $("ann-active").checked = Boolean(data.active ?? data.enabled);
             $("ann-title").value = data.title || "";
             $("ann-text").value = data.text || data.message || "";
-            updateAnnouncementPreview();
+            renderPreview("ann");
           }
         } catch (e) {
           console.warn("Announcement load:", e);
@@ -1376,9 +1345,13 @@
           ${items
             .map((i) => {
               const [sl, sc] = i.type === "bonus" && i.status === "pending" ? ["ממתין להענקה", "amber"] : statusLabel[i.status] || [i.status, ""];
-              const content = i.type === "bonus"
-                ? `<span class="${i.amount >= 0 ? "amt-plus" : "amt-minus"}">${i.amount > 0 ? "+" : ""}${i.amount}</span> נקודות${i.reason ? ` · ${escapeHtml(i.reason)}` : ""}`
-                : escapeHtml(i.text);
+              let content;
+              if (i.type === "bonus") {
+                content = `<span class="${i.amount >= 0 ? "amt-plus" : "amt-minus"}">${i.amount > 0 ? "+" : ""}${i.amount}</span> נקודות${i.reason ? ` · ${escapeHtml(i.reason)}` : ""}`;
+              } else {
+                const parts = splitTitle(i.text || "", i.title || "");
+                content = `${parts.title ? `<div class="inbox-msg-title" dir="auto">${escapeHtml(parts.title)}</div>` : ""}<div class="msg-content">${renderMessage(parts.body)}</div>`;
+              }
               return `<tr><td>${fmtDT(parseDate(i.createdAt))}</td><td>${i.type === "bonus" ? "בונוס" : i.type === "announcement" ? "הודעה גלובלית" : i.type === "weekly" ? "סיכום שבועי" : "הודעה אישית"}</td><td>${content}</td><td><span class="pill ${sc}">${sl}</span>${i.appliedAt ? `<div class="count-line" style="margin:2px 0 0">${fmtDT(parseDate(i.appliedAt))}</div>` : ""}</td>
               <td>${i.status === "pending" ? `<button class="secondary small danger" data-del-inbox="${escapeHtml(i.id)}" title="ביטול">${icon("i-trash")}</button>` : ""}</td></tr>`;
             })
@@ -1402,6 +1375,8 @@
         $("bonus-amount").value = 20;
         $("bonus-reason").value = "";
         $("msg-text").value = "";
+        $("msg-title").value = "";
+        renderPreview("msg");
         $("compose-send").disabled = false;
         setStatus($("compose-status"), "");
         $("compose-overlay").classList.remove("hidden");
@@ -1425,8 +1400,10 @@
           payload = { type: "bonus", amount, reason: $("bonus-reason").value.trim() };
         } else {
           const text = $("msg-text").value.trim();
+          const title = $("msg-title").value.trim().slice(0, 80);
           if (!text) return setStatus(status, "כתבי את תוכן ההודעה.", "error");
           payload = { type: "message", text };
+          if (title) payload.title = title;
         }
         $("compose-send").disabled = true;
         setStatus(status, "שולחת...");
@@ -1452,16 +1429,37 @@
         else if (openUserId) closeUser();
       });
 
+      /* ==================== תצוגה מקדימה: כך תיראה ההודעה וההתראה ==================== */
+      function renderPreview(kind) {
+        const box = $(kind + "-preview");
+        if (!box) return;
+        const text = $(kind + "-text").value;
+        const rawTitle = $(kind + "-title").value;
+        if (!text.trim()) {
+          box.innerHTML = '<span class="pv-kicker">תצוגה מקדימה</span><span class="sub">כתבי משהו כדי לראות איך זה ייראה.</span>';
+          return;
+        }
+        const { title, body } = splitTitle(text, rawTitle);
+        const n = notificationText(text, rawTitle, kind === "ann" ? "הודעת מערכת" : "הודעה אישית מהניהול");
+        box.innerHTML = `<span class="pv-kicker">תצוגה מקדימה</span>
+          <div class="pv-title" dir="auto">${escapeHtml(title || (kind === "ann" ? "הודעה מהניהול" : ""))}</div>
+          <div class="msg-content">${renderMessage(body)}</div>
+          <div class="pv-push" aria-label="כך תיראה התראת הטלפון"><span>התראה בטלפון:</span><b dir="auto">${escapeHtml(n.title)}</b><span dir="auto">${escapeHtml(n.body)}</span></div>`;
+      }
+      ["ann", "msg"].forEach((k) =>
+        ["ann-title", "ann-text", "msg-title", "msg-text"]
+          .filter((id) => id.startsWith(k))
+          .forEach((id) => $(id).addEventListener("input", () => renderPreview(k))),
+      );
+      renderPreview("ann");
+
       /* ==================== הודעה גלובלית ==================== */
-      $("ann-title")?.addEventListener("input", updateAnnouncementPreview);
-      $("ann-text")?.addEventListener("input", updateAnnouncementPreview);
-      updateAnnouncementPreview();
       $("save-ann-btn").addEventListener("click", async () => {
         const status = $("ann-status");
         setStatus(status, "שומר...");
         const active = $("ann-active").checked;
-        const title = $("ann-title").value.trim().slice(0, 100);
         const text = $("ann-text").value.trim();
+        const title = $("ann-title").value.trim().slice(0, 80);
         if (active && !text) return setStatus(status, "כתבי את תוכן ההודעה לפני השליחה.", "error");
         const payload = {
           active,
@@ -1795,7 +1793,7 @@
               rows: inbox.map((i) => ({
                 נשלח: fmtDT(parseDate(i.createdAt)),
                 סוג: i.type === "bonus" ? "בונוס" : i.type === "announcement" ? "הודעה גלובלית" : i.type === "weekly" ? "סיכום שבועי" : "הודעה אישית",
-                תוכן: i.type === "bonus" ? `${i.amount} נקודות${i.reason ? " - " + i.reason : ""}` : i.text,
+                תוכן: i.type === "bonus" ? `${i.amount} נקודות${i.reason ? " - " + i.reason : ""}` : [i.title, plainText(i.text || "")].filter(Boolean).join(" - "),
                 סטטוס: { pending: "טרם נקראה", unread: "טרם נקראה", applied: "הוענק", read: "נקראה", dismissed: "נמחקה על ידה" }[i.status] || i.status,
               })),
             },

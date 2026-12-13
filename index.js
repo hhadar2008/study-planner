@@ -6,6 +6,8 @@ const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { setGlobalOptions, logger } = require("firebase-functions/v2");
 const admin = require("firebase-admin");
+// אותם כללי עיצוב כמו באתר: הופכים Markdown לטקסט נקי ומקצרים לגבולות ההתראה
+const { plainText, notificationText, truncate } = require("./msgtext");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -34,7 +36,13 @@ async function sendToUser(uid, kind, { title, body, tag, url = APP_URL }) {
   if (!tokens.length) return 0;
   const res = await admin.messaging().sendEachForMulticast({
     tokens,
-    data: { title: String(title).slice(0, 80), body: String(body).slice(0, 240), tag: tag || kind, url },
+    // ביטחון כפול: גם אם הגיע טקסט עם סימני עיצוב, נשלח רק טקסט נקי ומקוצר
+    data: {
+      title: truncate(plainText(String(title || ""), { oneLine: true }), 60),
+      body: truncate(plainText(String(body || ""), { oneLine: true }), 180),
+      tag: tag || kind,
+      url,
+    },
     webpush: { headers: { Urgency: "high", TTL: "86400" } },
   });
   // ניקוי מכשירים שכבר לא רשומים
@@ -78,7 +86,8 @@ exports.onInboxItem = onDocumentCreated("users/{uid}/inbox/{itemId}", async (eve
       tag: "inbox",
     });
   } else if (d.type === "message") {
-    await sendToUser(uid, "inbox", { title: "הודעה אישית מהניהול", body: d.text || "", tag: "inbox" });
+    const n = notificationText(d.text || "", d.title || "", "הודעה אישית מהניהול");
+    await sendToUser(uid, "inbox", { title: n.title, body: n.body, tag: "inbox" });
   }
 });
 
@@ -88,11 +97,11 @@ exports.onAnnouncement = onDocumentWritten("settings/announcement", async (event
   const after = event.data?.after?.data() || {};
   const active = Boolean(after.active ?? after.enabled);
   if (!active || !after.id || after.id === before.id) return;
-  const text = String(after.text || after.message || "");
+  const n = notificationText(String(after.text || after.message || ""), String(after.title || ""), "הודעת מערכת");
   const snap = await db.collectionGroup("tokens").get();
   const uids = [...new Set(snap.docs.map((d) => d.ref.parent.parent.id))];
   for (const uid of uids) {
-    await sendToUser(uid, "inbox", { title: "הודעת מערכת", body: text, tag: "announcement" }).catch((e) =>
+    await sendToUser(uid, "inbox", { title: n.title, body: n.body, tag: "announcement" }).catch((e) =>
       logger.warn("announce failed", uid, e.message),
     );
   }
