@@ -202,6 +202,7 @@ async function loadGlobalAnnouncement(user = auth.currentUser) {
 
     const data = snap.data();
     const msg = String(data.text || data.message || "").trim();
+    const announcementTitle = String(data.title || "הודעת מערכת").trim();
     if (!Boolean(data.active ?? data.enabled) || !msg) return;
 
     const annId = String(
@@ -221,16 +222,22 @@ async function loadGlobalAnnouncement(user = auth.currentUser) {
     }
 
     localStorage.setItem(seenKey, annId);
-    banner.innerHTML = `<div class="break-banner-inner">
-      <div class="break-message"><span class="break-pill">${icon("i-bell")} הודעת מערכת</span><span>${escapeHtml(msg)}</span></div>
-      <div class="break-actions"><button class="btn btn-dark btn-sm" data-ann-ok>הבנתי</button></div>
-    </div>`;
+    banner.innerHTML = `<article class="announcement-card" role="region" aria-label="הודעת מערכת">
+      <div class="announcement-card-head">
+        <span class="announcement-label">${icon("i-bell")} הודעת מערכת</span>
+        <button type="button" class="btn btn-icon btn-sm announcement-close" data-ann-ok aria-label="סגירת ההודעה" title="סגירה">${icon("i-x")}</button>
+      </div>
+      <h2 class="announcement-title">${escapeHtml(announcementTitle)}</h2>
+      <div class="announcement-richtext">${renderSafeMarkdown(msg)}</div>
+      <div class="announcement-actions"><button type="button" class="btn btn-dark btn-sm" data-ann-ok>הבנתי</button></div>
+    </article>`;
     banner.classList.remove("hidden");
-    sendBrowserNotification("הודעת מערכת", msg, "inbox");
+    sendBrowserNotification(announcementTitle, plainTextForNotification(msg), "inbox");
 
     try {
       await setDoc(itemRef, {
         type: "announcement",
+        title: announcementTitle,
         text: msg,
         status: "unread",
         annId,
@@ -242,6 +249,7 @@ async function loadGlobalAnnouncement(user = auth.currentUser) {
         id: "local_" + annId,
         local: true,
         type: "announcement",
+        title: announcementTitle,
         text: msg,
         status: "unread",
         createdAt: new Date(),
@@ -1041,7 +1049,12 @@ function renderInbox() {
       const body =
         it.type === "bonus"
           ? `${Number(it.amount) > 0 ? "+" : ""}${Number(it.amount)} נקודות${it.reason ? ` · ${escapeHtml(it.reason)}` : ""}`
-          : escapeHtml(it.text || "");
+          : it.type === "announcement"
+            ? renderSafeMarkdown(it.text || "")
+            : escapeHtml(it.text || "").replace(/\r?\n/g, "<br>");
+      const itemTitle = it.type === "announcement" && it.title
+        ? `<div class="inbox-announcement-title">${escapeHtml(it.title)}</div>`
+        : "";
       const when = new Date(inboxTime(it)).toLocaleString("he-IL", {
         day: "numeric",
         month: "numeric",
@@ -1054,7 +1067,8 @@ function renderInbox() {
           <span class="inbox-kind">${icon(ic)} ${label}</span>
           <button class="btn btn-icon btn-sm" data-inbox-del="${escapeHtml(it.id)}" title="מחיקה">${icon("i-trash")}</button>
         </div>
-        <div class="inbox-text">${body}</div>
+        ${itemTitle}
+        <div class="inbox-text ${it.type === "announcement" ? "inbox-richtext" : ""}">${body}</div>
         <div class="inbox-date">${escapeHtml(when)}</div>
       </li>`;
     })
@@ -1428,7 +1442,122 @@ function escapeHtml(str) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// Markdown מוגבל ובטוח: קודם בורחים מכל HTML, ורק אחר כך מוסיפים תגיות עיצוב משלנו.
+function renderMarkdownInline(value) {
+  return escapeHtml(value)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/__(.+?)__/g, "<strong>$1</strong>")
+    .replace(/~~(.+?)~~/g, "<del>$1</del>")
+    .replace(/\*([^*\n]+)\*/g, "<em>$1</em>")
+    .replace(/(^|[\s(])_([^_\n]+)_/g, "$1<em>$2</em>");
+}
+
+function renderSafeMarkdown(value) {
+  let sourceText = String(value ?? "");
+  // הודעות שהודבקו כשורה אחת: הפרידי אוטומטית בין כותרות מודגשות של סעיפים.
+  if (!sourceText.includes("\n") && !sourceText.includes("\r")) {
+    sourceText = sourceText.replace(/\s+(?=\*\*[^*]{2,80}\*\*\s*[-–—:])/g, "\n- ");
+  }
+  const lines = sourceText.replace(/\r\n?/g, "\n").split("\n");
+  const out = [];
+  let paragraph = [];
+  let listType = "";
+  let inCode = false;
+  let codeLines = [];
+
+  const closeList = () => {
+    if (!listType) return;
+    out.push(`</${listType}>`);
+    listType = "";
+  };
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    out.push(`<p>${paragraph.map(renderMarkdownInline).join("<br>")}</p>`);
+    paragraph = [];
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (/^```/.test(line)) {
+      flushParagraph();
+      closeList();
+      if (inCode) {
+        out.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+        codeLines = [];
+      }
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) {
+      codeLines.push(rawLine);
+      continue;
+    }
+    if (!line) {
+      flushParagraph();
+      closeList();
+      continue;
+    }
+    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+    if (heading) {
+      flushParagraph(); closeList();
+      let headingText = heading[2], remainder = "";
+      const end = headingText.search(/[.!?]\s+(?=\S)/);
+      if (end > 0 && end < 90) { remainder = headingText.slice(end + 2); headingText = headingText.slice(0, end + 1); }
+      const level = heading[1].length;
+      out.push(`<h${level}>${renderMarkdownInline(headingText)}</h${level}>`);
+      if (remainder) out.push(`<p>${renderMarkdownInline(remainder)}</p>`);
+      continue;
+    }
+    if (/^(---+|\*\*\*+|___+)$/.test(line)) {
+      flushParagraph(); closeList(); out.push("<hr>"); continue;
+    }
+    const bullet = line.match(/^[-*+]\s+(.+)$/);
+    const numbered = line.match(/^\d+[.)]\s+(.+)$/);
+    if (bullet || numbered) {
+      flushParagraph();
+      const wanted = bullet ? "ul" : "ol";
+      if (listType !== wanted) { closeList(); out.push(`<${wanted}>`); listType = wanted; }
+      out.push(`<li>${renderMarkdownInline((bullet || numbered)[1])}</li>`);
+      continue;
+    }
+    const quote = line.match(/^>\s?(.*)$/);
+    if (quote) {
+      flushParagraph(); closeList();
+      out.push(`<blockquote>${renderMarkdownInline(quote[1])}</blockquote>`);
+      continue;
+    }
+    closeList();
+    paragraph.push(rawLine);
+  }
+  flushParagraph();
+  closeList();
+  if (inCode) out.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+  return out.join("");
+}
+
+function plainTextForNotification(value) {
+  return String(value ?? "")
+    .replace(/```[\s\S]*?```/g, (m) => m.replace(/^```[^\n]*\n?/, "").replace(/```$/, ""))
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "• ")
+    .replace(/^\s*\d+[.)]\s+/gm, "• ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/__(.*?)__/g, "$1")
+    .replace(/~~(.*?)~~/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/<[^>]*>/g, "")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function getDayRecord(dateKey) {

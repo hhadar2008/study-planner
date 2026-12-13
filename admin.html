@@ -285,6 +285,23 @@
       @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
       @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
       @keyframes spin { to { transform: rotate(360deg); } }
+      .ann-format-help { color: var(--muted); font-size: .84rem; margin: 7px 0 14px; line-height: 1.6; }
+      .ann-preview-wrap { margin: 14px 0 18px; }
+      .ann-preview-caption { color: var(--muted); font-weight: 700; font-size: .82rem; margin-bottom: 7px; }
+      .ann-preview-card { padding: 16px; border: 1px solid var(--border); border-radius: 15px; background: linear-gradient(135deg, var(--surface), var(--violet-soft)); color: var(--text); }
+      .ann-preview-label { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 99px; background: var(--violet-soft); color: var(--muted); font-size: .78rem; font-weight: 700; }
+      .ann-preview-label .ic { width: 14px; height: 14px; }
+      .ann-preview-card h4 { font-size: 1.1rem; margin: 10px 0 7px; }
+      .ann-preview-body { font-size: .92rem; line-height: 1.7; overflow-wrap: anywhere; }
+      .ann-preview-body p { margin: 0 0 8px; }
+      .ann-preview-body > :last-child { margin-bottom: 0; }
+      .ann-preview-body h1, .ann-preview-body h2, .ann-preview-body h3 { margin: 10px 0 5px; line-height: 1.35; }
+      .ann-preview-body h1 { font-size: 1.25em; } .ann-preview-body h2 { font-size: 1.15em; } .ann-preview-body h3 { font-size: 1.05em; }
+      .ann-preview-body ul, .ann-preview-body ol { margin: 5px 0 8px; padding-inline-start: 1.4em; }
+      .ann-preview-body li { margin: 2px 0; }
+      .ann-preview-body blockquote { margin: 6px 0; padding: 5px 10px; border-inline-start: 3px solid var(--focus); background: var(--surface-2); border-radius: 7px; }
+      .ann-preview-body code { padding: 1px 4px; background: var(--surface-2); border-radius: 4px; }
+      html.dark .ann-preview-card { background: linear-gradient(135deg, var(--surface), var(--surface-2)); }
     </style>
   </head>
   <body>
@@ -490,8 +507,19 @@
             <input type="checkbox" id="ann-active" />
             <label for="ann-active" style="margin: 0; color: var(--text)">הודעה פעילה (תישלח בשמירה)</label>
           </div>
+          <label for="ann-title">כותרת ההודעה (לא חובה)</label>
+          <input id="ann-title" type="text" maxlength="100" placeholder="לדוגמה: מתכנן הלמידה התחדש!" />
           <label for="ann-text">תוכן ההודעה</label>
-          <textarea id="ann-text" rows="2" placeholder="לדוגמה: גרסה חדשה זמינה! נוספה אפשרות לסינון משימות לפי קטגוריה."></textarea>
+          <textarea id="ann-text" rows="7" placeholder="כתבי כאן את ההודעה. אפשר להשתמש ב-**טקסט מודגש**, # כותרת ורשימות עם -."></textarea>
+          <p class="ann-format-help">אפשר להשתמש ב-Markdown: <b>**מודגש**</b>, <i>*נטוי*</i>, כותרות שמתחילות ב-#, ורשימות שמתחילות ב--.</p>
+          <div class="ann-preview-wrap">
+            <div class="ann-preview-caption">תצוגה מקדימה</div>
+            <article class="ann-preview-card">
+              <div class="ann-preview-label">🔔 הודעת מערכת</div>
+              <h4 id="ann-preview-title">כותרת ההודעה</h4>
+              <div id="ann-preview-body" class="ann-preview-body">תצוגת ההודעה תופיע כאן.</div>
+            </article>
+          </div>
           <button id="save-ann-btn"><svg class="ic"><use href="#i-send"/></svg> שליחת הודעה</button>
           <div id="ann-status" class="status-msg" role="status"></div>
         </div>
@@ -661,6 +689,55 @@
           .replace(/>/g, "&gt;")
           .replace(/"/g, "&quot;")
           .replace(/'/g, "&#39;");
+      }
+      function renderMarkdownInline(value) {
+        return escapeHtml(value)
+          .replace(/`([^`]+)`/g, "<code>$1</code>")
+          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+          .replace(/__(.+?)__/g, "<strong>$1</strong>")
+          .replace(/~~(.+?)~~/g, "<del>$1</del>")
+          .replace(/\*([^*\n]+)\*/g, "<em>$1</em>")
+          .replace(/(^|[\s(])_([^_\n]+)_/g, "$1<em>$2</em>");
+      }
+      function renderAnnouncementMarkdown(value) {
+        let sourceText = String(value ?? "");
+        if (!sourceText.includes("\n") && !sourceText.includes("\r")) {
+          sourceText = sourceText.replace(/\s+(?=\*\*[^*]{2,80}\*\*\s*[-–—:])/g, "\n- ");
+        }
+        const lines = sourceText.replace(/\r\n?/g, "\n").split("\n");
+        const out = []; let paragraph = []; let listType = ""; let inCode = false; let codeLines = [];
+        const closeList = () => { if (listType) { out.push(`</${listType}>`); listType = ""; } };
+        const flush = () => { if (paragraph.length) { out.push(`<p>${paragraph.map(renderMarkdownInline).join("<br>")}</p>`); paragraph = []; } };
+        for (const raw of lines) {
+          const line = raw.trim();
+          if (/^```/.test(line)) { flush(); closeList(); if (inCode) { out.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`); codeLines = []; } inCode = !inCode; continue; }
+          if (inCode) { codeLines.push(raw); continue; }
+          if (!line) { flush(); closeList(); continue; }
+          const h = line.match(/^(#{1,3})\s+(.+)$/);
+          if (h) {
+            flush(); closeList();
+            let headingText = h[2], remainder = "";
+            const end = headingText.search(/[.!?]\s+(?=\S)/);
+            if (end > 0 && end < 90) { remainder = headingText.slice(end + 2); headingText = headingText.slice(0, end + 1); }
+            const n = h[1].length; out.push(`<h${n}>${renderMarkdownInline(headingText)}</h${n}>`);
+            if (remainder) out.push(`<p>${renderMarkdownInline(remainder)}</p>`);
+            continue;
+          }
+          if (/^(---+|\*\*\*+|___+)$/.test(line)) { flush(); closeList(); out.push("<hr>"); continue; }
+          const bullet = line.match(/^[-*+]\s+(.+)$/), number = line.match(/^\d+[.)]\s+(.+)$/);
+          if (bullet || number) { flush(); const wanted = bullet ? "ul" : "ol"; if (listType !== wanted) { closeList(); out.push(`<${wanted}>`); listType = wanted; } out.push(`<li>${renderMarkdownInline((bullet || number)[1])}</li>`); continue; }
+          const quote = line.match(/^>\s?(.*)$/);
+          if (quote) { flush(); closeList(); out.push(`<blockquote>${renderMarkdownInline(quote[1])}</blockquote>`); continue; }
+          closeList(); paragraph.push(raw);
+        }
+        flush(); closeList(); if (inCode) out.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+        return out.join("");
+      }
+      function updateAnnouncementPreview() {
+        const title = $("ann-title")?.value.trim() || "הודעת מערכת";
+        const body = $("ann-text")?.value.trim() || "תצוגת ההודעה תופיע כאן.";
+        $("ann-preview-title").textContent = title;
+        $("ann-preview-body").innerHTML = renderAnnouncementMarkdown(body);
       }
       function parseDate(raw) {
         if (!raw) return null;
@@ -894,7 +971,9 @@
           if (snap.exists()) {
             const data = snap.data();
             $("ann-active").checked = Boolean(data.active ?? data.enabled);
+            $("ann-title").value = data.title || "";
             $("ann-text").value = data.text || data.message || "";
+            updateAnnouncementPreview();
           }
         } catch (e) {
           console.warn("Announcement load:", e);
@@ -1374,15 +1453,20 @@
       });
 
       /* ==================== הודעה גלובלית ==================== */
+      $("ann-title")?.addEventListener("input", updateAnnouncementPreview);
+      $("ann-text")?.addEventListener("input", updateAnnouncementPreview);
+      updateAnnouncementPreview();
       $("save-ann-btn").addEventListener("click", async () => {
         const status = $("ann-status");
         setStatus(status, "שומר...");
         const active = $("ann-active").checked;
+        const title = $("ann-title").value.trim().slice(0, 100);
         const text = $("ann-text").value.trim();
         if (active && !text) return setStatus(status, "כתבי את תוכן ההודעה לפני השליחה.", "error");
         const payload = {
           active,
           enabled: active,
+          title,
           text,
           message: text,
           updatedAt: serverTimestamp(),
