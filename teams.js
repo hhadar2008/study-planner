@@ -484,6 +484,9 @@ async function loadTeams() {
   render();
   emitTeams();
   schedulePublish(3000);
+  // בעת פתיחה מחדש, טיימר מקומי אינו ממשיך אוטומטית. מסנכרנים את נוכחות
+  // הלמידה כדי לסיים מצב "לא להפריע" שנשאר פעיל מהמכשיר הקודם.
+  publishPresence();
   checkPendingJoin();
 }
 

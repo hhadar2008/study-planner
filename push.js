@@ -67,6 +67,8 @@ export async function disablePush() {
     const { mod, inst } = await getMsg();
     await mod.deleteToken(inst);
   } catch (_) {}
+  // גם כשה-Push כבוי, השרת עדיין צריך לדעת אם מצב "לא להפריע" פעיל.
+  await syncPushPrefs();
 }
 
 export async function syncPushPrefs() {
@@ -91,14 +93,17 @@ export async function syncPushPrefs() {
 
 let prefTimer = null;
 window.addEventListener("sp-prefs-changed", () => {
-  if (!getPrefs().push) return;
+  // מסנכרנים גם כשה-Push כבוי: השרת משתמש בהעדפת dnd כדי להחליט
+  // אם להשתיק הודעות צ'אט בזמן שהטיימר רץ.
   clearTimeout(prefTimer);
-  prefTimer = setTimeout(syncPushPrefs, 1500);
+  prefTimer = setTimeout(() => syncPushPrefs(), 700);
 });
 
-// בכל כניסה: מרעננים את ה-token (הוא מתחלף לפעמים)
+// בכל כניסה: מסנכרנים את ההעדפות לשרת. אם Push פעיל, מרעננים גם את ה-token.
 onAuthStateChanged(auth, (u) => {
-  if (!u || !getPrefs().push || !pushConfigured()) return;
+  if (!u) return;
+  syncPushPrefs();
+  if (!getPrefs().push || !pushConfigured()) return;
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   setTimeout(() => registerToken().catch((e) => console.warn("Push refresh failed:", e)), 4000);
 });

@@ -10,6 +10,7 @@ import {
   orderBy,
   limitToLast,
   serverTimestamp,
+  runTransaction,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { notify, dndActive } from "./notify.js";
 
@@ -38,7 +39,11 @@ const firstLoad = {}; // teamId -> true אחרי הטעינה הראשונה
 let mountedTeam = null;
 let lastSend = 0;
 let confirmDel = null;
-let mutedCount = 0; // הודעות שהגיעו בזמן "לא להפריע"
+let cloudMutedCount = 0; // מונה סמכותי מהשרת, כולל הודעות שהגיעו כשהאפליקציה הייתה סגורה
+let userSummaryUnsub = null;
+let userSummaryReady = false;
+let summaryTimer = null;
+let summaryInFlight = false;
 
 const viewOpen = () => !$("teamsView")?.classList.contains("hidden");
 const chatVisible = (teamId) =>
@@ -62,6 +67,57 @@ function updateBadge() {
   if (!b) return;
   b.textContent = total > 99 ? "99+" : String(total);
   b.classList.toggle("hidden", !total);
+}
+
+function queueDndSummary(delay = 900) {
+  if (!user || window.__sp?.timer?.running()) return;
+  clearTimeout(summaryTimer);
+  summaryTimer = setTimeout(flushDndSummary, delay);
+}
+
+async function flushDndSummary() {
+  if (!user || summaryInFlight || window.__sp?.timer?.running()) return;
+  if (!userSummaryReady || cloudMutedCount <= 0) return;
+  summaryInFlight = true;
+  let total = 0;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, "users", user.uid);
+      const snap = await tx.get(ref);
+      total = Math.max(0, Number(snap.data()?.dndPendingChat) || 0);
+      if (total > 0) {
+        tx.set(ref, {
+          dndPendingChat: 0,
+          dndPendingChatClearedAt: serverTimestamp(),
+        }, { merge: true });
+      }
+    });
+    cloudMutedCount = 0;
+  } catch (err) {
+    // לא מאפסים את המונה המקומי במקרה של כשל, כדי שהסיכום לא יאבד.
+    console.warn("Could not clear deferred chat count:", err);
+    summaryInFlight = false;
+    return;
+  }
+  summaryInFlight = false;
+  if (total > 0) toast(`בזמן הלמידה הגיעו ${total} הודעות`, "i-msg");
+}
+
+function watchDeferredChatCount(nextUser) {
+  if (userSummaryUnsub) userSummaryUnsub();
+  userSummaryUnsub = null;
+  userSummaryReady = false;
+  cloudMutedCount = 0;
+  if (!nextUser) return;
+  userSummaryUnsub = onSnapshot(
+    doc(db, "users", nextUser.uid),
+    (snap) => {
+      cloudMutedCount = Math.max(0, Number(snap.data()?.dndPendingChat) || 0);
+      userSummaryReady = true;
+      if (cloudMutedCount > 0 && !window.__sp?.timer?.running()) queueDndSummary();
+    },
+    (err) => console.warn("Deferred chat count listener failed:", err),
+  );
 }
 
 /* ---------- האזנה לכל הקבוצות שלי ---------- */
@@ -102,8 +158,9 @@ function onMessages(teamId, snap) {
   firstLoad[teamId] = true;
 
   const others = fresh.filter((m) => m.uid !== user?.uid);
-  if (others.length && !chatVisible(teamId) && dndActive()) {
-    mutedCount += others.length;
+  if (others.length && dndActive()) {
+    // לא מקפיצים toast או Notification בזמן למידה.
+    // Cloud Function מונה את ההודעות בשרת, גם כשהאפליקציה סגורה.
   } else if (others.length && !chatVisible(teamId)) {
     const m = others[others.length - 1];
     const team = T()?.name(teamId) || "הקבוצה";
@@ -264,9 +321,8 @@ document.addEventListener("click", async (e) => {
 
 window.addEventListener("sp-teams-changed", syncListeners);
 window.addEventListener("sp-timer-changed", () => {
-  if (window.__sp?.timer?.running() || !mutedCount) return;
-  toast(`בזמן הלמידה הגיעו ${mutedCount} הודעות בצ'אט הקבוצה`, "i-msg");
-  mutedCount = 0;
+  if (window.__sp?.timer?.running()) return;
+  queueDndSummary(1200);
 });
 window.addEventListener("sp-view-teams", () => {
   mount();
@@ -284,4 +340,5 @@ setInterval(() => {
 onAuthStateChanged(auth, (u) => {
   user = u;
   syncListeners();
+  watchDeferredChatCount(u);
 });

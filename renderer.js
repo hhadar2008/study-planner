@@ -21,7 +21,6 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { getPrefs, setPrefs, applyTheme, resolveDark } from "./prefs.js";
 import { notify, chime, requestNotifPermission, notifPermission } from "./notify.js";
-import { renderMessage, splitTitle, notificationText } from "./msgformat.js";
 
 const STORAGE_KEY = "study_planner_pwa_v1";
 const VISITOR_KEY = "sp_visitor_id";
@@ -189,52 +188,8 @@ function hideGlobalAnnouncement() {
 }
 
 $("globalAnnouncement")?.addEventListener("click", (e) => {
-  if (e.target.closest("[data-ann-ok]")) return hideGlobalAnnouncement();
-  const more = e.target.closest("[data-ann-more]");
-  if (more) {
-    const card = more.closest(".sys-msg");
-    const open = card.classList.toggle("expanded");
-    more.textContent = open ? "הצגה מקוצרת" : "להמשך קריאה";
-    more.setAttribute("aria-expanded", String(open));
-  }
+  if (e.target.closest("[data-ann-ok]")) hideGlobalAnnouncement();
 });
-$("globalAnnouncement")?.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") hideGlobalAnnouncement();
-});
-
-/* כרטיס הודעת מערכת: כותרת, תוכן מעוצב (בטוח), סגירה */
-function showAnnouncementCard(title, body) {
-  const banner = $("globalAnnouncement");
-  banner.innerHTML = `<article class="sys-msg" aria-labelledby="sysMsgTitle">
-    <header class="sys-msg-head">
-      <span class="sys-msg-icon" aria-hidden="true">${icon("i-bell")}</span>
-      <div class="sys-msg-titles">
-        <span class="sys-msg-kicker">הודעת מערכת</span>
-        <h2 id="sysMsgTitle" dir="auto">${escapeHtml(title)}</h2>
-      </div>
-      <button type="button" class="sys-msg-close" data-ann-ok aria-label="סגירת ההודעה" title="סגירה">${icon("i-x")}</button>
-    </header>
-    ${body.trim() ? `<div class="sys-msg-body msg-content">${renderMessage(body)}</div>` : ""}
-    <footer class="sys-msg-foot">
-      <button type="button" class="sys-msg-more hidden" data-ann-more aria-expanded="false">להמשך קריאה</button>
-      <span class="sys-msg-note">נשמרה גם ב"הודעות מהניהול"</span>
-      <button type="button" class="btn btn-dark btn-sm" data-ann-ok>הבנתי</button>
-    </footer>
-  </article>`;
-  banner.classList.remove("hidden");
-  // הודעה ארוכה: מקצרים ומציעים "להמשך קריאה"
-  requestAnimationFrame(() => {
-    const b = banner.querySelector(".sys-msg-body");
-    const card = banner.querySelector(".sys-msg");
-    if (!b || !card) return;
-    card.classList.add("clamped"); // מגבילים גובה, ובודקים אם משהו נחתך
-    if (b.scrollHeight > b.clientHeight + 4) {
-      banner.querySelector("[data-ann-more]").classList.remove("hidden");
-    } else {
-      card.classList.remove("clamped");
-    }
-  });
-}
 
 async function loadGlobalAnnouncement(user = auth.currentUser) {
   const banner = $("globalAnnouncement");
@@ -247,11 +202,11 @@ async function loadGlobalAnnouncement(user = auth.currentUser) {
 
     const data = snap.data();
     const msg = String(data.text || data.message || "").trim();
-    const rawTitle = String(data.title || "").trim().slice(0, 120);
+    const announcementTitle = String(data.title || "הודעת מערכת").trim();
     if (!Boolean(data.active ?? data.enabled) || !msg) return;
 
     const annId = String(
-      data.id || data.updatedAt?.toMillis?.() || hashText(rawTitle + "|" + msg),
+      data.id || data.updatedAt?.toMillis?.() || hashText(msg),
     );
     const seenKey = ANN_SEEN_PREFIX + user.uid;
     if (localStorage.getItem(seenKey) === annId) return;
@@ -267,17 +222,23 @@ async function loadGlobalAnnouncement(user = auth.currentUser) {
     }
 
     localStorage.setItem(seenKey, annId);
-    const { title, body } = splitTitle(msg, rawTitle);
-    showAnnouncementCard(title || "הודעה מהניהול", body);
-    const n = notificationText(msg, rawTitle, "הודעת מערכת");
-    sendBrowserNotification(n.title, n.body, "inbox");
+    banner.innerHTML = `<article class="announcement-card" role="region" aria-label="הודעת מערכת">
+      <div class="announcement-card-head">
+        <span class="announcement-label">${icon("i-bell")} הודעת מערכת</span>
+        <button type="button" class="btn btn-icon btn-sm announcement-close" data-ann-ok aria-label="סגירת ההודעה" title="סגירה">${icon("i-x")}</button>
+      </div>
+      <h2 class="announcement-title">${escapeHtml(announcementTitle)}</h2>
+      <div class="announcement-richtext">${renderSafeMarkdown(msg)}</div>
+      <div class="announcement-actions"><button type="button" class="btn btn-dark btn-sm" data-ann-ok>הבנתי</button></div>
+    </article>`;
+    banner.classList.remove("hidden");
+    sendBrowserNotification(announcementTitle, plainTextForNotification(msg), "inbox");
 
-    // בתיבה נשמרים כותרת ותוכן יחד (הכותרת כשורת # ראשונה), בלי לשנות את מבנה המסמך
-    const stored = (rawTitle ? `# ${rawTitle.replace(/\n/g, " ")}\n\n${msg}` : msg).slice(0, 4000);
     try {
       await setDoc(itemRef, {
         type: "announcement",
-        text: stored,
+        title: announcementTitle,
+        text: msg,
         status: "unread",
         annId,
         createdAt: serverTimestamp(),
@@ -288,7 +249,8 @@ async function loadGlobalAnnouncement(user = auth.currentUser) {
         id: "local_" + annId,
         local: true,
         type: "announcement",
-        text: stored,
+        title: announcementTitle,
+        text: msg,
         status: "unread",
         createdAt: new Date(),
       });
@@ -1042,7 +1004,6 @@ const inboxSeen = new Set();
 let inboxItems = [];
 let localInbox = [];
 let inboxNewIds = new Set();
-const inboxExpanded = new Set(); // הודעות ארוכות שנפתחו במלואן
 
 const inboxTime = (it) => {
   const c = it.createdAt;
@@ -1085,15 +1046,15 @@ function renderInbox() {
             : it.type === "weekly"
               ? ["i-chart", "סיכום שבועי"]
               : ["i-heart", "הודעה אישית"];
-      let title = "";
-      let body;
-      if (it.type === "bonus") {
-        body = `<p class="inbox-bonus"><b dir="ltr">${Number(it.amount) > 0 ? "+" : ""}${Number(it.amount)}</b> נקודות${it.reason ? ` · ${escapeHtml(it.reason)}` : ""}</p>`;
-      } else {
-        const parts = splitTitle(it.text || "", it.title || "");
-        title = parts.title;
-        body = renderMessage(parts.body);
-      }
+      const body =
+        it.type === "bonus"
+          ? `${Number(it.amount) > 0 ? "+" : ""}${Number(it.amount)} נקודות${it.reason ? ` · ${escapeHtml(it.reason)}` : ""}`
+          : it.type === "announcement"
+            ? renderSafeMarkdown(it.text || "")
+            : escapeHtml(it.text || "").replace(/\r?\n/g, "<br>");
+      const itemTitle = it.type === "announcement" && it.title
+        ? `<div class="inbox-announcement-title">${escapeHtml(it.title)}</div>`
+        : "";
       const when = new Date(inboxTime(it)).toLocaleString("he-IL", {
         day: "numeric",
         month: "numeric",
@@ -1101,36 +1062,18 @@ function renderInbox() {
         minute: "2-digit",
       });
       const isNew = isUnread(it) || inboxNewIds.has(it.id);
-      return `<li class="inbox-item inbox-${it.type || "message"} ${isNew ? "is-new" : ""}" data-inbox-id="${escapeHtml(it.id)}">
+      return `<li class="inbox-item ${isNew ? "is-new" : ""}">
         <div class="inbox-item-top">
           <span class="inbox-kind">${icon(ic)} ${label}</span>
-          <span class="inbox-date">${escapeHtml(when)}</span>
-          <button class="btn btn-icon btn-sm" data-inbox-del="${escapeHtml(it.id)}" title="מחיקה" aria-label="מחיקת ההודעה">${icon("i-trash")}</button>
+          <button class="btn btn-icon btn-sm" data-inbox-del="${escapeHtml(it.id)}" title="מחיקה">${icon("i-trash")}</button>
         </div>
-        ${title ? `<h3 class="inbox-title" dir="auto">${escapeHtml(title)}</h3>` : ""}
-        <div class="inbox-text msg-content ${inboxExpanded.has(it.id) ? "" : "clamp"}">${body}</div>
-        <button type="button" class="inbox-more hidden" data-inbox-more="${escapeHtml(it.id)}" aria-expanded="${inboxExpanded.has(it.id)}">${inboxExpanded.has(it.id) ? "הצגה מקוצרת" : "להמשך קריאה"}</button>
+        ${itemTitle}
+        <div class="inbox-text ${it.type === "announcement" ? "inbox-richtext" : ""}">${body}</div>
+        <div class="inbox-date">${escapeHtml(when)}</div>
       </li>`;
     })
     .join("");
-  // רק להודעות ארוכות מציגים "להמשך קריאה"
-  requestAnimationFrame(() =>
-    list.querySelectorAll(".inbox-item").forEach((li) => {
-      const t = li.querySelector(".inbox-text");
-      const b = li.querySelector("[data-inbox-more]");
-      if (!t || !b) return;
-      const long = inboxExpanded.has(li.dataset.inboxId) || t.scrollHeight > t.clientHeight + 4;
-      b.classList.toggle("hidden", !long);
-    }),
-  );
 }
-$("inboxList")?.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-inbox-more]");
-  if (!b) return;
-  const id = b.dataset.inboxMore;
-  inboxExpanded.has(id) ? inboxExpanded.delete(id) : inboxExpanded.add(id);
-  renderInbox();
-});
 
 $("inboxList")?.addEventListener("click", async (e) => {
   const btn = e.target.closest("[data-inbox-del]");
@@ -1232,8 +1175,7 @@ async function handleInboxItem(docSnap) {
     const text = String(data.text || "").trim();
     if (!text) return;
     showToast("הודעה חדשה מהניהול", "i-bell");
-    const n = notificationText(text, data.title || "", "הודעה אישית מהניהול");
-    sendBrowserNotification(n.title, n.body, "inbox");
+    sendBrowserNotification("הודעה אישית מהניהול", text, "inbox");
     return;
   }
   if (data.type === "bonus") {
@@ -1322,15 +1264,13 @@ async function maybeWeeklySummary(user) {
     const range = `${w.days[0].date.getDate()}.${w.days[0].date.getMonth() + 1}–${last.getDate()}.${last.getMonth() + 1}`;
     const best = [...w.days].sort((a, b) => b.done - a.done || b.focusMin - a.focusMin)[0];
     const lines = [
-      `# הסיכום של ${range}`,
-      "",
-      `- **${w.doneTasks}** משימות הושלמו מתוך ${w.totalTasks}`,
-      `- **${w.activeDays}** ימים פעילים`,
-      `- **${w.focusMin}** דקות מיקוד`,
-      `- **${w.points}** נקודות`,
-      "",
+      `השבוע שעבר (${range}):`,
+      `✔ ${w.doneTasks} משימות הושלמו מתוך ${w.totalTasks}`,
+      `📅 ${w.activeDays} ימים פעילים`,
+      `⏱ ${w.focusMin} דקות מיקוד`,
+      `⭐ ${w.points} נקודות`,
     ];
-    if (best && best.done) lines.push(`היום החזק שלך: **יום ${HEBREW_DAYS[best.date.getDay()]}** (${best.done} משימות).`);
+    if (best && best.done) lines.push(`היום החזק שלך: יום ${HEBREW_DAYS[best.date.getDay()]} (${best.done} משימות).`);
     if (p.doneTasks && w.doneTasks > p.doneTasks) lines.push(`זה ${w.doneTasks - p.doneTasks} משימות יותר מהשבוע שלפניו. כל הכבוד!`);
     else if (p.focusMin && w.focusMin > p.focusMin) lines.push("זמן המיקוד שלך עלה. יפה מאוד!");
     else lines.push("כל שבוע הוא התחלה חדשה. מתחילות מצעד קטן אחד.");
@@ -1502,7 +1442,122 @@ function escapeHtml(str) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// Markdown מוגבל ובטוח: קודם בורחים מכל HTML, ורק אחר כך מוסיפים תגיות עיצוב משלנו.
+function renderMarkdownInline(value) {
+  return escapeHtml(value)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/__(.+?)__/g, "<strong>$1</strong>")
+    .replace(/~~(.+?)~~/g, "<del>$1</del>")
+    .replace(/\*([^*\n]+)\*/g, "<em>$1</em>")
+    .replace(/(^|[\s(])_([^_\n]+)_/g, "$1<em>$2</em>");
+}
+
+function renderSafeMarkdown(value) {
+  let sourceText = String(value ?? "");
+  // הודעות שהודבקו כשורה אחת: הפרידי אוטומטית בין כותרות מודגשות של סעיפים.
+  if (!sourceText.includes("\n") && !sourceText.includes("\r")) {
+    sourceText = sourceText.replace(/\s+(?=\*\*[^*]{2,80}\*\*\s*[-–—:])/g, "\n- ");
+  }
+  const lines = sourceText.replace(/\r\n?/g, "\n").split("\n");
+  const out = [];
+  let paragraph = [];
+  let listType = "";
+  let inCode = false;
+  let codeLines = [];
+
+  const closeList = () => {
+    if (!listType) return;
+    out.push(`</${listType}>`);
+    listType = "";
+  };
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    out.push(`<p>${paragraph.map(renderMarkdownInline).join("<br>")}</p>`);
+    paragraph = [];
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (/^```/.test(line)) {
+      flushParagraph();
+      closeList();
+      if (inCode) {
+        out.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+        codeLines = [];
+      }
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) {
+      codeLines.push(rawLine);
+      continue;
+    }
+    if (!line) {
+      flushParagraph();
+      closeList();
+      continue;
+    }
+    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+    if (heading) {
+      flushParagraph(); closeList();
+      let headingText = heading[2], remainder = "";
+      const end = headingText.search(/[.!?]\s+(?=\S)/);
+      if (end > 0 && end < 90) { remainder = headingText.slice(end + 2); headingText = headingText.slice(0, end + 1); }
+      const level = heading[1].length;
+      out.push(`<h${level}>${renderMarkdownInline(headingText)}</h${level}>`);
+      if (remainder) out.push(`<p>${renderMarkdownInline(remainder)}</p>`);
+      continue;
+    }
+    if (/^(---+|\*\*\*+|___+)$/.test(line)) {
+      flushParagraph(); closeList(); out.push("<hr>"); continue;
+    }
+    const bullet = line.match(/^[-*+]\s+(.+)$/);
+    const numbered = line.match(/^\d+[.)]\s+(.+)$/);
+    if (bullet || numbered) {
+      flushParagraph();
+      const wanted = bullet ? "ul" : "ol";
+      if (listType !== wanted) { closeList(); out.push(`<${wanted}>`); listType = wanted; }
+      out.push(`<li>${renderMarkdownInline((bullet || numbered)[1])}</li>`);
+      continue;
+    }
+    const quote = line.match(/^>\s?(.*)$/);
+    if (quote) {
+      flushParagraph(); closeList();
+      out.push(`<blockquote>${renderMarkdownInline(quote[1])}</blockquote>`);
+      continue;
+    }
+    closeList();
+    paragraph.push(rawLine);
+  }
+  flushParagraph();
+  closeList();
+  if (inCode) out.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+  return out.join("");
+}
+
+function plainTextForNotification(value) {
+  return String(value ?? "")
+    .replace(/```[\s\S]*?```/g, (m) => m.replace(/^```[^\n]*\n?/, "").replace(/```$/, ""))
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "• ")
+    .replace(/^\s*\d+[.)]\s+/gm, "• ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/__(.*?)__/g, "$1")
+    .replace(/~~(.*?)~~/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/<[^>]*>/g, "")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function getDayRecord(dateKey) {
@@ -2554,6 +2609,276 @@ function renderEvents() {
   }
 }
 
+/* ---------- ייצוא ליומן (iCalendar / .ics) ---------- */
+function icsEscape(value) {
+  return String(value ?? "")
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\r\n|\n|\r/g, "\\n");
+}
+function icsFoldLine(line) {
+  const encoder = new TextEncoder();
+  let out = "";
+  let chunk = "";
+  let bytes = 0;
+  let limit = 75;
+  for (const char of String(line)) {
+    const size = encoder.encode(char).length;
+    if (bytes + size > limit && chunk) {
+      out += chunk + "\r\n ";
+      chunk = char;
+      bytes = size;
+      limit = 74; // הרווח בתחילת שורת ההמשך כבר נכתב
+    } else {
+      chunk += char;
+      bytes += size;
+    }
+  }
+  return out + chunk;
+}
+function icsDate(key) {
+  return String(key || "").replace(/-/g, "");
+}
+function addDateKey(key, days) {
+  return formatDateKey(addDaysTo(parseDateKey(key), days));
+}
+function downloadCalendar() {
+  const events = (appData.events || []).filter((ev) => ev?.date && ev?.title);
+  if (!events.length) {
+    showToast("עדיין אין אירועים לייצוא", "i-calendar");
+    return;
+  }
+  const now = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Study Planner//Hebrew Calendar//HE",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "X-WR-CALNAME:מתכנן הלמידה",
+    "X-WR-TIMEZONE:Asia/Jerusalem",
+  ];
+  events.forEach((ev) => {
+    const typeLabel = (EVENT_TYPES[ev.type] || EVENT_TYPES.other).label;
+    lines.push(
+      "BEGIN:VEVENT",
+      `UID:${icsEscape(ev.id || uid())}@study-planner.local`,
+      `DTSTAMP:${now}`,
+      `SUMMARY:${icsEscape(ev.title)}`,
+      `DTSTART;VALUE=DATE:${icsDate(ev.date)}`,
+      `DTEND;VALUE=DATE:${icsDate(addDateKey(ev.date, 1))}`,
+      `CATEGORIES:${icsEscape(typeLabel)}`,
+      `DESCRIPTION:${icsEscape(ev.notes || "")}`,
+      "STATUS:CONFIRMED",
+    );
+    if (ev.repeat === "yearly") lines.push("RRULE:FREQ=YEARLY");
+    // תזכורת ביום האירוע בבוקר, ותזכורת מוקדמת לפי ההגדרה באירוע.
+    const alarmTriggers = ["PT9H"];
+    const remind = Number(ev.remind) || 0;
+    if (remind > 0) alarmTriggers.push(`-P${remind}D`);
+    [...new Set(alarmTriggers)].forEach((trigger) => {
+      lines.push(
+        "BEGIN:VALARM",
+        "ACTION:DISPLAY",
+        `TRIGGER:${trigger}`,
+        `DESCRIPTION:${icsEscape(`תזכורת: ${ev.title}`)}`,
+        "END:VALARM",
+      );
+    });
+    lines.push("END:VEVENT");
+  });
+  lines.push("END:VCALENDAR");
+  const content = "\uFEFF" + lines.map(icsFoldLine).join("\r\n") + "\r\n";
+  const blob = new Blob([content], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `study-planner-events-${formatDateKey(new Date())}.ics`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  showToast(`יוצאו ${events.length} אירועים לקובץ יומן`, "i-calendar");
+}
+$("btnExportCalendar")?.addEventListener("click", downloadCalendar);
+
+function googleCalendarUrl(ev) {
+  const start = icsDate(ev.date);
+  const end = icsDate(addDateKey(ev.date, 1));
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: ev.title || "אירוע",
+    dates: `${start}/${end}`,
+    details: [ev.notes || "", Number(ev.remind) > 0 ? `תזכורת במתכנן: ${ev.remind} ימים לפני וביום האירוע.` : "תזכורת ביום האירוע."].filter(Boolean).join("\n\n"),
+    ctz: "Asia/Jerusalem",
+  });
+  if (ev.repeat === "yearly") params.set("recur", "RRULE:FREQ=YEARLY");
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+/* ---------- תכנון לקראת מבחן ---------- */
+let examPlanDraft = null;
+function closeExamPlanModal() {
+  $("examPlanModal")?.classList.add("hidden");
+  examPlanDraft = null;
+  $("examPlanPreview")?.classList.add("hidden");
+  $("examPlanPreview").innerHTML = "";
+  $("btnSaveExamPlan").disabled = true;
+}
+function openExamPlanModal() {
+  const today = formatDateKey(new Date());
+  $("examPlanName").value = "";
+  $("examPlanDate").min = addDateKey(today, 1);
+  $("examPlanDate").value = addDateKey(today, 7);
+  $("examPlanChapters").value = "";
+  $("examPlanCount").value = "8";
+  $("examNoSaturday").checked = true;
+  $("examReviewDays").value = "2";
+  examPlanDraft = null;
+  $("examPlanPreview").classList.add("hidden");
+  $("examPlanPreview").innerHTML = "";
+  $("btnSaveExamPlan").disabled = true;
+  $("examPlanModal").classList.remove("hidden");
+  setTimeout(() => $("examPlanName").focus(), 50);
+}
+function invalidateExamPreview() {
+  examPlanDraft = null;
+  $("btnSaveExamPlan").disabled = true;
+  $("examPlanPreview").classList.add("hidden");
+}
+function buildExamPlan() {
+  const name = $("examPlanName").value.trim().slice(0, 70);
+  const dateKey = $("examPlanDate").value;
+  const rawChapters = $("examPlanChapters").value
+    .split(/\r?\n/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .slice(0, 200);
+  const rawCountText = $("examPlanCount").value.trim();
+  const rawCount = Number(rawCountText);
+  const validCount = Number.isInteger(rawCount) && rawCount >= 1 && rawCount <= 200;
+  const chapters = rawChapters.length
+    ? rawChapters
+    : validCount
+      ? Array.from({ length: rawCount }, (_, i) => `פרק ${i + 1}`)
+      : [];
+  const noSaturday = $("examNoSaturday").checked;
+  const wantedReviewDays = Number($("examReviewDays").value) || 2;
+  const preview = $("examPlanPreview");
+  const todayKey = formatDateKey(new Date());
+  const error = (message) => {
+    preview.innerHTML = `<p class="exam-plan-error">${escapeHtml(message)}</p>`;
+    preview.classList.remove("hidden");
+    examPlanDraft = null;
+    $("btnSaveExamPlan").disabled = true;
+    return null;
+  };
+  if (!name) return error("כתבי שם למבחן.");
+  if (!dateKey) return error("בחרי תאריך למבחן.");
+  if (dateKey <= todayKey) return error("תאריך המבחן צריך להיות בעתיד.");
+  if (!rawChapters.length && !validCount) {
+    return error("הזיני רשימת פרקים או מספר שלם בין 1 ל-200.");
+  }
+  const examDate = parseDateKey(dateKey);
+  const available = [];
+  for (let day = parseDateKey(todayKey); day < examDate; day = addDaysTo(day, 1)) {
+    if (noSaturday && day.getDay() === 6) continue;
+    available.push(formatDateKey(day));
+  }
+  if (available.length < 2) return error("אין מספיק ימים עד המבחן כדי לשלב לימוד וחזרה. בחרי תאריך מאוחר יותר.");
+  const reviewCount = Math.min(wantedReviewDays, available.length - 1);
+  const studyDates = available.slice(0, -reviewCount);
+  const reviewDates = available.slice(-reviewCount);
+  const slots = Math.min(chapters.length, studyDates.length);
+  const studyPlan = [];
+  for (let i = 0; i < slots; i++) {
+    const start = Math.floor((i * chapters.length) / slots);
+    const end = Math.floor(((i + 1) * chapters.length) / slots);
+    const assigned = chapters.slice(start, end);
+    const dayIndex = slots === 1
+      ? Math.floor((studyDates.length - 1) / 2)
+      : Math.floor((i * (studyDates.length - 1)) / (slots - 1));
+    studyPlan.push({ key: studyDates[dayIndex], chapters: assigned, review: false });
+  }
+  reviewDates.forEach((key, i) => studyPlan.push({ key, chapters: chapters, review: true, reviewIndex: i + 1 }));
+  studyPlan.sort((a, b) => a.key.localeCompare(b.key));
+  const dateLabel = (key) => {
+    const d = parseDateKey(key);
+    return `${HEBREW_DAYS[d.getDay()]}, ${d.getDate()}.${String(d.getMonth() + 1).padStart(2, "0")}`;
+  };
+  const cards = studyPlan.map((day) => {
+    const detail = day.review
+      ? `חזרה על כל ${chapters.length} הפרקים`
+      : day.chapters.join(" · ");
+    return `<div class="exam-plan-day ${day.review ? "is-review" : ""}"><b>${dateLabel(day.key)}${day.review ? " · יום חזרה" : ""}</b><span>${escapeHtml(detail)}</span></div>`;
+  }).join("");
+  preview.innerHTML = `<h3>כך תתחלק התוכנית</h3><p>${chapters.length} פרקים · ${studyPlan.filter((x) => !x.review).length} ימי לימוד · ${reviewDates.length} ימי חזרה${noSaturday ? " · ללא שבת" : ""}</p>${cards}<p>המבחן יתווסף אוטומטית לאירועים עם תזכורת 3 ימים מראש.</p>`;
+  preview.classList.remove("hidden");
+  examPlanDraft = { name, date: dateKey, chapters, studyPlan, noSaturday };
+  $("btnSaveExamPlan").disabled = false;
+  return examPlanDraft;
+}
+function saveExamPlan() {
+  if (!examPlanDraft) return;
+  const plan = examPlanDraft;
+  const examId = uid();
+  plan.studyPlan.forEach((day) => {
+    const rec = getDayRecord(day.key);
+    const titles = day.review
+      ? [`חזרה למבחן ${plan.name}: כל ${plan.chapters.length} הפרקים`]
+      : [`לימוד למבחן ${plan.name}: ${day.chapters.join(" · ")}`];
+    titles.forEach((title) => {
+      const prev = rec.tasks[rec.tasks.length - 1];
+      const prevTone = prev ? (Number.isInteger(prev.tone) ? prev.tone : rec.tasks.length - 1) : -1;
+      rec.tasks.push({
+        id: uid(),
+        title: title.slice(0, 120),
+        tone: (prevTone + 1) % TONE_COUNT,
+        category: day.review ? "practice" : "study",
+        done: false,
+        isTopPriority: rec.tasks.length === 0,
+        subtasks: [],
+        examPlanId: examId,
+        updatedAt: Date.now(),
+      });
+    });
+    rec.updatedAt = Date.now();
+  });
+  if (!Array.isArray(appData.events)) appData.events = [];
+  appData.events.push({
+    id: examId,
+    title: `מבחן: ${plan.name}`,
+    type: "exam",
+    date: plan.date,
+    repeat: "none",
+    remind: 3,
+    notes: `תוכנית לימוד שנוצרה במתכנן: ${plan.chapters.length} פרקים, ${plan.studyPlan.filter((x) => x.review).length} ימי חזרה${plan.noSaturday ? ", ללא לימוד בשבת" : ""}.`,
+  });
+  persist();
+  renderAll();
+  closeExamPlanModal();
+  checkEventReminders();
+  showToast("תוכנית הלימוד נשמרה והמבחן נוסף לאירועים", "i-check");
+}
+
+$("btnExamPlan")?.addEventListener("click", openExamPlanModal);
+$("btnCloseExamPlan")?.addEventListener("click", closeExamPlanModal);
+$("btnCancelExamPlan")?.addEventListener("click", closeExamPlanModal);
+$("examPlanModal")?.addEventListener("mousedown", (e) => {
+  if (e.target === $("examPlanModal")) closeExamPlanModal();
+});
+$("btnBuildExamPreview")?.addEventListener("click", buildExamPlan);
+$("examPlanForm")?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!examPlanDraft) buildExamPlan();
+  if (examPlanDraft) saveExamPlan();
+});
+["examPlanName", "examPlanDate", "examPlanChapters", "examPlanCount", "examNoSaturday", "examReviewDays"].forEach((id) => {
+  $(id)?.addEventListener("input", invalidateExamPreview);
+  $(id)?.addEventListener("change", invalidateExamPreview);
+});
+
 function openEventModal(id = null, presetKey = null) {
   const ev = id ? (appData.events || []).find((e) => e.id === id) : null;
   editingEventId = ev ? ev.id : null;
@@ -2571,6 +2896,7 @@ function openEventModal(id = null, presetKey = null) {
   $("eventRemind").value = String(ev?.remind ?? 1);
   $("eventNotes").value = ev?.notes || "";
   $("btnDeleteEvent").classList.toggle("hidden", !ev);
+  $("btnEventGoogle").classList.toggle("hidden", !ev);
   $("eventModal").classList.remove("hidden");
   setTimeout(() => $("eventTitle").focus(), 50);
 }
@@ -2627,6 +2953,13 @@ $("eventForm").addEventListener("submit", (e) => {
   showToast("האירוע נשמר", "i-check");
   if (notifPermission() === "default") requestNotifPermission();
   checkEventReminders();
+});
+
+$("btnEventGoogle")?.addEventListener("click", () => {
+  if (!editingEventId) return;
+  const ev = (appData.events || []).find((x) => x.id === editingEventId);
+  if (!ev) return;
+  window.open(googleCalendarUrl(ev), "_blank", "noopener,noreferrer");
 });
 
 $("btnDeleteEvent").addEventListener("click", () => {

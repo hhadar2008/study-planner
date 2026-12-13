@@ -405,7 +405,7 @@
         </header>
 
         <!-- הודעה גלובלית מלוח הבקרה -->
-        <div class="sys-msg-wrap hidden" id="globalAnnouncement" role="region" aria-label="הודעת מערכת" aria-live="polite"></div>
+        <div class="global-announcement hidden" id="globalAnnouncement" aria-live="polite"></div>
 
         <!-- באנר הפסקה -->
         <div class="break-banner hidden" id="breakBanner">
@@ -624,7 +624,12 @@
           <div class="months-grid" id="monthsGrid"></div>
 
           <section class="panel events-panel">
-            <h3>אירועים קרובים</h3>
+            <div class="events-panel-head">
+              <h3>אירועים קרובים</h3>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnExportCalendar">
+                <svg class="ic"><use href="#i-calendar" /></svg> ייצוא ליומן
+              </button>
+            </div>
             <div id="eventsList"></div>
           </section>
         </main>
@@ -837,6 +842,62 @@
       </div>
     </div>
 
+    <!-- תכנון לקראת מבחן -->
+    <div class="modal-backdrop hidden" id="examPlanModal">
+      <div class="modal-card exam-plan-card" role="dialog" aria-modal="true" aria-labelledby="examPlanTitle">
+        <div class="modal-header">
+          <div>
+            <span class="drawer-kicker">חלוקה חכמה של חומר הלימוד</span>
+            <h2 id="examPlanTitle">תכנון לקראת מבחן</h2>
+          </div>
+          <button type="button" class="btn btn-icon" id="btnCloseExamPlan" title="סגירה" aria-label="סגירה">
+            <svg class="ic"><use href="#i-x" /></svg>
+          </button>
+        </div>
+        <form id="examPlanForm" class="settings-body">
+          <div>
+            <label class="edit-label" for="examPlanName">שם המבחן</label>
+            <input type="text" id="examPlanName" maxlength="70" required placeholder="למשל: מבחן בהיסטוריה" />
+          </div>
+          <div>
+            <label class="edit-label" for="examPlanDate">תאריך המבחן</label>
+            <input type="date" id="examPlanDate" class="event-field" required />
+          </div>
+          <div class="exam-plan-fields">
+            <div>
+              <label class="edit-label" for="examPlanChapters">רשימת פרקים (פרק בכל שורה)</label>
+              <textarea id="examPlanChapters" class="set-textarea" rows="5" placeholder="פרק 1 – מבוא&#10;פרק 2 – הנושא הבא&#10;פרק 3 – ..."></textarea>
+              <small class="subtitle">אפשר להשאיר ריק ולהזין במקום זאת מספר פרקים.</small>
+            </div>
+            <div>
+              <label class="edit-label" for="examPlanCount">או מספר פרקים</label>
+              <input type="number" id="examPlanCount" min="1" max="200" value="8" />
+            </div>
+          </div>
+          <div class="exam-plan-options">
+            <label class="team-share">
+              <input type="checkbox" id="examNoSaturday" checked />
+              <span>לא לומדים בשבת</span>
+            </label>
+            <label class="exam-review-select">
+              <span class="edit-label">ימי חזרה לפני המבחן</span>
+              <select id="examReviewDays" class="event-field">
+                <option value="1">יום חזרה אחד</option>
+                <option value="2" selected>יומיים לחזרה</option>
+                <option value="3">שלושה ימי חזרה</option>
+              </select>
+            </label>
+          </div>
+          <div class="exam-plan-preview hidden" id="examPlanPreview" aria-live="polite"></div>
+          <div class="setting-footer">
+            <button type="button" class="btn btn-ghost" id="btnBuildExamPreview">הצגת חלוקה</button>
+            <button type="submit" class="btn btn-dark" id="btnSaveExamPlan" disabled>הוספת התוכנית</button>
+            <button type="button" class="btn btn-ghost" id="btnCancelExamPlan">ביטול</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <!-- אירוע חדש / עריכה -->
     <div class="modal-backdrop hidden" id="eventModal">
       <div class="modal-card">
@@ -878,6 +939,7 @@
           </div>
           <div class="setting-footer">
             <button type="submit" class="btn btn-dark">שמירה</button>
+            <button type="button" class="btn btn-ghost hidden" id="btnEventGoogle">הוספה ל-Google Calendar</button>
             <button type="button" class="btn btn-ghost" id="btnCancelEvent">ביטול</button>
             <button type="button" class="btn btn-ghost btn-danger-text hidden" id="btnDeleteEvent">מחיקה</button>
           </div>

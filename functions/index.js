@@ -13,7 +13,9 @@ setGlobalOptions({ region: "europe-west1", maxInstances: 5 });
 
 const TZ = "Asia/Jerusalem";
 const APP_URL = "./index.html";
-const STUDY_STALE_MS = 5 * 60 * 1000;
+// כשהמשתמשת סוגרת את האפליקציה בזמן שטיימר פעיל, ה-heartbeat נפסק.
+// משאירים את מצב הלמידה בתוקף עד ארבע שעות לכל היותר, כדי להשתיק Push
+// ולצבור הודעות גם כשהדפדפן סגור. פתיחה מחדש/עצירת הטיימר מאפסות את המצב.
 
 /* ---------- עזרים ---------- */
 async function tokensOf(uid) {
@@ -48,7 +50,9 @@ async function sendToUser(uid, kind, { title, body, tag, url = APP_URL }) {
 }
 
 const isStudying = (m) =>
-  Boolean(m && m.studyingSince) && Date.now() - (Number(m.studyBeat) || 0) < STUDY_STALE_MS;
+  Boolean(m && m.studyingSince)
+  && Number(m.studyBeat) > 0
+  && Date.now() - Number(m.studyBeat) < 4 * 60 * 60 * 1000;
 
 function dateKeyIL(d = new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
@@ -133,10 +137,17 @@ exports.onChatMessage = onDocumentCreated("teams/{teamId}/chat/{msgId}", async (
     members.docs
       .filter((d) => d.id !== m.uid)
       .map(async (d) => {
-        // "לא להפריע": מי שלומדת עכשיו עם טיימר לא מקבלת התראה על צ'אט
+        // "לא להפריע": לא שולחים Push בזמן למידה. במקום זאת צוברים
+        // מונה ב-users/{uid}, כך שהסיכום יוצג גם אם ההודעות הגיעו כשהאפליקציה סגורה.
         if (isStudying(d.data())) {
           const p = await prefsOf(d.id);
-          if (p.dnd !== false) return;
+          if (p.dnd !== false) {
+            await db.collection("users").doc(d.id).set({
+              dndPendingChat: admin.firestore.FieldValue.increment(1),
+              dndPendingChatUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            }, { merge: true });
+            return;
+          }
         }
         await sendToUser(d.id, "chat", {
           title: `${m.name || "חברה"} · ${teamName}`,
