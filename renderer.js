@@ -3380,7 +3380,7 @@ function openGuard() {
   $("guardSites").value = s.sites.join("\n");
   $("guardDetails").hidden = !s.on;
   $("guardStatus").innerHTML = document.documentElement.dataset.studyGuard
-    ? "✅ התוסף מחובר"
+    ? "✅ התוסף מחובר. לבדיקה לחצי על סמל התוסף בסרגל הכלים."
     : 'כדי שזה יעבוד צריך תוסף ל-Chrome או Edge במחשב. <a href="./study-guard.zip" download>הורדה</a>, חילוץ, ובדף התוספים: מצב מפתח ואז טעינת פריט שלא ארוז. אחר כך רענני את הדף.';
   guardDialog.showModal();
 }
