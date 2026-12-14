@@ -1,0 +1,23 @@
+/* עיצוב הודעות מערכת: משותף לאתר ולדף הניהול */
+.msg-rich { min-width: 0; overflow-wrap: anywhere; line-height: 1.7; }
+.msg-rich p { margin: 0 0 10px; }
+.msg-rich a { color: inherit; font-weight: 700; text-decoration: underline; }
+.msg-sec { --c: #c9b8f2; margin: 0 0 10px; padding: 14px 16px; border-radius: 18px; min-width: 0;
+  background: color-mix(in srgb, var(--c) 22%, var(--surface, #fff));
+  border: 1px solid color-mix(in srgb, var(--c) 70%, transparent); }
+.msg-sec:nth-of-type(5n+2) { --c: #b5e6d0; }
+.msg-sec:nth-of-type(5n+3) { --c: #f8cdb8; }
+.msg-sec:nth-of-type(5n+4) { --c: #b9d8f5; }
+.msg-sec:nth-of-type(5n) { --c: #f4bfd2; }
+.msg-rich .msg-sec .msg-h { margin: 0 0 8px; font-size: 1.08em; font-weight: 800; }
+.msg-rich .msg-sec ul { list-style: none; margin: 0; padding: 0; }
+.msg-rich .msg-sec li { position: relative; margin: 6px 0; padding-inline-start: 17px; }
+.msg-sec li::before { content: ""; position: absolute; inset-inline-start: 0; top: .65em; width: 8px; height: 8px; border-radius: 50%;
+  background: color-mix(in srgb, var(--c) 65%, var(--text, #333)); }
+.msg-sec > :last-child { margin-bottom: 0; }
+.announcement-card .msg-rich { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+  gap: 12px; align-content: start; max-height: 62vh; overflow-y: auto; }
+.announcement-card .msg-rich > :not(section) { grid-column: 1 / -1; text-align: center; margin: 0; }
+.announcement-card .msg-sec { margin: 0; }
+.announcement-card .announcement-title { text-align: center; }
+.announcement-card .announcement-actions { justify-content: center; }

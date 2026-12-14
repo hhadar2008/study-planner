@@ -342,7 +342,8 @@
       .ann-preview-body code { padding: 1px 4px; background: var(--surface-2); border-radius: 4px; }
       html.dark .ann-preview-card { background: linear-gradient(135deg, var(--surface), var(--surface-2)); }
     </style>
-  </head>
+  <link rel="stylesheet" href="msg.css" />
+</head>
   <body>
     <a href="#main" class="skip-link">דילוג לתוכן</a>
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
@@ -562,11 +563,20 @@
             <article class="ann-preview-card">
               <div class="ann-preview-label">🔔 הודעת מערכת</div>
               <h4 id="ann-preview-title">כותרת ההודעה</h4>
-              <div id="ann-preview-body" class="ann-preview-body">תצוגת ההודעה תופיע כאן.</div>
+              <div id="ann-preview-body" class="ann-preview-body msg-rich">תצוגת ההודעה תופיע כאן.</div>
             </article>
           </div>
           <button id="save-ann-btn"><svg class="ic"><use href="#i-send"/></svg> שליחת הודעה</button>
           <div id="ann-status" class="status-msg" role="status"></div>
+        </div>
+
+        <div class="card">
+          <h3>הודעות מערכת ישנות</h3>
+          <p class="sub">מחיקה מסירה את ההודעה מתיבות ההודעות של כל המשתמשות. אי אפשר לבטל.</p>
+          <button type="button" class="secondary small" id="old-load">הצגת ההודעות</button>
+          <button type="button" class="secondary small danger" id="old-all">מחיקת הכול</button>
+          <div id="old-list"></div>
+          <div id="old-status" class="status-msg" role="status"></div>
         </div>
 
         </section>
@@ -733,6 +743,7 @@
 
     <script type="module">
       import { auth, db } from "./firebase-config.js";
+      import { renderSections, plainText, splitTitle } from "./msgformat.js";
       import {
         signInWithEmailAndPassword,
         signOut,
@@ -788,40 +799,7 @@
           .replace(/\*([^*\n]+)\*/g, "<em>$1</em>")
           .replace(/(^|[\s(])_([^_\n]+)_/g, "$1<em>$2</em>");
       }
-      function renderAnnouncementMarkdown(value) {
-        let sourceText = String(value ?? "");
-        if (!sourceText.includes("\n") && !sourceText.includes("\r")) {
-          sourceText = sourceText.replace(/\s+(?=\*\*[^*]{2,80}\*\*\s*[-–—:])/g, "\n- ");
-        }
-        const lines = sourceText.replace(/\r\n?/g, "\n").split("\n");
-        const out = []; let paragraph = []; let listType = ""; let inCode = false; let codeLines = [];
-        const closeList = () => { if (listType) { out.push(`</${listType}>`); listType = ""; } };
-        const flush = () => { if (paragraph.length) { out.push(`<p>${paragraph.map(renderMarkdownInline).join("<br>")}</p>`); paragraph = []; } };
-        for (const raw of lines) {
-          const line = raw.trim();
-          if (/^```/.test(line)) { flush(); closeList(); if (inCode) { out.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`); codeLines = []; } inCode = !inCode; continue; }
-          if (inCode) { codeLines.push(raw); continue; }
-          if (!line) { flush(); closeList(); continue; }
-          const h = line.match(/^(#{1,3})\s+(.+)$/);
-          if (h) {
-            flush(); closeList();
-            let headingText = h[2], remainder = "";
-            const end = headingText.search(/[.!?]\s+(?=\S)/);
-            if (end > 0 && end < 90) { remainder = headingText.slice(end + 2); headingText = headingText.slice(0, end + 1); }
-            const n = h[1].length; out.push(`<h${n}>${renderMarkdownInline(headingText)}</h${n}>`);
-            if (remainder) out.push(`<p>${renderMarkdownInline(remainder)}</p>`);
-            continue;
-          }
-          if (/^(---+|\*\*\*+|___+)$/.test(line)) { flush(); closeList(); out.push("<hr>"); continue; }
-          const bullet = line.match(/^[-*+]\s+(.+)$/), number = line.match(/^\d+[.)]\s+(.+)$/);
-          if (bullet || number) { flush(); const wanted = bullet ? "ul" : "ol"; if (listType !== wanted) { closeList(); out.push(`<${wanted}>`); listType = wanted; } out.push(`<li>${renderMarkdownInline((bullet || number)[1])}</li>`); continue; }
-          const quote = line.match(/^>\s?(.*)$/);
-          if (quote) { flush(); closeList(); out.push(`<blockquote>${renderMarkdownInline(quote[1])}</blockquote>`); continue; }
-          closeList(); paragraph.push(raw);
-        }
-        flush(); closeList(); if (inCode) out.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
-        return out.join("");
-      }
+      const renderAnnouncementMarkdown = (value) => renderSections(value);
       function updateAnnouncementPreview() {
         const title = $("ann-title")?.value.trim() || "הודעת מערכת";
         const body = $("ann-text")?.value.trim() || "תצוגת ההודעה תופיע כאן.";
@@ -1786,6 +1764,65 @@
         } catch (err) {
           setStatus(status, "שגיאה בשמירה: ודאי שחוקי האבטחה ב-Firestore פורסמו עם ה-UID שלך.", "error");
         }
+      });
+
+      /* ==================== מחיקת הודעות מערכת ישנות ==================== */
+      let oldGroups = new Map();
+      async function loadOld() {
+        const groups = new Map();
+        const users = await getDocs(collection(db, "users"));
+        for (const u of users.docs) {
+          const inbox = await getDocs(collection(db, "users", u.id, "inbox"));
+          inbox.forEach((d) => {
+            const x = d.data();
+            if (x.type !== "announcement") return;
+            const key = x.annId || d.id;
+            const g = groups.get(key) || { x, refs: [] };
+            g.refs.push(d.ref);
+            groups.set(key, g);
+          });
+        }
+        oldGroups = groups;
+        $("old-list").innerHTML = [...groups]
+          .sort((a, b) => (b[1].x.createdAt?.seconds || 0) - (a[1].x.createdAt?.seconds || 0))
+          .map(([key, g]) => {
+            const title = splitTitle(g.x.text || "", g.x.title).title || plainText(g.x.text || "", { oneLine: true }).slice(0, 60);
+            const date = g.x.createdAt?.toDate?.().toLocaleDateString("he-IL") || "";
+            return `<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)">
+              <span><b>${escapeHtml(title)}</b><br><small>${date} · אצל ${g.refs.length} משתמשות</small></span>
+              <button type="button" class="secondary small danger" data-old="${escapeHtml(key)}">מחיקה</button></div>`;
+          })
+          .join("") || "<p>אין הודעות מערכת שמורות.</p>";
+      }
+      async function deleteOld(keys) {
+        const status = $("old-status");
+        setStatus(status, "מוחקת...");
+        const current = (await getDoc(doc(db, "settings", "announcement"))).data();
+        for (const key of keys) {
+          for (const ref of oldGroups.get(key)?.refs || []) await deleteDoc(ref);
+          // אם זו ההודעה הפעילה, מכבים אותה כדי שלא תופיע שוב
+          if (current?.id === key) {
+            const off = { active: false, enabled: false };
+            await setDoc(doc(db, "settings", "announcement"), off, { merge: true });
+            await setDoc(doc(db, "announcements", "global"), off, { merge: true });
+          }
+        }
+        await loadOld();
+        setStatus(status, "נמחק.", "ok");
+      }
+      const oldFail = () => setStatus($("old-status"), "הפעולה לא הצליחה, נסי שוב.", "error");
+      $("old-load").addEventListener("click", () => loadOld().catch(oldFail));
+      $("old-all").addEventListener("click", async () => {
+        try {
+          await loadOld();
+          if (oldGroups.size && confirm(`למחוק ${oldGroups.size} הודעות מכל המשתמשות?`)) await deleteOld([...oldGroups.keys()]);
+        } catch (_) {
+          oldFail();
+        }
+      });
+      $("old-list").addEventListener("click", (e) => {
+        const key = e.target.closest("[data-old]")?.dataset.old;
+        if (key && confirm("למחוק את ההודעה מכל המשתמשות?")) deleteOld([key]).catch(oldFail);
       });
 
       /* ==================== יומן פעילות ==================== */

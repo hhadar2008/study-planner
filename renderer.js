@@ -20,6 +20,7 @@ import {
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { getPrefs, setPrefs, applyTheme, resolveDark } from "./prefs.js";
+import { renderSections, plainText, splitTitle } from "./msgformat.js";
 import { noteAuthFailure, recentAuthFailures, clearAuthFailures, showLoginTrouble } from "./auth-help.js";
 import { notify, chime, requestNotifPermission, notifPermission } from "./notify.js";
 
@@ -203,7 +204,7 @@ async function loadGlobalAnnouncement(user = auth.currentUser) {
 
     const data = snap.data();
     const msg = String(data.text || data.message || "").trim();
-    const announcementTitle = String(data.title || "הודעת מערכת").trim();
+    const announcementTitle = (splitTitle(msg, data.title).title || "הודעת מערכת").slice(0, 120);
     if (!Boolean(data.active ?? data.enabled) || !msg) return;
 
     const annId = String(
@@ -229,7 +230,7 @@ async function loadGlobalAnnouncement(user = auth.currentUser) {
         <button type="button" class="btn btn-icon btn-sm announcement-close" data-ann-ok aria-label="סגירת ההודעה" title="סגירה">${icon("i-x")}</button>
       </div>
       <h2 class="announcement-title">${escapeHtml(announcementTitle)}</h2>
-      <div class="announcement-richtext">${renderSafeMarkdown(msg)}</div>
+      <div class="announcement-richtext msg-rich">${renderSafeMarkdown(msg)}</div>
       <div class="announcement-actions"><button type="button" class="btn btn-dark btn-sm" data-ann-ok>הבנתי</button></div>
     </article>`;
     banner.classList.remove("hidden");
@@ -1082,7 +1083,7 @@ function renderInbox() {
             ? renderSafeMarkdown(it.text || "")
             : escapeHtml(it.text || "").replace(/\r?\n/g, "<br>");
       const itemTitle = it.type === "announcement" && it.title
-        ? `<div class="inbox-announcement-title">${escapeHtml(it.title)}</div>`
+        ? `<div class="inbox-announcement-title">${escapeHtml(plainText(it.title, { oneLine: true }))}</div>`
         : "";
       const when = new Date(inboxTime(it)).toLocaleString("he-IL", {
         day: "numeric",
@@ -1097,7 +1098,7 @@ function renderInbox() {
           <button class="btn btn-icon btn-sm" data-inbox-del="${escapeHtml(it.id)}" title="מחיקה">${icon("i-trash")}</button>
         </div>
         ${itemTitle}
-        <div class="inbox-text ${it.type === "announcement" ? "inbox-richtext" : ""}">${body}</div>
+        <div class="inbox-text ${it.type === "announcement" ? "inbox-richtext msg-rich" : ""}">${body}</div>
         <div class="inbox-date">${escapeHtml(when)}</div>
       </li>`;
     })
@@ -1477,118 +1478,8 @@ function escapeHtml(str) {
 }
 
 // Markdown מוגבל ובטוח: קודם בורחים מכל HTML, ורק אחר כך מוסיפים תגיות עיצוב משלנו.
-function renderMarkdownInline(value) {
-  return escapeHtml(value)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/__(.+?)__/g, "<strong>$1</strong>")
-    .replace(/~~(.+?)~~/g, "<del>$1</del>")
-    .replace(/\*([^*\n]+)\*/g, "<em>$1</em>")
-    .replace(/(^|[\s(])_([^_\n]+)_/g, "$1<em>$2</em>");
-}
-
-function renderSafeMarkdown(value) {
-  let sourceText = String(value ?? "");
-  // הודעות שהודבקו כשורה אחת: הפרידי אוטומטית בין כותרות מודגשות של סעיפים.
-  if (!sourceText.includes("\n") && !sourceText.includes("\r")) {
-    sourceText = sourceText.replace(/\s+(?=\*\*[^*]{2,80}\*\*\s*[-–—:])/g, "\n- ");
-  }
-  const lines = sourceText.replace(/\r\n?/g, "\n").split("\n");
-  const out = [];
-  let paragraph = [];
-  let listType = "";
-  let inCode = false;
-  let codeLines = [];
-
-  const closeList = () => {
-    if (!listType) return;
-    out.push(`</${listType}>`);
-    listType = "";
-  };
-  const flushParagraph = () => {
-    if (!paragraph.length) return;
-    out.push(`<p>${paragraph.map(renderMarkdownInline).join("<br>")}</p>`);
-    paragraph = [];
-  };
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (/^```/.test(line)) {
-      flushParagraph();
-      closeList();
-      if (inCode) {
-        out.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
-        codeLines = [];
-      }
-      inCode = !inCode;
-      continue;
-    }
-    if (inCode) {
-      codeLines.push(rawLine);
-      continue;
-    }
-    if (!line) {
-      flushParagraph();
-      closeList();
-      continue;
-    }
-    const heading = line.match(/^(#{1,3})\s+(.+)$/);
-    if (heading) {
-      flushParagraph(); closeList();
-      let headingText = heading[2], remainder = "";
-      const end = headingText.search(/[.!?]\s+(?=\S)/);
-      if (end > 0 && end < 90) { remainder = headingText.slice(end + 2); headingText = headingText.slice(0, end + 1); }
-      const level = heading[1].length;
-      out.push(`<h${level}>${renderMarkdownInline(headingText)}</h${level}>`);
-      if (remainder) out.push(`<p>${renderMarkdownInline(remainder)}</p>`);
-      continue;
-    }
-    if (/^(---+|\*\*\*+|___+)$/.test(line)) {
-      flushParagraph(); closeList(); out.push("<hr>"); continue;
-    }
-    const bullet = line.match(/^[-*+]\s+(.+)$/);
-    const numbered = line.match(/^\d+[.)]\s+(.+)$/);
-    if (bullet || numbered) {
-      flushParagraph();
-      const wanted = bullet ? "ul" : "ol";
-      if (listType !== wanted) { closeList(); out.push(`<${wanted}>`); listType = wanted; }
-      out.push(`<li>${renderMarkdownInline((bullet || numbered)[1])}</li>`);
-      continue;
-    }
-    const quote = line.match(/^>\s?(.*)$/);
-    if (quote) {
-      flushParagraph(); closeList();
-      out.push(`<blockquote>${renderMarkdownInline(quote[1])}</blockquote>`);
-      continue;
-    }
-    closeList();
-    paragraph.push(rawLine);
-  }
-  flushParagraph();
-  closeList();
-  if (inCode) out.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
-  return out.join("");
-}
-
-function plainTextForNotification(value) {
-  return String(value ?? "")
-    .replace(/```[\s\S]*?```/g, (m) => m.replace(/^```[^\n]*\n?/, "").replace(/```$/, ""))
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-    .replace(/^\s*>\s?/gm, "")
-    .replace(/^\s*[-*+]\s+/gm, "• ")
-    .replace(/^\s*\d+[.)]\s+/gm, "• ")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/\*\*(.*?)\*\*/g, "$1")
-    .replace(/__(.*?)__/g, "$1")
-    .replace(/~~(.*?)~~/g, "$1")
-    .replace(/\*([^*]+)\*/g, "$1")
-    .replace(/<[^>]*>/g, "")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
+const renderSafeMarkdown = (value) => renderSections(value);
+const plainTextForNotification = (value) => plainText(value);
 
 function getDayRecord(dateKey) {
   if (!appData.days[dateKey]) appData.days[dateKey] = { tasks: [] };

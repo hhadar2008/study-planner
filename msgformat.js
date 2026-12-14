@@ -70,7 +70,11 @@ function inlineText(raw) {
 
 /* ---------- חלוקה לבלוקים ---------- */
 function blocks(text) {
-  const lines = String(text ?? "")
+  let src = String(text ?? "");
+  if (!/[\r\n]/.test(src) && /(##|•)/.test(src)) {
+    src = src.replace(/\s+(?=#{1,3}\s)/g, "\n\n").replace(/\s+(?=[-•]\s)/g, "\n");
+  }
+  const lines = src
     .slice(0, MAX_LEN)
     .replace(/\r\n?/g, "\n")
     .replace(/\t/g, "  ")
@@ -93,6 +97,9 @@ function blocks(text) {
     } else if (line.trim().startsWith("#") && (m = line.match(RE.heading))) {
       flush();
       out.push({ type: "h", level: m[1].length, text: m[2] });
+    } else if ((m = line.match(/^([^\p{L}\p{N}*]*)\*([^*]+)\*:?\s*$/u))) {
+      flush();
+      out.push({ type: "h", level: 2, text: m[1] + m[2] });
     } else if ((m = line.match(RE.ul))) {
       if (cur?.type !== "ul") flush(), (cur = { type: "ul", items: [] });
       cur.items.push(m[1]);
@@ -116,9 +123,7 @@ function blocks(text) {
 const withBreaks = (s) => s.split("\n").map(inline).join("<br>");
 
 /** Markdown → HTML בטוח (מחרוזת) */
-export function renderMessage(text) {
-  return blocks(text)
-    .map((b) => {
+const renderBlock = (b) => {
       switch (b.type) {
         case "hr":
           return "<hr>";
@@ -137,8 +142,29 @@ export function renderMessage(text) {
         default:
           return `<p dir="auto">${withBreaks(b.lines.join("\n"))}</p>`;
       }
-    })
-    .join("");
+};
+
+export const renderMessage = (text) => blocks(text).map(renderBlock).join("");
+
+/** כמו renderMessage, אבל כל כותרת פותחת כרטיס. כותרת ראשית (#) בהתחלה מוצגת בנפרד ולכן מדולגת */
+export function renderSections(text) {
+  let list = blocks(text);
+  if (list[0]?.type === "h" && list[0].level === 1) list = list.slice(1);
+  let html = "";
+  let open = false;
+  for (const b of list) {
+    if (open && (b.type === "h" || b.type === "hr")) {
+      html += "</section>";
+      open = false;
+    }
+    if (b.type === "hr") continue;
+    if (b.type === "h") {
+      html += '<section class="msg-sec">';
+      open = true;
+    }
+    html += renderBlock(b);
+  }
+  return open ? `${html}</section>` : html;
 }
 
 /* ---------- טקסט נקי (התראות, תצוגות מקדימות, ייצוא) ---------- */
