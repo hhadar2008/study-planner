@@ -479,7 +479,7 @@
         <!-- משתמשות -->
         <section data-page="users" id="page-users" role="tabpanel" aria-labelledby="tab-users" class="hidden">
         <div class="card">
-          <h3><svg class="ic"><use href="#i-users"/></svg> משתמשות רשומות</h3>
+          <h3><svg class="ic"><use href="#i-users"/></svg> משתמשות רשומות (Google)</h3>
           <div class="toolbar">
             <div class="field grow">
               <label for="user-search">חיפוש לפי שם או אימייל</label>
@@ -1296,7 +1296,7 @@
       });
 
       /* ==================== טבלת משתמשות ==================== */
-      function userSeen(u) { return parseDate(u.lastSeen) || parseDate(u.lastSync) || parseDate(u.createdAt); }
+      function userSeen(u) { return parseDate(u.lastSeen); }
       function userHasData(u) { return u.lastSync != null || u.points != null || u.tasksTotal != null; }
 
       // סטטוס פעילות לפי כניסה אחרונה:

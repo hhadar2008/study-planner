@@ -903,7 +903,7 @@ input[type="number"]:focus {
   transform: translateY(-1px);
 }
 .cat-chip.active {
-  color: color-mix(in srgb, var(--c) 45%, var(--text));
+  color: var(--c);
   background: var(--c-soft);
   border-color: transparent;
 }
@@ -999,7 +999,7 @@ input[type="number"]:focus {
   height: 36px;
   border-radius: var(--r-sm);
   background: var(--c-soft);
-  color: color-mix(in srgb, var(--c) 45%, var(--text));
+  color: var(--c);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -1027,7 +1027,7 @@ input[type="number"]:focus {
   white-space: nowrap;
 }
 .task-meta .tag {
-  color: color-mix(in srgb, var(--c) 45%, var(--text));
+  color: var(--c);
   font-weight: 600;
 }
 .completed-text {
@@ -2369,7 +2369,7 @@ body.dark .announcement-card {
   font-family: var(--font-display);
   font-size: calc(34px * var(--fs, 1));
   line-height: 1.1;
-  color: color-mix(in srgb, var(--c) 45%, var(--text));
+  color: var(--c);
 }
 .ws-num em {
   font-style: normal;
@@ -2467,7 +2467,7 @@ body.dark .announcement-card {
   font-weight: 500;
 }
 .wc-name .ic {
-  color: color-mix(in srgb, var(--c) 45%, var(--text));
+  color: var(--c);
 }
 .wc-num {
   font-size: calc(13px * var(--fs, 1));
@@ -2757,8 +2757,8 @@ body.dark .announcement-card {
 .task-card.tone-6 { --c: #ea6a2a; }
 .task-card.tone-7 { --c: #4f46e5; }
 .task-card[class*="tone-"] {
-  --c-soft: color-mix(in srgb, var(--c) 40%, var(--surface));
-  --c-tint: color-mix(in srgb, var(--c) 22%, var(--surface));
+  --c-soft: color-mix(in srgb, var(--c) 18%, var(--surface));
+  --c-tint: color-mix(in srgb, var(--c) 9%, var(--surface));
   border-color: color-mix(in srgb, var(--c) 24%, transparent);
 }
 
@@ -4928,14 +4928,14 @@ html.dark { --accent-ink: var(--accent-d); }
 :root[data-accent="blush"]    { --accent: #f4bfd2; --accent-soft: #fceaf1; --accent-d: #f4bfd2; --accent-ink: #a83b66; --accent-text: #3a2430; }
 
 /* כרטיסי משימות בגוונים רכים */
-.task-card.tone-0 { --c: #9cc6ee; }
-.task-card.tone-1 { --c: #c3b1ee; }
-.task-card.tone-2 { --c: #f5cf95; }
-.task-card.tone-3 { --c: #a3dcc2; }
-.task-card.tone-4 { --c: #f4b3cb; }
-.task-card.tone-5 { --c: #a3dde2; }
-.task-card.tone-6 { --c: #f8c0a6; }
-.task-card.tone-7 { --c: #b7bcf4; }
+.task-card.tone-0 { --c: #7aa6e0; }
+.task-card.tone-1 { --c: #a38be0; }
+.task-card.tone-2 { --c: #e0a85a; }
+.task-card.tone-3 { --c: #5cb893; }
+.task-card.tone-4 { --c: #e585a8; }
+.task-card.tone-5 { --c: #55b8c2; }
+.task-card.tone-6 { --c: #ee9a72; }
+.task-card.tone-7 { --c: #8f95e8; }
 
 
 /* ==================== כרטיסי החברות: ארוכים, עם בחירת יום ומשימות ==================== */
@@ -4974,7 +4974,7 @@ html.dark { --accent-ink: var(--accent-d); }
   gap: 8px;
 }
 .mt {
-  --c: #9cc6ee;
+  --c: #7aa6e0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -4985,8 +4985,8 @@ html.dark { --accent-ink: var(--accent-d); }
   border-inline-start: 5px solid var(--c);
   color: var(--text);
 }
-.mt.tone-0 { --c: #9cc6ee; } .mt.tone-1 { --c: #c3b1ee; } .mt.tone-2 { --c: #f5cf95; } .mt.tone-3 { --c: #a3dcc2; }
-.mt.tone-4 { --c: #f4b3cb; } .mt.tone-5 { --c: #a3dde2; } .mt.tone-6 { --c: #f8c0a6; } .mt.tone-7 { --c: #b7bcf4; }
+.mt.tone-0 { --c: #7aa6e0; } .mt.tone-1 { --c: #a38be0; } .mt.tone-2 { --c: #e0a85a; } .mt.tone-3 { --c: #5cb893; }
+.mt.tone-4 { --c: #e585a8; } .mt.tone-5 { --c: #55b8c2; } .mt.tone-6 { --c: #ee9a72; } .mt.tone-7 { --c: #8f95e8; }
 .mt-title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .mt-pct { font-size: calc(12px * var(--fs)); color: var(--text-muted); }
 /* עיגול הסטטוס: ירוק = הושלמה, כתום = בתהליך, לבן = עדיין לא */
@@ -5010,17 +5010,3 @@ html.dark { --accent-ink: var(--accent-d); }
   transform: rotate(45deg);
 }
 .mt.is-done .mt-title { text-decoration: none; }
-
-/* ---------- קבוצות: כרטיסי חברות מוארכים ---------- */
-.members-grid { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); align-items: start; }
-.member-card { min-height: 560px; }
-.member-card .member-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 14px; }
-.mt-list { grid-template-columns: 1fr; gap: 10px; }
-.mt { padding: 14px; background: color-mix(in srgb, var(--c) 35%, var(--surface)); }
-.mt.is-part .mt-dot { background: #fbdcab; border-color: #efc27c; }
-.mt.is-done .mt-dot { background: #b5e6d0; border-color: #86cdae; }
-.mt.is-done .mt-dot::after { border-color: #1f5c43; }
-
-.btn-delete-team { background: #fbdde0; border-color: #f2b8bf; color: #8f2733; font-weight: 700; }
-.chat-file { display: flex; align-items: center; gap: 8px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: start; }
-.chat-file span { text-decoration: underline; overflow-wrap: anywhere; }

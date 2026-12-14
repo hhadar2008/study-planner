@@ -92,6 +92,12 @@ const ACCENTS = [
   ["peach", "אפרסק", "#f8cdb8"],
   ["sky", "תכלת", "#b9d8f5"],
   ["blush", "ורוד", "#f4bfd2"],
+  ["black", "שחור", "#17181c"],
+  ["navy", "כחול לילה", "#1f3a5f"],
+  ["sage", "ירוק מרווה", "#3d6b56"],
+  ["plum", "שזיף", "#6b3b6f"],
+  ["clay", "חמרה", "#9c4f2e"],
+  ["slate", "אפור-כחלחל", "#475569"],
 ];
 function seg(pref, cur, opts) {
   return `<div class="seg seg-wrap" role="radiogroup">

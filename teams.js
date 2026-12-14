@@ -554,12 +554,6 @@ async function loadTeams() {
       }
     }
     await recoverOwnedTeams();
-    // שומרים את השם גם לקבוצות שנוצרו לפני בדיקת הכפילות
-    for (const id of teamIds) {
-      if (teams[id]?.ownerUid === user.uid && teams[id]?.name) {
-        setDoc(nameRef(teams[id].name), { teamId: id, ownerUid: user.uid }).catch(() => {});
-      }
-    }
     if (!teamIds.includes(activeTeam)) activeTeam = teamIds[0] || null;
   } catch (err) {
     console.warn("Load teams failed:", err);
@@ -588,12 +582,6 @@ onAuthStateChanged(auth, (u) => {
 });
 
 /* ==================== פעולות ==================== */
-// שם קבוצה ייחודי: מסמך אחד לכל שם, והחוקים לא מאפשרים לדרוס אותו
-function nameRef(name) {
-  const key = String(name).trim().replace(/\s+/g, " ").toLowerCase().replaceAll("/", "∕");
-  return doc(db, "teamNames", `n:${key}`);
-}
-
 async function createTeam(name) {
   name = name.trim().slice(0, 40);
   if (!name) return toast("כתבי שם לקבוצה", "i-lock");
@@ -603,7 +591,6 @@ async function createTeam(name) {
     const teamRef = doc(collection(db, "teams"));
     try {
       const batch = writeBatch(db);
-      batch.set(nameRef(name), { teamId: teamRef.id, ownerUid: user.uid });
       batch.set(teamRef, {
         name,
         ownerUid: user.uid,
@@ -637,8 +624,6 @@ async function createTeam(name) {
     }
   }
   console.warn("Create team failed:", lastErr);
-  const taken = await getDoc(nameRef(name)).then((d) => d.exists()).catch(() => false);
-  if (taken) return toast("כבר יש קבוצה בשם הזה, בחרי שם אחר", "i-lock");
   toast("לא הצלחנו ליצור את הקבוצה, נסי שוב", "i-lock");
 }
 
@@ -701,11 +686,6 @@ async function leaveTeam(id) {
     if (isOwner) {
       // קודם מוחקים את הצ'אט (במנות), אחר כך את החברות ואת הקבוצה
       const chat = await getDocs(collection(db, "teams", id, "chat"));
-      for (const c of chat.docs) {
-        for (let n = 0; n < (c.data().file?.chunks || 0); n++) {
-          await writeBatch(db).delete(doc(c.ref, "chunks", String(n))).commit().catch(() => {});
-        }
-      }
       for (let i = 0; i < chat.docs.length; i += 400) {
         const b = writeBatch(db);
         chat.docs.slice(i, i + 400).forEach((d) => b.delete(d.ref));
@@ -718,11 +698,6 @@ async function leaveTeam(id) {
       batch.delete(doc(db, "teams", id, "room", "timer"));
       batch.delete(doc(db, "teams", id));
       await batch.commit();
-      // משחררים את השם (בנפרד, כדי שלא יכשיל את המחיקה)
-      try {
-        const n = await getDoc(nameRef(t.name));
-        if (n.data()?.teamId === id) await writeBatch(db).delete(n.ref).commit();
-      } catch (_) {}
     } else {
       const batch = writeBatch(db);
       batch.delete(doc(db, "teams", id, "members", user.uid));
@@ -832,10 +807,6 @@ function memberCard(teamId, m, rank, isOwnerView) {
       <div class="member-name"><strong>${esc(m.name || "חברה")}</strong>${me ? ' <span class="subtitle">(את)</span>' : ""}${live ? ' <span class="live-badge">● שידור חי</span>' : ""}${studyingBadge}</div>
       ${watchBtn}${removeBtn}
     </div>
-    <div class="member-tasks">
-      <div class="member-tasks-head"><b>המשימות שלה ב${esc(dayName(dayKey))}</b>${sel ? `<span class="subtitle">${sel.done}/${sel.total} הושלמו</span>` : ""}</div>
-      ${tasksHtml}
-    </div>
     <div class="member-stats">
       <div><b>${(m.pointsWeek || 0).toLocaleString("he-IL")}</b><span>נקודות השבוע</span></div>
       <div><b>${(m.points || 0).toLocaleString("he-IL")}</b><span>נקודות סה״כ</span></div>
@@ -843,6 +814,10 @@ function memberCard(teamId, m, rank, isOwnerView) {
       <div><b>${fmtMin(m.focusWeekMin)}</b><span>מיקוד השבוע</span></div>
       <div><b>${today.done}/${today.total}</b><span>משימות היום</span></div>
       <div><b>${weekDone}</b><span>משימות השבוע</span></div>
+    </div>
+    <div class="member-tasks">
+      <div class="member-tasks-head"><b>המשימות שלה ב${esc(dayName(dayKey))}</b>${sel ? `<span class="subtitle">${sel.done}/${sel.total} הושלמו</span>` : ""}</div>
+      ${tasksHtml}
     </div>
   </article>`;
 }
@@ -907,7 +882,7 @@ function teamView() {
       </div>
       <div class="team-head-actions">
         <button class="btn btn-ghost btn-sm" id="btnStartShare"><svg class="ic"><use href="#i-screen" /></svg> ${window.__live?.isHosting() ? "את משדרת כעת" : "שיתוף מסך לקבוצה"}</button>
-        <button class="btn btn-ghost btn-sm ${isOwnerView ? "btn-delete-team" : ""}" id="btnLeaveTeam">${isOwnerView ? "מחיקת הקבוצה" : "עזיבת הקבוצה"}</button>
+        <button class="btn btn-ghost btn-sm" id="btnLeaveTeam">${isOwnerView ? "מחיקת הקבוצה" : "עזיבת הקבוצה"}</button>
       </div>
     </div>
     <div class="team-invite">

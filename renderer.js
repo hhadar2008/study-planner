@@ -555,32 +555,24 @@ async function registerUser(user) {
       localStorage.getItem("sp_pending_signup_name") ||
       "";
   } catch (_) {}
-  const resolvedName = (user.displayName || pendingName || "").trim();
-  const regKey = "sp_user_registered_" + user.uid;
-  const regNameKey = "sp_user_registered_name_" + user.uid;
-  if (
-    sessionStorage.getItem(regKey) === "1" &&
-    sessionStorage.getItem(regNameKey) === resolvedName
-  ) {
-    return;
-  }
+  if (!pendingName && sessionStorage.getItem("sp_user_registered") === user.uid) return;
   try {
     const ref = doc(db, "users", user.uid);
     const snap = await getDoc(ref);
+    const existing = snap.exists() ? snap.data() : {};
+    const resolvedName = (pendingName || user.displayName || existing.name || "").trim();
     const data = {
-      email: user.email || "",
-      photoURL: user.photoURL || "",
+      name: resolvedName,
+      email: user.email || existing.email || "",
+      photoURL: user.photoURL || existing.photoURL || "",
       lastSeen: serverTimestamp(),
     };
-    if (resolvedName || !snap.exists()) data.name = resolvedName;
     if (!snap.exists()) data.createdAt = serverTimestamp();
     await setDoc(ref, data, { merge: true });
-    sessionStorage.setItem(regKey, "1");
-    sessionStorage.setItem(regNameKey, resolvedName);
-    if (resolvedName) {
+    sessionStorage.setItem("sp_user_registered", user.uid);
+    if (pendingName) {
       try {
         localStorage.removeItem("sp_pending_name_" + user.uid);
-        localStorage.removeItem("sp_pending_signup_name");
       } catch (_) {}
     }
   } catch (err) {
@@ -961,8 +953,6 @@ async function syncToCloud() {
       userRef,
       {
         ...cleanForFirestore({
-          email: user.email || "",
-          ...(user.displayName ? { name: user.displayName } : {}),
           points: appData.points,
           pointsByDay: appData.pointsByDay || {},
           focus: appData.focus || {},

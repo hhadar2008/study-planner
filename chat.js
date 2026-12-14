@@ -11,9 +11,6 @@ import {
   limitToLast,
   serverTimestamp,
   runTransaction,
-  getDoc,
-  setDoc,
-  Bytes,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { notify, dndActive } from "./notify.js";
 
@@ -32,8 +29,6 @@ const toast = (t, ic = "i-msg") => window.__sp?.showToast?.(t, ic);
 const T = () => window.__teams;
 
 const MAX_LEN = 500;
-const MAX_FILE = 5 * 1024 * 1024; // 5MB
-const CHUNK = 700 * 1024; // מסמך ב-Firestore מוגבל ל-1MB, לכן מפצלים
 const KEEP = 150; // כמה הודעות אחרונות נטענות
 const READ_KEY = "sp_chat_read_";
 
@@ -200,8 +195,6 @@ function mount() {
     </div>
     <div class="chat-list" id="chatList" role="log" aria-live="polite" aria-label="הודעות"></div>
     <form class="chat-form" id="chatForm">
-      <input type="file" id="chatFile" hidden />
-      <button class="btn btn-ghost" type="button" id="chatAttach" aria-label="צירוף קובץ" title="צירוף קובץ (עד 5MB)">📎</button>
       <textarea id="chatInput" class="chat-input" rows="1" maxlength="${MAX_LEN}" placeholder="כתבי הודעה… (Enter לשליחה, Shift+Enter לשורה חדשה)" aria-label="הודעה חדשה"></textarea>
       <button class="btn btn-dark" type="submit" aria-label="שליחה"><svg class="ic"><use href="#i-send"/></svg></button>
     </form>
@@ -249,7 +242,7 @@ function renderMessages(forceBottom = false) {
               : "";
           return `${sep}<div class="chat-msg ${mine ? "mine" : ""} ${grouped ? "grouped" : ""}">
             ${!mine && !grouped ? `<span class="chat-name">${esc(m.name || "חברה")}</span>` : ""}
-            <div class="chat-bubble">${m.file ? `<button type="button" class="chat-file" data-file="${esc(m.id)}" title="הורדה">📎 <span>${esc(m.file.name)}</span><small>${fmtSize(m.file.size)}</small></button>` : `<span class="chat-text">${esc(m.text)}</span>`}
+            <div class="chat-bubble"><span class="chat-text">${esc(m.text)}</span>
               <span class="chat-meta">${m.pending ? "שולחת…" : time}${del}</span></div>
           </div>`;
         })
@@ -279,73 +272,6 @@ async function send() {
     toast("ההודעה לא נשלחה. ודאי שכללי Firestore עודכנו", "i-lock");
   }
 }
-
-const fmtSize = (n) => (n < 1048576 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
-const chunkRef = (teamId, msgId, i) => doc(db, "teams", teamId, "chat", msgId, "chunks", String(i));
-
-async function sendFile(file) {
-  const teamId = mountedTeam;
-  if (!file || !teamId || !user) return;
-  if (!file.size) return toast("הקובץ ריק", "i-lock");
-  if (file.size > MAX_FILE) return toast("הקובץ גדול מדי. אפשר עד 5MB", "i-lock");
-  const btn = $("chatAttach");
-  if (btn) btn.disabled = true;
-  toast("מעלה את הקובץ…", "i-msg");
-  try {
-    const msg = doc(collection(db, "teams", teamId, "chat"));
-    const data = new Uint8Array(await file.arrayBuffer());
-    const chunks = Math.ceil(data.length / CHUNK);
-    for (let i = 0; i < chunks; i++) {
-      await setDoc(chunkRef(teamId, msg.id, i), {
-        uid: user.uid,
-        data: Bytes.fromUint8Array(data.subarray(i * CHUNK, (i + 1) * CHUNK)),
-      });
-    }
-    const name = file.name.slice(-150);
-    await setDoc(msg, {
-      uid: user.uid,
-      name: T().myName() || "חברה",
-      text: `📎 ${name}`,
-      file: { name, size: file.size, chunks },
-      createdAt: serverTimestamp(),
-    });
-  } catch (err) {
-    console.warn("File send failed:", err);
-    toast("הקובץ לא נשלח. ודאי שכללי Firestore עודכנו", "i-lock");
-  } finally {
-    if ($("chatAttach")) $("chatAttach").disabled = false;
-  }
-}
-
-async function downloadFile(teamId, m) {
-  try {
-    const parts = [];
-    for (let i = 0; i < m.file.chunks; i++) {
-      const snap = await getDoc(chunkRef(teamId, m.id, i));
-      parts.push(snap.data().data.toUint8Array());
-    }
-    // תמיד כהורדה ולא לתצוגה, כדי שקובץ לא ירוץ בתוך האתר
-    const url = URL.createObjectURL(new Blob(parts, { type: "application/octet-stream" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: m.file.name });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-  } catch (err) {
-    console.warn("File download failed:", err);
-    toast("ההורדה לא הצליחה", "i-lock");
-  }
-}
-
-document.addEventListener("change", (e) => {
-  if (e.target?.id !== "chatFile") return;
-  sendFile(e.target.files[0]);
-  e.target.value = "";
-});
-document.addEventListener("click", (e) => {
-  if (e.target.closest?.("#chatAttach")) return $("chatFile")?.click();
-  const f = e.target.closest?.("[data-file]");
-  const m = f && (msgs[mountedTeam] || []).find((x) => x.id === f.dataset.file);
-  if (m) downloadFile(mountedTeam, m);
-});
 
 function autosize(el) {
   if (!el) return;
@@ -386,8 +312,6 @@ document.addEventListener("click", async (e) => {
   }
   confirmDel = null;
   try {
-    const m = (msgs[mountedTeam] || []).find((x) => x.id === id);
-    for (let i = 0; i < (m?.file?.chunks || 0); i++) await deleteDoc(chunkRef(mountedTeam, id, i)).catch(() => {});
     await deleteDoc(doc(db, "teams", mountedTeam, "chat", id));
   } catch (err) {
     console.warn("Chat delete failed:", err);
