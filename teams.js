@@ -57,6 +57,7 @@ let rooms = {}; // teamId -> חדר לימוד משותף (teams/{id}/room/timer
 const extraUnsubs = {}; // teamId -> [מאזינים למסמך הקבוצה ולחדר]
 const roomInit = {};
 let editingGoal = false;
+let spaceDay = null; // היום שמוצג בכרטיסי החברות (null = היום)
 let goalDraft = null;
 const PRESENCE_STALE = 5 * 60000;
 
@@ -88,6 +89,32 @@ function dayLabel(key) {
   });
 }
 
+function dayKeys() {
+  const out = [];
+  const today = new Date();
+  for (let i = 0; i < 7; i++) {
+    const dt = new Date(today);
+    dt.setDate(today.getDate() - i);
+    out.push(sp().formatDateKey(dt));
+  }
+  return out;
+}
+function dayName(k) {
+  const keys = dayKeys();
+  if (k === keys[0]) return "היום";
+  if (k === keys[1]) return "אתמול";
+  return dayLabel(k);
+}
+function dayPicker() {
+  const cur = spaceDay && dayKeys().includes(spaceDay) ? spaceDay : dayKeys()[0];
+  return `<div class="day-picker" role="group" aria-label="בחירת יום">
+    <span class="subtitle">איזה יום להציג?</span>
+    ${dayKeys()
+      .map((k) => `<button type="button" class="day-chip ${k === cur ? "active" : ""}" data-space-day="${esc(k)}" aria-pressed="${k === cur}">${esc(dayName(k))}</button>`)
+      .join("")}
+  </div>`;
+}
+
 function fmtMin(m) {
   m = Number(m) || 0;
   if (m < 60) return `${m} דק׳`;
@@ -113,18 +140,20 @@ function buildStats() {
       k,
       total: tasks.length,
       done: done.length,
+      // כל המשימות של היום עם סטטוס וצבע (t=כותרת, d=הושלמה, p=אחוז, c=גוון)
+      tasks: share
+        ? tasks.slice(0, 25).map((t, idx) => ({
+            t: String(t.title || "").slice(0, 60),
+            d: s.calculateTaskProgress(t) === 100,
+            p: s.calculateTaskProgress(t),
+            c: Number.isInteger(t.tone) ? t.tone % 8 : idx % 8,
+          }))
+        : [],
       titles: share
         ? done.slice(0, 12).map((t) => String(t.title || "").slice(0, 60))
         : [],
     });
   }
-  // כל המשימות של היום עם סטטוס (לחלל המשותף של הקבוצה)
-  const todayTasks = share
-    ? (d.days[days[0].k]?.tasks || []).slice(0, 25).map((t) => {
-        const p = s.calculateTaskProgress(t);
-        return { t: String(t.title || "").slice(0, 60), d: p === 100, p };
-      })
-    : [];
   const focusWeekMin = days.reduce(
     (a, x) => a + Math.round((d.focus?.[x.k] || 0) / 60),
     0,
@@ -139,7 +168,6 @@ function buildStats() {
     streak: s.calcStreak(),
     focusWeekMin,
     days,
-    todayTasks,
     shareTasks: share,
   };
 }
@@ -735,68 +763,34 @@ function avatar(m) {
   return `<span class="member-avatar member-avatar-letter">${esc((m.name || "?").slice(0, 1))}</span>`;
 }
 
-/* ==================== החלל המשותף: המשימות של כל החברות וסטטוס ==================== */
-function spaceView(list) {
-  const cards = list
-    .map((m) => {
-      const me = m.uid === user.uid;
-      const today = (Array.isArray(m.days) ? m.days : [])[0] || { done: 0, total: 0, titles: [] };
-      let body;
-      if (m.shareTasks === false) {
-        body = `<p class="subtitle">${today.done}/${today.total} משימות הושלמו. החברה בחרה לא להציג שמות משימות.</p>`;
-      } else {
-        // חברה שעוד לא עדכנה: מציגים לפחות את מה שהושלם
-        const tasks = Array.isArray(m.todayTasks)
-          ? m.todayTasks
-          : (today.titles || []).map((t) => ({ t, d: true, p: 100 }));
-        body = tasks.length
-          ? `<ul class="space-tasks">${tasks
-              .map(
-                (x) =>
-                  `<li class="space-task ${x.d ? "is-done" : ""}">
-                    <span class="task-dot" role="img" aria-label="${x.d ? "הושלמה" : "עדיין לא"}"></span>
-                    <span class="space-task-title">${esc(x.t)}</span>
-                    ${!x.d && x.p > 0 ? `<span class="space-task-pct">${x.p}%</span>` : ""}
-                  </li>`,
-              )
-              .join("")}</ul>`
-          : '<p class="subtitle">אין משימות להיום.</p>';
-      }
-      const total = Array.isArray(m.todayTasks) ? m.todayTasks.length : today.total;
-      const done = Array.isArray(m.todayTasks) ? m.todayTasks.filter((x) => x.d).length : today.done;
-      return `<article class="space-card ${me ? "is-me" : ""}">
-        <div class="space-card-head">
-          ${avatar(m)}
-          <strong>${esc(m.name || "חברה")}</strong>${me ? ' <span class="subtitle">(את)</span>' : ""}
-          ${isStudying(m) ? '<span class="study-badge">● לומדת עכשיו</span>' : ""}
-          <span class="space-count">${done}/${total}</span>
-        </div>
-        ${body}
-      </article>`;
-    })
-    .join("");
-  return `<section class="panel team-box space-box">
-    <div class="team-head"><h3>החלל המשותף</h3>
-      <span class="subtitle">המשימות של היום של כולן. <span class="task-dot is-done inline"></span> הושלמה &nbsp;<span class="task-dot inline"></span> עדיין לא</span></div>
-    <div class="space-grid">${cards || '<p class="subtitle">טוענות את החברות…</p>'}</div>
-  </section>`;
-}
-
 function memberCard(teamId, m, rank, isOwnerView) {
   const me = m.uid === user.uid;
   const days = Array.isArray(m.days) ? m.days : [];
   const today = days[0] || { done: 0, total: 0 };
   const weekDone = days.reduce((a, x) => a + (x.done || 0), 0);
   const key = `${teamId}:${m.uid}`;
-  const detail = days
-    .filter((x) => x.done > 0)
-    .map((x) => {
-      const items = x.titles?.length
-        ? `<ul>${x.titles.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`
-        : `<p class="subtitle">${x.done} משימות הושלמו</p>`;
-      return `<div class="member-day"><b>${esc(dayLabel(x.k))}</b> <span class="subtitle">(${x.done}/${x.total})</span>${items}</div>`;
-    })
-    .join("");
+  const dayKey = spaceDay && dayKeys().includes(spaceDay) ? spaceDay : dayKeys()[0];
+  const sel = days.find((x) => x.k === dayKey);
+  let tasksHtml;
+  if (m.shareTasks === false) {
+    tasksHtml = `<p class="subtitle">${sel ? `${sel.done}/${sel.total} משימות הושלמו. ` : ""}החברה בחרה לא להציג שמות משימות.</p>`;
+  } else if (!sel) {
+    tasksHtml = '<p class="subtitle">אין נתונים ליום הזה.</p>';
+  } else {
+    // חברה שעוד לא עדכנה את האתר: מציגים לפחות את מה שהושלם
+    const list = Array.isArray(sel.tasks) ? sel.tasks : (sel.titles || []).map((t, i) => ({ t, d: true, p: 100, c: i % 8 }));
+    tasksHtml = list.length
+      ? `<ul class="mt-list">${list
+          .map(
+            (x) => `<li class="mt tone-${Number(x.c) || 0} ${x.d ? "is-done" : x.p > 0 ? "is-part" : ""}">
+              <span class="mt-dot" role="img" aria-label="${x.d ? "הושלמה" : x.p > 0 ? "בתהליך" : "עדיין לא"}"></span>
+              <span class="mt-title">${esc(x.t)}</span>
+              ${!x.d && x.p > 0 ? `<span class="mt-pct">${x.p}%</span>` : ""}
+            </li>`,
+          )
+          .join("")}</ul>`
+      : '<p class="subtitle">אין משימות ליום הזה.</p>';
+  }
   const live = !me && window.__live?.isLive(teamId, m.uid);
   const watchBtn = live
     ? `<button class="btn btn-dark btn-sm" data-watch="${esc(m.uid)}" data-name="${esc(m.name || "")}">צפייה בשידור</button>`
@@ -821,10 +815,10 @@ function memberCard(teamId, m, rank, isOwnerView) {
       <div><b>${today.done}/${today.total}</b><span>משימות היום</span></div>
       <div><b>${weekDone}</b><span>משימות השבוע</span></div>
     </div>
-    <details class="member-details" data-key="${esc(key)}" ${openCards.has(key) ? "open" : ""}>
-      <summary>מה הושלם בשבוע האחרון</summary>
-      ${detail || '<p class="subtitle">עדיין לא הושלמו משימות השבוע.</p>'}
-    </details>
+    <div class="member-tasks">
+      <div class="member-tasks-head"><b>המשימות שלה ב${esc(dayName(dayKey))}</b>${sel ? `<span class="subtitle">${sel.done}/${sel.total} הושלמו</span>` : ""}</div>
+      ${tasksHtml}
+    </div>
   </article>`;
 }
 
@@ -904,7 +898,7 @@ function teamView() {
   </section>
   ${roomView()}
   ${goalView()}
-  ${spaceView(list)}
+  ${dayPicker()}
   <section class="members-grid">
     ${list.map((m, i) => memberCard(activeTeam, m, i + 1, isOwnerView)).join("") || '<p class="subtitle">טוענות את החברות…</p>'}
   </section>
@@ -930,6 +924,7 @@ function renderSignature() {
     teamIds.map((id) => [teams[id]?.name, teams[id]?.weeklyGoal, members[id], rooms[id]]),
     [...openCards],
     editingGoal,
+    spaceDay,
     Boolean(sp()?.timer?.running()),
   ]);
 }
@@ -969,6 +964,11 @@ document.addEventListener("click", (e) => {
   if (!root || !root.contains(e.target)) return;
   const el = e.target.closest("button");
   if (!el) return;
+  if (el.dataset.spaceDay) {
+    spaceDay = el.dataset.spaceDay;
+    lastRenderSig = "";
+    return render();
+  }
   const val = (id) => $(id)?.value || "";
   switch (el.id) {
     case "btnTeamsLogin":
