@@ -91,11 +91,12 @@ function dayLabel(key) {
 
 function dayKeys() {
   const out = [];
+  const fmt = sp()?.formatDateKey;
   const today = new Date();
   for (let i = 0; i < 7; i++) {
     const dt = new Date(today);
     dt.setDate(today.getDate() - i);
-    out.push(sp().formatDateKey(dt));
+    out.push(fmt ? fmt(dt) : dt.toISOString().slice(0, 10));
   }
   return out;
 }
@@ -126,16 +127,17 @@ function fmtMin(m) {
 /* ==================== כרטיס ההישגים שלי ==================== */
 function buildStats() {
   const s = sp();
-  const d = s.getData();
+  const d = s?.getData?.() || {};
   const share = shareTasks();
   const today = new Date();
   const days = [];
+  const prog = (t) => (s?.calculateTaskProgress ? s.calculateTaskProgress(t) : 0);
   for (let i = 0; i < 7; i++) {
     const dt = new Date(today);
     dt.setDate(today.getDate() - i);
-    const k = s.formatDateKey(dt);
-    const tasks = d.days[k]?.tasks || [];
-    const done = tasks.filter((t) => s.calculateTaskProgress(t) === 100);
+    const k = s?.formatDateKey ? s.formatDateKey(dt) : dt.toISOString().slice(0, 10);
+    const tasks = d.days?.[k]?.tasks || [];
+    const done = tasks.filter((t) => prog(t) === 100);
     days.push({
       k,
       total: tasks.length,
@@ -144,8 +146,8 @@ function buildStats() {
       tasks: share
         ? tasks.slice(0, 25).map((t, idx) => ({
             t: String(t.title || "").slice(0, 60),
-            d: s.calculateTaskProgress(t) === 100,
-            p: s.calculateTaskProgress(t),
+            d: prog(t) === 100,
+            p: prog(t),
             c: Number.isInteger(t.tone) ? t.tone % 8 : idx % 8,
           }))
         : [],
@@ -165,7 +167,7 @@ function buildStats() {
     photoURL: user.photoURL || "",
     points: d.points || 0,
     pointsWeek,
-    streak: s.calcStreak(),
+    streak: s?.calcStreak ? s.calcStreak() : 0,
     focusWeekMin,
     days,
     shareTasks: share,
@@ -627,11 +629,18 @@ async function createTeam(name) {
   toast("לא הצלחנו ליצור את הקבוצה, נסי שוב", "i-lock");
 }
 
+function extractInviteCode(raw) {
+  const str = String(raw || "").trim();
+  const m = str.match(/[?&]join=([A-Za-z0-9]+)/i);
+  const candidate = m ? m[1] : str;
+  return candidate.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+let joiningInFlight = false;
+
 async function lookupInvite(rawCode) {
-  const code = String(rawCode || "")
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, "");
+  if (!user) return toast("צריך להתחבר קודם כדי להצטרף לקבוצה", "i-lock");
+  const code = extractInviteCode(rawCode);
   if (code.length < 4) return toast("הקוד קצר מדי", "i-lock");
   try {
     const snap = await getDoc(doc(db, "teamInvites", code));
@@ -639,6 +648,7 @@ async function lookupInvite(rawCode) {
     const { teamId, teamName } = snap.data();
     if (teamIds.includes(teamId)) {
       activeTeam = teamId;
+      localStorage.setItem(ACTIVE_KEY, activeTeam);
       toast("את כבר בקבוצה הזו", "i-check");
       return render();
     }
@@ -646,24 +656,34 @@ async function lookupInvite(rawCode) {
     render();
   } catch (err) {
     console.warn("Invite lookup failed:", err);
-    toast("לא הצלחנו לבדוק את הקוד, נסי שוב", "i-lock");
+    const reason = err?.code ? ` (${err.code})` : "";
+    toast(`לא הצלחנו לבדוק את הקוד${reason}, נסי שוב`, "i-lock");
   }
 }
 
 async function confirmJoin() {
-  if (!joinPreview) return;
-  const { code, teamId } = joinPreview;
+  if (!joinPreview || !user || joiningInFlight) return;
+  joiningInFlight = true;
+  const btn = $("btnConfirmJoin");
+  if (btn) btn.disabled = true;
+  const { code, teamId, teamName } = joinPreview;
   try {
     await publishOne(teamId, buildStats(), {
       inviteCode: code,
       joinedAt: serverTimestamp(),
     });
-    const t = await getDoc(doc(db, "teams", teamId));
-    teams[teamId] = { id: teamId, ...t.data() };
-    teamIds.push(teamId);
+    await setDoc(
+      doc(db, "users", user.uid),
+      { teamIds: arrayUnion(teamId) },
+      { merge: true },
+    );
+    const tSnap = await getDoc(doc(db, "teams", teamId)).catch(() => null);
+    teams[teamId] = tSnap?.exists()
+      ? { id: teamId, ...tSnap.data() }
+      : { id: teamId, name: teamName || "קבוצה", inviteCode: code };
+    if (!teamIds.includes(teamId)) teamIds.push(teamId);
     activeTeam = teamId;
-    localStorage.setItem(ACTIVE_KEY, teamId);
-    await persistTeamIds(arrayUnion(teamId));
+    localStorage.setItem(ACTIVE_KEY, activeTeam);
     listenMembers(teamId);
     joinPreview = null;
     toast("הצטרפת לקבוצה", "i-users");
@@ -671,7 +691,11 @@ async function confirmJoin() {
     render();
   } catch (err) {
     console.warn("Join failed:", err);
-    toast("ההצטרפות לא הצליחה, בדקי את הקוד ונסי שוב", "i-lock");
+    const reason = err?.code ? ` (${err.code})` : "";
+    toast(`ההצטרפות לא הצליחה${reason}, בדקי את הקוד ונסי שוב`, "i-lock");
+  } finally {
+    joiningInFlight = false;
+    if ($("btnConfirmJoin")) $("btnConfirmJoin").disabled = false;
   }
 }
 
@@ -736,7 +760,8 @@ function checkPendingJoin() {
     url.searchParams.delete("join");
     history.replaceState(null, "", url.pathname + url.search + url.hash);
   }
-  $("btnViewTeams")?.click();
+  if (sp()?.switchView) sp().switchView("teams");
+  else $("btnViewTeams")?.click();
   lookupInvite(code);
 }
 
@@ -836,7 +861,7 @@ function emptyView() {
       <h3>הצטרפות עם קוד</h3>
       <p class="subtitle">קיבלת קוד הזמנה מחברה? הדביקי אותו כאן.</p>
       <div class="team-form">
-        <input class="team-input team-code-input" id="teamCodeInput" maxlength="12" placeholder="קוד הזמנה" dir="ltr" />
+        <input class="team-input team-code-input" id="teamCodeInput" maxlength="200" placeholder="קוד הזמנה" dir="ltr" />
         <button class="btn btn-ghost" id="btnJoinTeam">המשך</button>
       </div>
     </div>
@@ -904,7 +929,7 @@ function teamView() {
   </section>
   <section class="panel team-box team-box-slim">
     <div class="team-form">
-      <input class="team-input team-code-input" id="teamCodeInput" maxlength="12" placeholder="הצטרפות לקבוצה נוספת בקוד" dir="ltr" />
+      <input class="team-input team-code-input" id="teamCodeInput" maxlength="200" placeholder="הצטרפות לקבוצה נוספת בקוד" dir="ltr" />
       <button class="btn btn-ghost" id="btnJoinTeam">המשך</button>
       <input class="team-input" id="teamNameInput" maxlength="40" placeholder="או שם לקבוצה חדשה" />
       <button class="btn btn-ghost" id="btnCreateTeam">יצירה</button>
@@ -1045,6 +1070,17 @@ document.addEventListener("change", (e) => {
 });
 
 // טיוטת היעד נשמרת, כדי שעדכון של חברה לא ימחק את מה שהוקלד
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  if (e.target?.id === "teamCodeInput") {
+    e.preventDefault();
+    lookupInvite(e.target.value);
+  } else if (e.target?.id === "teamNameInput") {
+    e.preventDefault();
+    createTeam(e.target.value);
+  }
+});
+
 document.addEventListener("input", (e) => {
   if (e.target?.id === "goalTarget" || e.target?.id === "goalKind") {
     goalDraft = { kind: $("goalKind")?.value, target: $("goalTarget")?.value };
