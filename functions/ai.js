@@ -11,7 +11,7 @@
      אם לא, הוא לא נשמר, והמנהלת מקבלת הסבר בעברית למה.
    - אפשר כמה מפתחות. כל בקשה בוחרת מפתח מאושר; אם הוא חסום/נגמרה לו המכסה, עוברים לבא בתור.
    - המפתחות שמורים ב-aiKeys/{id}. רק השרת והמנהלת יכולים לגשת לשם (חוקי Firestore),
-     והם לא נשלחים לדפדפן של המשתמשות אף פעם. ללוח הבקרה חוזר רק מפתח מוסתר (AIza…AbCd).
+     והם לא נשלחים לדפדפן של המשתמשות אף פעם. ללוח הבקרה חוזר רק מפתח מוסתר (AQ.A…AbCd).
 
    הגדרות (לוח הבקרה ← עוזר AI, נשמר ב-settings/ai):
    enabled, dailyLimit (בקשות ליום לכל משתמשת), model (ברירת מחדל gemini-3.5-flash-lite) */
@@ -113,7 +113,7 @@ function explainError(r, model) {
   if (r.network === "timeout") return { kind: "network", text: "Gemini לא ענה בזמן (יותר מ-45 שניות). נסי שוב בעוד רגע." };
   if (r.network) return { kind: "network", text: "לא הצלחנו להגיע לשרת של Gemini. נסי שוב בעוד רגע." };
   if (/API_KEY_INVALID|API key not valid|API key expired/i.test(reasons + msg)) {
-    return { kind: "invalid", text: "המפתח לא תקין או שפג תוקפו. ודאי שהעתקת אותו במלואו מ-Google AI Studio (מתחיל ב-AIza)." };
+    return { kind: "invalid", text: "המפתח לא תקין או שפג תוקפו. ודאי שהעתקת אותו במלואו מ-Google AI Studio (מתחיל ב-AQ. או ב-AIza)." };
   }
   if (/location is not supported/i.test(msg)) {
     return { kind: "region", text: "Gemini API לא זמין באזור של השרת. (אפשר להעביר את הפונקציות לאזור us-central1.)" };
@@ -369,10 +369,16 @@ exports.aiKeysAdmin = onCall(OPTS, async (req) => {
   if (action === "list") return { keys: await listKeys(), model };
 
   if (action === "add") {
-    const key = String(req.data?.key || "").trim();
+    // מנקים רווחים, מירכאות ותווים בלתי נראים שנדבקים בהעתקה
+    const key = String(req.data?.key || "")
+      .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, "")
+      .trim()
+      .replace(/^["'`]+|["'`]+$/g, "")
+      .trim();
     const label = str(req.data?.label, 40);
-    if (!/^[A-Za-z0-9_\-]{20,200}$/.test(key)) {
-      return { ok: false, reason: "זה לא נראה כמו מפתח API. מפתח של Gemini מתחיל בדרך כלל ב-AIza, בלי רווחים.", keys: await listKeys() };
+    // מפתחות חדשים של Google AI Studio מתחילים ב-AQ. וכוללים נקודה; ישנים מתחילים ב-AIza
+    if (!/^[A-Za-z0-9_.\-]{20,300}$/.test(key)) {
+      return { ok: false, reason: "זה לא נראה כמו מפתח API. מפתח של Gemini מתחיל ב-AQ. או ב-AIza, בלי רווחים ובלי מירכאות.", keys: await listKeys() };
     }
     const hash = hashKey(key);
     const all = await db().collection("aiKeys").get();
