@@ -167,7 +167,16 @@ function sectionHtml(id) {
         ${seg("background", p.background, [
           ["subtle", "עם גוון עדין"],
           ["plain", "חלק"],
+          ["peach", "אפרסק"],
+          ["mint", "מנטה"],
+          ["sky", "תכלת"],
+          ["lilac", "לילך"],
+          ["blush", "ורוד"],
+          ["cream", "קרם"],
+          ["sand", "חול"],
+          ["custom", "צבע משלי"],
         ])}
+        ${p.background === "custom" ? `<label class="bg-color-row">בחרי צבע רקע: <input type="color" id="pBgColor" value="${p.bgColor || "#f3eefb"}" aria-label="צבע רקע" /></label>` : ""}
         <div class="set-actions"><button type="button" class="btn btn-ghost btn-sm" data-set="reset-look">חזרה לברירת המחדל</button></div>`;
     case "notif":
       return `<h3>התראות</h3>
@@ -318,7 +327,7 @@ $("settingsModal")?.addEventListener("click", async (e) => {
     toast(extensionConnected() ? "נשמר והועבר לתוסף" : "נשמר. התוסף יקבל את ההגדרה כשיותקן", "i-check");
     render();
   } else if (act === "reset-look") {
-    setPrefs({ accent: "lavender", font: "heebo", textSize: "normal", corners: "soft", density: "comfortable", background: "subtle" });
+    setPrefs({ accent: "lavender", font: "heebo", textSize: "normal", corners: "soft", density: "comfortable", background: "subtle", bgColor: "#f3eefb" });
     render();
   } else if (act === "logout") {
     await signOut(auth);
@@ -338,6 +347,9 @@ $("settingsModal")?.addEventListener("click", async (e) => {
   }
 });
 
+$("settingsModal")?.addEventListener("input", (e) => {
+  if (e.target?.id === "pBgColor") setPrefs({ bgColor: e.target.value });
+});
 $("settingsModal")?.addEventListener("change", async (e) => {
   const t = e.target;
   const map = {

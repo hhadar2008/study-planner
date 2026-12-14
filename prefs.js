@@ -12,7 +12,8 @@ export const DEFAULT_PREFS = {
   textSize: "normal", // small | normal | large | xlarge
   corners: "soft", // sharp | soft | round
   density: "comfortable", // comfortable | compact
-  background: "subtle", // subtle | plain
+  background: "subtle", // subtle | plain | peach | mint | sky | lilac | blush | cream | sand | custom
+  bgColor: "#f3eefb", // צבע לרקע "בחירה חופשית"
   notifTimer: true, // סיום טיימר והפסקות
   notifEncourage: true, // עידוד כל כמה דקות
   notifEvents: true, // תזכורות לאירועים
@@ -90,6 +91,7 @@ export function applyAppearance(p = getPrefs()) {
   root.dataset.corners = p.corners || "soft";
   root.dataset.density = p.density || "comfortable";
   root.dataset.bg = p.background || "subtle";
+  root.style.setProperty("--bg-custom", /^#[0-9a-fA-F]{6}$/.test(p.bgColor || "") ? p.bgColor : "#f3eefb");
   loadFont(root.dataset.font);
 }
 

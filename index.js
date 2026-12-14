@@ -4,6 +4,7 @@
 
 const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { setGlobalOptions, logger } = require("firebase-functions/v2");
 const admin = require("firebase-admin");
 
@@ -211,3 +212,52 @@ exports.morningReminders = onSchedule({ schedule: "every day 07:30", timeZone: T
 /* ---------- עוזר AI (ראו functions/ai.js) ---------- */
 exports.aiAssist = require("./ai").aiAssist;
 exports.aiKeysAdmin = require("./ai").aiKeysAdmin; // ניהול מפתחות Gemini (לוח הבקרה)
+
+
+/* ---------- סנכרון משתמשות מ-Authentication למסד (למנהלת בלבד) ----------
+   משתמשת שנרשמה באימייל ולא נוצר לה מסמך users (למשל כשהרשת נפלה באותו רגע)
+   לא הופיעה בלוח הבקרה. הפונקציה עוברת על כל החשבונות ומשלימה את החסר. */
+const SYNC_ADMIN_UIDS = ["Nki2VD3YWQROSr1RPFKLIWvgk7H3", "kAdIgbvdAQYXDERGaOagPOZTLTu1"]; // כמו isAdmin() ב-firestore.rules
+exports.syncUsersFromAuth = onCall({ region: "europe-west1", timeoutSeconds: 180, memory: "256MiB" }, async (req) => {
+  if (!req.auth || !SYNC_ADMIN_UIDS.includes(req.auth.uid)) {
+    throw new HttpsError("permission-denied", "פעולה למנהלת בלבד");
+  }
+  const db = admin.firestore();
+  let created = 0, filled = 0, total = 0, pageToken;
+  do {
+    const page = await admin.auth().listUsers(1000, pageToken);
+    pageToken = page.pageToken;
+    const refs = page.users.map((u) => db.collection("users").doc(u.uid));
+    const snaps = refs.length ? await db.getAll(...refs) : [];
+    let batch = db.batch(), n = 0;
+    page.users.forEach((u, i) => {
+      total++;
+      const snap = snaps[i];
+      const provider = u.providerData?.[0]?.providerId || "";
+      const authProvider = provider === "password" ? "password" : provider;
+      if (!snap.exists) {
+        batch.set(refs[i], {
+          name: u.displayName || "",
+          email: u.email || "",
+          photoURL: u.photoURL || "",
+          authProvider,
+          createdAt: u.metadata?.creationTime ? new Date(u.metadata.creationTime) : admin.firestore.FieldValue.serverTimestamp(),
+          lastSeen: u.metadata?.lastSignInTime ? new Date(u.metadata.lastSignInTime) : admin.firestore.FieldValue.serverTimestamp(),
+          source: "auth-sync",
+        });
+        created++; n++;
+      } else {
+        const d = snap.data() || {};
+        const patch = {};
+        if (!d.email && u.email) patch.email = u.email;
+        if (!d.name && u.displayName) patch.name = u.displayName;
+        if (!d.authProvider && authProvider) patch.authProvider = authProvider;
+        if (!d.lastSeen && u.metadata?.lastSignInTime) patch.lastSeen = new Date(u.metadata.lastSignInTime);
+        if (Object.keys(patch).length) { batch.set(refs[i], patch, { merge: true }); filled++; n++; }
+      }
+      if (n >= 400) { batch.commit(); batch = db.batch(); n = 0; }
+    });
+    if (n) await batch.commit();
+  } while (pageToken);
+  return { ok: true, total, created, filled };
+});

@@ -5010,3 +5010,60 @@ html.dark { --accent-ink: var(--accent-d); }
   transform: rotate(45deg);
 }
 .mt.is-done .mt-title { text-decoration: none; }
+
+
+/* ==================== כותרות משימה מודגשות ==================== */
+.task-card .task-title {
+  font-weight: 800;
+  font-size: calc(17.5px * var(--fs, 1));
+  letter-spacing: 0.1px;
+  color: var(--text);
+}
+.task-card .task-title.completed-text { font-weight: 700; }
+
+/* ==================== גרירת צעדים בין משימות ==================== */
+.subtask-item[draggable="true"] { cursor: grab; }
+.subtask-item.dragging { opacity: 0.45; }
+.sub-grip { color: var(--text-muted); font-size: 14px; letter-spacing: -2px; padding-inline-end: 4px; user-select: none; }
+.task-card.drop-target { outline: 2px dashed var(--accent-ink, var(--accent)); outline-offset: 3px; }
+.subtask-item.drop-before { box-shadow: 0 -3px 0 0 var(--accent-ink, var(--accent)); }
+.move-sub-menu {
+  position: absolute;
+  z-index: 3000;
+  min-width: 200px;
+  max-width: 280px;
+  max-height: 50vh;
+  overflow: auto;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md, 12px);
+  box-shadow: 0 12px 32px rgba(40, 30, 80, 0.18);
+  padding: 6px;
+}
+.move-sub-title { font-size: calc(12.5px * var(--fs, 1)); color: var(--text-muted); padding: 6px 10px; }
+.move-sub-menu button {
+  display: block;
+  width: 100%;
+  text-align: start;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.move-sub-menu button:hover, .move-sub-menu button:focus-visible { background: var(--surface-3); }
+
+/* ==================== עוד צבעי רקע (מצב יום בלבד) ==================== */
+:root:not(.dark)[data-bg="peach"]  { --bg: #fff3ec; --bg-grad: none; }
+:root:not(.dark)[data-bg="mint"]   { --bg: #ecf9f2; --bg-grad: none; }
+:root:not(.dark)[data-bg="sky"]    { --bg: #eaf3fd; --bg-grad: none; }
+:root:not(.dark)[data-bg="lilac"]  { --bg: #f3edfc; --bg-grad: none; }
+:root:not(.dark)[data-bg="blush"]  { --bg: #fdecf2; --bg-grad: none; }
+:root:not(.dark)[data-bg="cream"]  { --bg: #fffaee; --bg-grad: none; }
+:root:not(.dark)[data-bg="sand"]   { --bg: #f5efe6; --bg-grad: none; }
+:root:not(.dark)[data-bg="custom"] { --bg: var(--bg-custom, #f3eefb); --bg-grad: none; }
+.bg-color-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.bg-color-row input[type="color"] { width: 52px; height: 36px; border: 1px solid var(--border-strong); border-radius: 8px; padding: 2px; background: var(--surface); cursor: pointer; }

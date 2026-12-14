@@ -565,6 +565,7 @@ async function registerUser(user) {
       name: resolvedName,
       email: user.email || existing.email || "",
       photoURL: user.photoURL || existing.photoURL || "",
+      authProvider: user.providerData?.[0]?.providerId || existing.authProvider || "",
       lastSeen: serverTimestamp(),
     };
     if (!snap.exists()) data.createdAt = serverTimestamp();
@@ -1460,6 +1461,7 @@ function persist() {
   } catch (err) {
     console.error("Failed to save to localStorage:", err);
   }
+  window.dispatchEvent(new Event("sp-data-changed")); // מעדכן את הקבוצה מיד
   scheduleSync();
 }
 
@@ -2178,11 +2180,13 @@ function renderCatControls(tasks) {
 
 function subtaskHtml(task, sub, big = false) {
   return `
-    <li class="subtask-item" ${big ? 'style="font-size:18px;padding:6px 8px;"' : ""}>
+    <li class="subtask-item" ${big ? 'style="font-size:18px;padding:6px 8px;"' : `draggable="true" data-drag-task="${task.id}" data-drag-sub="${sub.id}"`}>
+      ${big ? "" : `<span class="sub-grip" aria-hidden="true" title="גרירה למשימה אחרת">⋮⋮</span>`}
       <label class="subtask-left">
         <input type="checkbox" data-action="toggle-sub" data-task-id="${task.id}" data-sub-id="${sub.id}" ${sub.done ? "checked" : ""} />
         <span class="${sub.done ? "completed-text" : ""}">${escapeHtml(sub.title)}</span>
       </label>
+      ${big ? "" : `<button class="icon-btn" data-action="move-sub" data-task-id="${task.id}" data-sub-id="${sub.id}" title="העברה למשימה אחרת" aria-label="העברת הצעד למשימה אחרת">↔</button>`}
       ${big ? "" : `<button class="icon-btn" data-action="edit-sub" data-task-id="${task.id}" data-sub-id="${sub.id}" title="עריכת צעד">${icon("i-pen")}</button>`}
       ${big ? "" : `<button class="icon-btn danger" data-action="delete-sub" data-task-id="${task.id}" data-sub-id="${sub.id}" title="מחיקת צעד">${icon("i-x")}</button>`}
     </li>`;
@@ -3440,9 +3444,111 @@ document.addEventListener("submit", (e) => {
   }
 });
 
+/* ==================== העברת צעדים קטנים בין משימות (גרירה או כפתור) ==================== */
+function moveSubtask(fromTaskId, subId, toTaskId, beforeSubId = null, originEl = null) {
+  const dayRecord = getDayRecord(formatDateKey(selectedDate));
+  const from = dayRecord.tasks.find((t) => t.id === fromTaskId);
+  const to = dayRecord.tasks.find((t) => t.id === toTaskId);
+  if (!from || !to) return;
+  const idx = (from.subtasks || []).findIndex((x) => x.id === subId);
+  if (idx < 0) return;
+  const [sub] = from.subtasks.splice(idx, 1);
+  to.subtasks = to.subtasks || [];
+  let at = beforeSubId ? to.subtasks.findIndex((x) => x.id === beforeSubId) : -1;
+  if (at < 0) at = to.subtasks.length;
+  to.subtasks.splice(at, 0, sub);
+  const now = Date.now();
+  [from, to].forEach((t) => {
+    // משימה עם צעדים נחשבת שהושלמה רק כשכל הצעדים שלה הושלמו
+    if (t.subtasks.length) t.done = t.subtasks.every((x) => x.done);
+    t.updatedAt = now;
+  });
+  dayRecord.updatedAt = now;
+  const rect = (originEl || document.body).getBoundingClientRect();
+  const fakeOrigin = { getBoundingClientRect: () => rect };
+  if (from !== to) {
+    syncTaskAwards(from, dayRecord, fakeOrigin);
+    syncTaskAwards(to, dayRecord, fakeOrigin);
+  }
+  persist();
+  renderAll();
+}
+
+let dragSub = null;
+document.addEventListener("dragstart", (e) => {
+  const li = e.target.closest?.(".subtask-item[data-drag-sub]");
+  if (!li) return;
+  dragSub = { taskId: li.dataset.dragTask, subId: li.dataset.dragSub };
+  li.classList.add("dragging");
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setData("text/plain", dragSub.subId);
+});
+document.addEventListener("dragend", () => {
+  dragSub = null;
+  document
+    .querySelectorAll(".dragging, .drop-target, .drop-before")
+    .forEach((el) => el.classList.remove("dragging", "drop-target", "drop-before"));
+});
+document.addEventListener("dragover", (e) => {
+  if (!dragSub) return;
+  const card = e.target.closest?.(".task-card");
+  if (!card) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "move";
+  document.querySelectorAll(".drop-target, .drop-before").forEach((el) => el.classList.remove("drop-target", "drop-before"));
+  card.classList.add("drop-target");
+  const overSub = e.target.closest(".subtask-item");
+  if (overSub && overSub.dataset.dragSub !== dragSub.subId) overSub.classList.add("drop-before");
+});
+document.addEventListener("drop", (e) => {
+  if (!dragSub) return;
+  const card = e.target.closest?.(".task-card");
+  if (!card) return;
+  e.preventDefault();
+  const overSub = e.target.closest(".subtask-item");
+  const before = overSub && overSub.dataset.dragSub !== dragSub.subId ? overSub.dataset.dragSub : null;
+  const { taskId, subId } = dragSub;
+  dragSub = null;
+  moveSubtask(taskId, subId, card.dataset.card, before, card);
+});
+
+// כפתור "העברה": תפריט קטן עם כל משימות היום (למסכי מגע, שבהם אי אפשר לגרור)
+function openMoveMenu(taskId, subId, anchor) {
+  document.getElementById("moveSubMenu")?.remove();
+  const dayRecord = getDayRecord(formatDateKey(selectedDate));
+  const others = dayRecord.tasks.filter((t) => t.id !== taskId);
+  const menu = document.createElement("div");
+  menu.id = "moveSubMenu";
+  menu.className = "move-sub-menu";
+  menu.setAttribute("role", "menu");
+  menu.innerHTML = others.length
+    ? `<div class="move-sub-title">להעביר למשימה:</div>${others
+        .map((t) => `<button type="button" role="menuitem" data-to="${t.id}">${escapeHtml(t.title)}</button>`)
+        .join("")}`
+    : '<div class="move-sub-title">אין משימה אחרת ביום הזה</div>';
+  document.body.appendChild(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.top = `${Math.min(window.innerHeight - menu.offsetHeight - 8, r.bottom + 6) + window.scrollY}px`;
+  menu.style.left = `${Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, r.left)) + window.scrollX}px`;
+  const close = (ev) => {
+    if (menu.contains(ev.target) && ev.target.dataset.to) {
+      moveSubtask(taskId, subId, ev.target.dataset.to, null, anchor);
+    }
+    if (!menu.contains(ev.target) || ev.target.dataset.to) {
+      menu.remove();
+      document.removeEventListener("click", close, true);
+    }
+  };
+  setTimeout(() => document.addEventListener("click", close, true), 0);
+}
+
 document.addEventListener("click", (e) => {
   const target = e.target.closest("[data-action]");
   if (!target || target.tagName === "INPUT") return;
+  if (target.dataset.action === "move-sub") {
+    openMoveMenu(target.dataset.taskId, target.dataset.subId, target);
+    return;
+  }
   const action = target.dataset.action;
   const dayRecord = getDayRecord(formatDateKey(selectedDate));
 

@@ -225,6 +225,8 @@ function schedulePublish(delay = 30000) {
 }
 
 window.addEventListener("sp-synced", () => schedulePublish(8000));
+// כל שינוי במשימות (סימון, הוספה, מחיקה) מתפרסם לקבוצה תוך שניות ספורות
+window.addEventListener("sp-data-changed", () => schedulePublish(1500));
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") publishAll();
 });
@@ -969,8 +971,8 @@ function render() {
 
   let body;
   if (!user) {
-    body = `<section class="panel team-box"><p class="subtitle">כדי ליצור קבוצה או להצטרף לקבוצה צריך להתחבר עם Google.</p>
-      <button class="btn btn-dark" id="btnTeamsLogin">התחברות עם Google</button></section>`;
+    body = `<section class="panel team-box"><p class="subtitle">כדי ליצור קבוצה או להצטרף לקבוצה צריך להתחבר (Google או אימייל).</p>
+      <button class="btn btn-dark" id="btnTeamsLogin">התחברות</button></section>`;
   } else if (loading) {
     body = '<p class="subtitle">טוענות…</p>';
   } else if (joinPreview) {
