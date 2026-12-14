@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#111418" />
+    <meta name="theme-color" content="#faf8fc" />
     <title>מתכנן לימודים - מרחב למידה ממוקד</title>
     <link rel="manifest" href="manifest.json" />
     <link rel="icon" href="icon.png" />
@@ -36,7 +36,9 @@
           // מראה: צבע, גופן, גודל טקסט, פינות, צפיפות ורקע (לפני הציור הראשון)
           var r = document.documentElement;
           var oldAcc = { indigo: "black", graphite: "black", blue: "navy", teal: "sage", violet: "plum", rose: "clay" };
-          r.setAttribute("data-accent", oldAcc[p.accent] || p.accent || "black");
+          var acc = oldAcc[p.accent] || p.accent;
+          if (!p.palette && (!acc || acc === "black")) acc = "lavender"; // מעבר חד-פעמי לפלטת פסטל
+          r.setAttribute("data-accent", acc || "lavender");
           r.setAttribute("data-font", p.font || "heebo");
           r.setAttribute("data-text", p.textSize || "normal");
           r.setAttribute("data-corners", p.corners || "soft");

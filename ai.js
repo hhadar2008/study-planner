@@ -11,9 +11,7 @@
      אם לא, הוא לא נשמר, והמנהלת מקבלת הסבר בעברית למה.
    - אפשר כמה מפתחות. כל בקשה בוחרת מפתח מאושר; אם הוא חסום/נגמרה לו המכסה, עוברים לבא בתור.
    - המפתחות שמורים ב-aiKeys/{id}. רק השרת והמנהלת יכולים לגשת לשם (חוקי Firestore),
-     והם לא נשלחים לדפדפן של המשתמשות אף פעם. ללוח הבקרה חוזר רק מפתח מוסתר (למשל AQ.A…AbCd).
-   פורמט המפתחות: גוגל עוברת מהמפתחות הישנים (AIza...) למפתחות החדשים (AQ.Ab...),
-   שיש בהם גם נקודה. שני הסוגים נתמכים; המפתח נשלח בכותרת x-goog-api-key, שעובדת עם שניהם.
+     והם לא נשלחים לדפדפן של המשתמשות אף פעם. ללוח הבקרה חוזר רק מפתח מוסתר (AIza…AbCd).
 
    הגדרות (לוח הבקרה ← עוזר AI, נשמר ב-settings/ai):
    enabled, dailyLimit (בקשות ליום לכל משתמשת), model (ברירת מחדל gemini-3.5-flash-lite) */
@@ -115,14 +113,7 @@ function explainError(r, model) {
   if (r.network === "timeout") return { kind: "network", text: "Gemini לא ענה בזמן (יותר מ-45 שניות). נסי שוב בעוד רגע." };
   if (r.network) return { kind: "network", text: "לא הצלחנו להגיע לשרת של Gemini. נסי שוב בעוד רגע." };
   if (/API_KEY_INVALID|API key not valid|API key expired/i.test(reasons + msg)) {
-    return { kind: "invalid", text: "המפתח לא תקין או שפג תוקפו. ודאי שהעתקת אותו במלואו מ-Google AI Studio, בלי רווחים בהתחלה או בסוף." };
-  }
-  // מפתחות חדשים (AQ.) שנדחו: בדרך כלל המפתח לא הועתק במלואו, או שהמודל לא זמין בפרויקט החדש
-  if (st === 401 || /ACCESS_TOKEN_TYPE_UNSUPPORTED|invalid authentication credentials|UNAUTHENTICATED/i.test(reasons + msg)) {
-    return {
-      kind: "invalid",
-      text: `Gemini לא קיבל את המפתח (שגיאת אימות). ודאי שהעתקת את כל המפתח (במפתחות החדשים שמתחילים ב-AQ. יש גם נקודה). אם המפתח נוצר עכשיו בפרויקט חדש, ייתכן שהמודל "${model}" עוד לא זמין בו: נסי לשמור בהגדרות מודל Gemini אחר מסדרה 3 ולבדוק שוב.`,
-    };
+    return { kind: "invalid", text: "המפתח לא תקין או שפג תוקפו. ודאי שהעתקת אותו במלואו מ-Google AI Studio (מתחיל ב-AIza)." };
   }
   if (/location is not supported/i.test(msg)) {
     return { kind: "region", text: "Gemini API לא זמין באזור של השרת. (אפשר להעביר את הפונקציות לאזור us-central1.)" };
@@ -378,12 +369,10 @@ exports.aiKeysAdmin = onCall(OPTS, async (req) => {
   if (action === "list") return { keys: await listKeys(), model };
 
   if (action === "add") {
-    // מנקים רווחים, ירידות שורה ומרכאות שנדבקו בטעות בהעתקה
-    const key = String(req.data?.key || "").replace(/\s+/g, "").replace(/^["'`]+|["'`]+$/g, "");
+    const key = String(req.data?.key || "").trim();
     const label = str(req.data?.label, 40);
-    // כל סוגי המפתחות: הישנים (AIza...) והחדשים (AQ.Ab...). הבדיקה האמיתית היא הודעת הבדיקה ל-Gemini.
-    if (!/^[\x21-\x7E]{20,300}$/.test(key)) {
-      return { ok: false, reason: "זה לא נראה כמו מפתח API (קצר מדי, או שיש בו תווים לא חוקיים). העתיקי את המפתח במלואו מ-Google AI Studio.", keys: await listKeys() };
+    if (!/^[A-Za-z0-9_\-]{20,200}$/.test(key)) {
+      return { ok: false, reason: "זה לא נראה כמו מפתח API. מפתח של Gemini מתחיל בדרך כלל ב-AIza, בלי רווחים.", keys: await listKeys() };
     }
     const hash = hashKey(key);
     const all = await db().collection("aiKeys").get();

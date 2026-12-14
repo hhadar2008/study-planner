@@ -5,6 +5,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
+  where,
   setDoc,
   writeBatch,
   onSnapshot,
@@ -116,6 +118,13 @@ function buildStats() {
         : [],
     });
   }
+  // כל המשימות של היום עם סטטוס (לחלל המשותף של הקבוצה)
+  const todayTasks = share
+    ? (d.days[days[0].k]?.tasks || []).slice(0, 25).map((t) => {
+        const p = s.calculateTaskProgress(t);
+        return { t: String(t.title || "").slice(0, 60), d: p === 100, p };
+      })
+    : [];
   const focusWeekMin = days.reduce(
     (a, x) => a + Math.round((d.focus?.[x.k] || 0) / 60),
     0,
@@ -130,6 +139,7 @@ function buildStats() {
     streak: s.calcStreak(),
     focusWeekMin,
     days,
+    todayTasks,
     shareTasks: share,
   };
 }
@@ -142,6 +152,21 @@ async function publishOne(teamId, stats, extra = {}) {
   );
 }
 
+// בדיקה כפולה לפני שמסירים קבוצה מהרשימה שלי: שגיאה רגעית (רשת, רענון התחברות
+// אחרי עדכון האתר) לא אמורה למחוק קבוצה. מסירים רק אם גם בניסיון חוזר אין גישה.
+async function teamReallyGone(id) {
+  for (let i = 0; i < 2; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    try {
+      const t = await getDoc(doc(db, "teams", id));
+      if (t.exists()) return false;
+    } catch (err) {
+      if (err?.code !== "permission-denied") return false; // שגיאת רשת וכד': לא מסירים
+    }
+  }
+  return true;
+}
+
 async function publishAll(force = false) {
   if (!user || !teamIds.length || !sp()) return;
   const stats = buildStats();
@@ -152,7 +177,7 @@ async function publishAll(force = false) {
       await publishOne(id, stats);
     } catch (err) {
       if (err?.code === "permission-denied") {
-        await dropTeam(id, "הוסרת מהקבוצה או שהיא נמחקה");
+        if (await teamReallyGone(id)) await dropTeam(id, "הוסרת מהקבוצה או שהיא נמחקה");
       } else {
         console.warn("Team publish failed:", err);
       }
@@ -169,7 +194,7 @@ function schedulePublish(delay = 30000) {
   }, delay);
 }
 
-window.addEventListener("sp-synced", () => schedulePublish());
+window.addEventListener("sp-synced", () => schedulePublish(8000));
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") publishAll();
 });
@@ -206,7 +231,9 @@ function listenMembers(id) {
     },
     (err) => {
       console.warn("Members listener failed:", err);
-      if (err?.code === "permission-denied") dropTeam(id);
+      if (err?.code === "permission-denied") {
+        teamReallyGone(id).then((gone) => gone && dropTeam(id));
+      }
     },
   );
   // מסמך הקבוצה (בשביל היעד השבועי) והחדר המשותף, בזמן אמת
@@ -457,6 +484,22 @@ async function dropTeam(id, message) {
   render();
 }
 
+// שחזור: קבוצות שאני המנהלת שלהן וקיימות בענן, גם אם נשמטו מהרשימה שלי בעבר
+async function recoverOwnedTeams() {
+  try {
+    const snap = await getDocs(query(collection(db, "teams"), where("ownerUid", "==", user.uid)));
+    for (const d of snap.docs) {
+      if (teamIds.includes(d.id)) continue;
+      teams[d.id] = { id: d.id, ...d.data() };
+      teamIds.push(d.id);
+      await persistTeamIds(arrayUnion(d.id));
+      listenMembers(d.id);
+    }
+  } catch (err) {
+    console.warn("Team recovery skipped:", err?.code || err);
+  }
+}
+
 async function loadTeams() {
   if (!user) return;
   loading = true;
@@ -472,10 +515,17 @@ async function loadTeams() {
         teams[id] = { id, ...t.data() };
         teamIds.push(id);
         listenMembers(id);
-      } catch (_) {
-        await persistTeamIds(arrayRemove(id)); // הקבוצה נמחקה או שהוסרתי ממנה
+      } catch (err) {
+        // מוחקים מהרשימה רק כשבטוח שהקבוצה נמחקה או שהוסרתי ממנה.
+        // שגיאה אחרת (רשת, התחברות שעוד לא התייצבה) לא מוחקת כלום.
+        if (err?.code === "permission-denied" || err?.message === "gone") {
+          if (await teamReallyGone(id)) await persistTeamIds(arrayRemove(id));
+        } else {
+          console.warn("Team load failed, keeping it in the list:", id, err);
+        }
       }
     }
+    await recoverOwnedTeams();
     if (!teamIds.includes(activeTeam)) activeTeam = teamIds[0] || null;
   } catch (err) {
     console.warn("Load teams failed:", err);
@@ -685,6 +735,53 @@ function avatar(m) {
   return `<span class="member-avatar member-avatar-letter">${esc((m.name || "?").slice(0, 1))}</span>`;
 }
 
+/* ==================== החלל המשותף: המשימות של כל החברות וסטטוס ==================== */
+function spaceView(list) {
+  const cards = list
+    .map((m) => {
+      const me = m.uid === user.uid;
+      const today = (Array.isArray(m.days) ? m.days : [])[0] || { done: 0, total: 0, titles: [] };
+      let body;
+      if (m.shareTasks === false) {
+        body = `<p class="subtitle">${today.done}/${today.total} משימות הושלמו. החברה בחרה לא להציג שמות משימות.</p>`;
+      } else {
+        // חברה שעוד לא עדכנה: מציגים לפחות את מה שהושלם
+        const tasks = Array.isArray(m.todayTasks)
+          ? m.todayTasks
+          : (today.titles || []).map((t) => ({ t, d: true, p: 100 }));
+        body = tasks.length
+          ? `<ul class="space-tasks">${tasks
+              .map(
+                (x) =>
+                  `<li class="space-task ${x.d ? "is-done" : ""}">
+                    <span class="task-dot" role="img" aria-label="${x.d ? "הושלמה" : "עדיין לא"}"></span>
+                    <span class="space-task-title">${esc(x.t)}</span>
+                    ${!x.d && x.p > 0 ? `<span class="space-task-pct">${x.p}%</span>` : ""}
+                  </li>`,
+              )
+              .join("")}</ul>`
+          : '<p class="subtitle">אין משימות להיום.</p>';
+      }
+      const total = Array.isArray(m.todayTasks) ? m.todayTasks.length : today.total;
+      const done = Array.isArray(m.todayTasks) ? m.todayTasks.filter((x) => x.d).length : today.done;
+      return `<article class="space-card ${me ? "is-me" : ""}">
+        <div class="space-card-head">
+          ${avatar(m)}
+          <strong>${esc(m.name || "חברה")}</strong>${me ? ' <span class="subtitle">(את)</span>' : ""}
+          ${isStudying(m) ? '<span class="study-badge">● לומדת עכשיו</span>' : ""}
+          <span class="space-count">${done}/${total}</span>
+        </div>
+        ${body}
+      </article>`;
+    })
+    .join("");
+  return `<section class="panel team-box space-box">
+    <div class="team-head"><h3>החלל המשותף</h3>
+      <span class="subtitle">המשימות של היום של כולן. <span class="task-dot is-done inline"></span> הושלמה &nbsp;<span class="task-dot inline"></span> עדיין לא</span></div>
+    <div class="space-grid">${cards || '<p class="subtitle">טוענות את החברות…</p>'}</div>
+  </section>`;
+}
+
 function memberCard(teamId, m, rank, isOwnerView) {
   const me = m.uid === user.uid;
   const days = Array.isArray(m.days) ? m.days : [];
@@ -802,11 +899,12 @@ function teamView() {
     </div>
     <label class="team-share">
       <input type="checkbox" id="chkShareTasks" ${shareTasks() ? "checked" : ""} />
-      <span>להציג לחברות את שמות המשימות שהשלמתי (אם לא, יוצגו רק מספרים)</span>
+      <span>להציג לחברות את שמות המשימות שלי ואת הסטטוס שלהן (אם לא, יוצגו רק מספרים)</span>
     </label>
   </section>
   ${roomView()}
   ${goalView()}
+  ${spaceView(list)}
   <section class="members-grid">
     ${list.map((m, i) => memberCard(activeTeam, m, i + 1, isOwnerView)).join("") || '<p class="subtitle">טוענות את החברות…</p>'}
   </section>

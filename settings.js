@@ -87,6 +87,11 @@ function pushHtml(p) {
 }
 
 const ACCENTS = [
+  ["lavender", "לבנדר", "#c9b8f2"],
+  ["mint", "מנטה", "#b5e6d0"],
+  ["peach", "אפרסק", "#f8cdb8"],
+  ["sky", "תכלת", "#b9d8f5"],
+  ["blush", "ורוד", "#f4bfd2"],
   ["black", "שחור", "#17181c"],
   ["navy", "כחול לילה", "#1f3a5f"],
   ["sage", "ירוק מרווה", "#3d6b56"],
@@ -313,7 +318,7 @@ $("settingsModal")?.addEventListener("click", async (e) => {
     toast(extensionConnected() ? "נשמר והועבר לתוסף" : "נשמר. התוסף יקבל את ההגדרה כשיותקן", "i-check");
     render();
   } else if (act === "reset-look") {
-    setPrefs({ accent: "black", font: "heebo", textSize: "normal", corners: "soft", density: "comfortable", background: "subtle" });
+    setPrefs({ accent: "lavender", font: "heebo", textSize: "normal", corners: "soft", density: "comfortable", background: "subtle" });
     render();
   } else if (act === "logout") {
     await signOut(auth);

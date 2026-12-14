@@ -6,7 +6,8 @@ const KEY = "sp_prefs_v1";
 export const DEFAULT_PREFS = {
   theme: "auto", // light | dark | auto
   // מראה (מערכת עיצוב v2)
-  accent: "black", // black | navy | sage | plum | clay | slate
+  accent: "lavender", // lavender | mint | peach | sky | blush | black | navy | sage | plum | clay | slate
+  palette: 2, // 2 = פלטת פסטל
   font: "heebo", // heebo | assistant | rubik | plex | system
   textSize: "normal", // small | normal | large | xlarge
   corners: "soft", // sharp | soft | round
@@ -31,7 +32,13 @@ const OLD_ACCENTS = { indigo: "black", graphite: "black", blue: "navy", teal: "s
 
 export function getPrefs() {
   try {
-    const p = { ...DEFAULT_PREFS, ...(JSON.parse(localStorage.getItem(KEY)) || {}) };
+    const stored = JSON.parse(localStorage.getItem(KEY)) || {};
+    // מעבר חד-פעמי לפלטת פסטל: מי שלא בחרה צבע בעצמה (שחור = ברירת המחדל הישנה) מקבלת לבנדר
+    if (!stored.palette) {
+      if (!stored.accent || stored.accent === "black") stored.accent = "lavender";
+      stored.palette = 2;
+    }
+    const p = { ...DEFAULT_PREFS, ...stored };
     if (OLD_ACCENTS[p.accent]) p.accent = OLD_ACCENTS[p.accent];
     return p;
   } catch (_) {
@@ -77,7 +84,7 @@ export function loadFont(name) {
 
 export function applyAppearance(p = getPrefs()) {
   const root = document.documentElement;
-  root.dataset.accent = p.accent || "black";
+  root.dataset.accent = p.accent || "lavender";
   root.dataset.font = p.font || "heebo";
   root.dataset.text = p.textSize || "normal";
   root.dataset.corners = p.corners || "soft";
@@ -93,7 +100,7 @@ export function applyTheme(theme = getPrefs().theme) {
   document.body?.classList.toggle("dark", dark);
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", dark ? "#0d1017" : "#f3f5f8");
+    ?.setAttribute("content", dark ? "#0d1017" : "#faf8fc");
   return dark;
 }
 

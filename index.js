@@ -6,8 +6,6 @@ const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { setGlobalOptions, logger } = require("firebase-functions/v2");
 const admin = require("firebase-admin");
-// אותם כללי עיצוב כמו באתר: הופכים Markdown לטקסט נקי ומקצרים לגבולות ההתראה
-const { plainText, notificationText, truncate } = require("./msgtext");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -15,7 +13,9 @@ setGlobalOptions({ region: "europe-west1", maxInstances: 5 });
 
 const TZ = "Asia/Jerusalem";
 const APP_URL = "./index.html";
-const STUDY_STALE_MS = 5 * 60 * 1000;
+// כשהמשתמשת סוגרת את האפליקציה בזמן שטיימר פעיל, ה-heartbeat נפסק.
+// משאירים את מצב הלמידה בתוקף עד ארבע שעות לכל היותר, כדי להשתיק Push
+// ולצבור הודעות גם כשהדפדפן סגור. פתיחה מחדש/עצירת הטיימר מאפסות את המצב.
 
 /* ---------- עזרים ---------- */
 async function tokensOf(uid) {
@@ -36,13 +36,7 @@ async function sendToUser(uid, kind, { title, body, tag, url = APP_URL }) {
   if (!tokens.length) return 0;
   const res = await admin.messaging().sendEachForMulticast({
     tokens,
-    // ביטחון כפול: גם אם הגיע טקסט עם סימני עיצוב, נשלח רק טקסט נקי ומקוצר
-    data: {
-      title: truncate(plainText(String(title || ""), { oneLine: true }), 60),
-      body: truncate(plainText(String(body || ""), { oneLine: true }), 180),
-      tag: tag || kind,
-      url,
-    },
+    data: { title: String(title).slice(0, 80), body: String(body).slice(0, 240), tag: tag || kind, url },
     webpush: { headers: { Urgency: "high", TTL: "86400" } },
   });
   // ניקוי מכשירים שכבר לא רשומים
@@ -56,7 +50,9 @@ async function sendToUser(uid, kind, { title, body, tag, url = APP_URL }) {
 }
 
 const isStudying = (m) =>
-  Boolean(m && m.studyingSince) && Date.now() - (Number(m.studyBeat) || 0) < STUDY_STALE_MS;
+  Boolean(m && m.studyingSince)
+  && Number(m.studyBeat) > 0
+  && Date.now() - Number(m.studyBeat) < 4 * 60 * 60 * 1000;
 
 function dateKeyIL(d = new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
@@ -73,6 +69,27 @@ function occursOn(ev, key) {
   return ev.date.slice(5) === key.slice(5) && key > ev.date;
 }
 
+// Push notifications are plain text: remove Markdown markers before sending.
+function plainTextForNotification(value) {
+  return String(value ?? "")
+    .replace(/```[\s\S]*?```/g, (m) => m.replace(/^```[^\n]*\n?/, "").replace(/```$/, ""))
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "• ")
+    .replace(/^\s*\d+[.)]\s+/gm, "• ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/__(.*?)__/g, "$1")
+    .replace(/~~(.*?)~~/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/<[^>]*>/g, "")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /* ---------- 1. הודעה אישית / בונוס מהניהול ---------- */
 exports.onInboxItem = onDocumentCreated("users/{uid}/inbox/{itemId}", async (event) => {
   const { uid, itemId } = event.params;
@@ -86,8 +103,7 @@ exports.onInboxItem = onDocumentCreated("users/{uid}/inbox/{itemId}", async (eve
       tag: "inbox",
     });
   } else if (d.type === "message") {
-    const n = notificationText(d.text || "", d.title || "", "הודעה אישית מהניהול");
-    await sendToUser(uid, "inbox", { title: n.title, body: n.body, tag: "inbox" });
+    await sendToUser(uid, "inbox", { title: "הודעה אישית מהניהול", body: plainTextForNotification(d.text || ""), tag: "inbox" });
   }
 });
 
@@ -97,11 +113,12 @@ exports.onAnnouncement = onDocumentWritten("settings/announcement", async (event
   const after = event.data?.after?.data() || {};
   const active = Boolean(after.active ?? after.enabled);
   if (!active || !after.id || after.id === before.id) return;
-  const n = notificationText(String(after.text || after.message || ""), String(after.title || ""), "הודעת מערכת");
+  const title = String(after.title || "הודעת מערכת").trim().slice(0, 80);
+  const text = plainTextForNotification(after.text || after.message || "");
   const snap = await db.collectionGroup("tokens").get();
   const uids = [...new Set(snap.docs.map((d) => d.ref.parent.parent.id))];
   for (const uid of uids) {
-    await sendToUser(uid, "inbox", { title: n.title, body: n.body, tag: "announcement" }).catch((e) =>
+    await sendToUser(uid, "inbox", { title, body: text, tag: "announcement" }).catch((e) =>
       logger.warn("announce failed", uid, e.message),
     );
   }
@@ -120,10 +137,17 @@ exports.onChatMessage = onDocumentCreated("teams/{teamId}/chat/{msgId}", async (
     members.docs
       .filter((d) => d.id !== m.uid)
       .map(async (d) => {
-        // "לא להפריע": מי שלומדת עכשיו עם טיימר לא מקבלת התראה על צ'אט
+        // "לא להפריע": לא שולחים Push בזמן למידה. במקום זאת צוברים
+        // מונה ב-users/{uid}, כך שהסיכום יוצג גם אם ההודעות הגיעו כשהאפליקציה סגורה.
         if (isStudying(d.data())) {
           const p = await prefsOf(d.id);
-          if (p.dnd !== false) return;
+          if (p.dnd !== false) {
+            await db.collection("users").doc(d.id).set({
+              dndPendingChat: admin.firestore.FieldValue.increment(1),
+              dndPendingChatUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            }, { merge: true });
+            return;
+          }
         }
         await sendToUser(d.id, "chat", {
           title: `${m.name || "חברה"} · ${teamName}`,
@@ -183,3 +207,6 @@ exports.morningReminders = onSchedule({ schedule: "every day 07:30", timeZone: T
     }
   }
 });
+
+/* ---------- עוזר AI (ראו functions/ai.js) ---------- */
+exports.aiAssist = require("./ai").aiAssist;

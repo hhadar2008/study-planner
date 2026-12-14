@@ -4361,7 +4361,7 @@ html.dark :focus-visible {
   border: 0;
   background: none;
   padding: 4px 0;
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   font: inherit;
   font-size: calc(13.5px * var(--fs));
   font-weight: 600;
@@ -4583,7 +4583,7 @@ html.ai-on .icon-btn.ai-only {
   display: inline-grid !important;
 }
 .icon-btn.ai-only {
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
 }
 html.dark .icon-btn.ai-only {
   color: var(--accent-d);
@@ -4675,7 +4675,7 @@ html.dark .icon-btn.ai-only {
   background: var(--surface-2);
 }
 .ai-order li::marker {
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   font-weight: 700;
 }
 .ai-order li.is-focus {
@@ -4693,7 +4693,7 @@ html.dark .icon-btn.ai-only {
 }
 .ai-min {
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
 }
 html.dark .ai-min {
   color: var(--accent-d);
@@ -4889,3 +4889,120 @@ html.dark .ai-min {
   color: var(--green);
   margin-inline-start: 6px;
 }
+
+
+/* =====================================================================
+   פלטת פסטל (ברירת המחדל החדשה)
+   מרככת את צבעי מצב היום. מצב הלילה נשאר כמו שהיה.
+   ===================================================================== */
+:root {
+  --bg: #faf8fc;
+  --bg-grad:
+    radial-gradient(1100px 600px at 100% 0%, #e4f6ee 0%, transparent 60%),
+    radial-gradient(900px 600px at 0% 20%, #efe8fb 0%, transparent 55%),
+    radial-gradient(900px 700px at 40% 100%, #fde9ef 0%, transparent 60%);
+  --surface: #ffffff;
+  --surface-2: #f8f6fb;
+  --surface-3: #efecf5;
+  --text: #2b2a3a;
+  --text-muted: #757287;
+  --border: rgba(60, 50, 90, 0.08);
+  --border-strong: rgba(60, 50, 90, 0.16);
+
+  --blue: #5b8fd4;   --blue-soft: #dcebfa;   --blue-tint: #f0f7ff;
+  --amber: #c98a2e;  --amber-soft: #fcebd6;  --amber-tint: #fff7ec;
+  --green: #3f9f78;  --green-soft: #d9f2e6;  --green-tint: #eefaf4;
+  --violet: #8f74d8; --violet-soft: #e9e2fa; --violet-tint: #f6f3ff;
+  --pink: #d9628f;   --pink-soft: #fbe1ea;   --pink-tint: #fff1f6;
+  --red: #e06a6a;
+
+  --accent-ink: var(--accent);
+}
+html.dark { --accent-ink: var(--accent-d); }
+
+/* צבעים מובילים בפסטל: רקע רך וטקסט כהה לקריאות */
+:root[data-accent="lavender"] { --accent: #c9b8f2; --accent-soft: #f1ecfc; --accent-d: #cdbff5; --accent-ink: #5b43a8; --accent-text: #2b2a3a; }
+:root[data-accent="mint"]     { --accent: #b5e6d0; --accent-soft: #e8f7f0; --accent-d: #b5e6d0; --accent-ink: #2f7a5b; --accent-text: #23362d; }
+:root[data-accent="peach"]    { --accent: #f8cdb8; --accent-soft: #fdf0e8; --accent-d: #f8cdb8; --accent-ink: #a8552f; --accent-text: #3a2a22; }
+:root[data-accent="sky"]      { --accent: #b9d8f5; --accent-soft: #eaf3fc; --accent-d: #b9d8f5; --accent-ink: #2f6aa3; --accent-text: #22303d; }
+:root[data-accent="blush"]    { --accent: #f4bfd2; --accent-soft: #fceaf1; --accent-d: #f4bfd2; --accent-ink: #a83b66; --accent-text: #3a2430; }
+
+/* כרטיסי משימות בגוונים רכים */
+.task-card.tone-0 { --c: #7aa6e0; }
+.task-card.tone-1 { --c: #a38be0; }
+.task-card.tone-2 { --c: #e0a85a; }
+.task-card.tone-3 { --c: #5cb893; }
+.task-card.tone-4 { --c: #e585a8; }
+.task-card.tone-5 { --c: #55b8c2; }
+.task-card.tone-6 { --c: #ee9a72; }
+.task-card.tone-7 { --c: #8f95e8; }
+
+
+/* ==================== החלל המשותף בקבוצה ==================== */
+.space-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.space-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 12px 14px;
+}
+.space-card.is-me { border-color: var(--accent); }
+.space-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.space-card-head .member-avatar { width: 28px; height: 28px; }
+.space-count {
+  margin-inline-start: auto;
+  font-size: calc(12.5px * var(--fs));
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.space-tasks { list-style: none; display: grid; gap: 6px; }
+.space-task {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: var(--r-md);
+  background: #ffffff;
+  border: 1px solid var(--border);
+  color: #2b2a3a;
+}
+.space-task.is-done {
+  background: var(--green-soft);
+  border-color: color-mix(in srgb, var(--green) 35%, transparent);
+}
+.space-task-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.space-task-pct { font-size: calc(12px * var(--fs)); color: #757287; }
+.task-dot {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #cfcbdc;
+  position: relative;
+}
+.task-dot.is-done,
+.space-task.is-done .task-dot {
+  background: var(--green);
+  border-color: var(--green);
+}
+.space-task.is-done .task-dot::after {
+  content: "";
+  position: absolute;
+  inset: 2px 4px 4px 4px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.task-dot.inline { display: inline-block; width: 12px; height: 12px; vertical-align: middle; }
