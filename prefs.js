@@ -28,7 +28,10 @@ export const DEFAULT_PREFS = {
 };
 
 // צבעים מהפלטה הקודמת → הצבע הקרוב בפלטה החדשה
-const OLD_ACCENTS = { indigo: "black", graphite: "black", blue: "navy", teal: "sage", violet: "plum", rose: "clay" };
+const OLD_ACCENTS = {
+  black: "lavender", navy: "sky", sage: "mint", plum: "lavender", clay: "peach", slate: "sky",
+  indigo: "lavender", graphite: "lavender", blue: "sky", teal: "mint", violet: "lavender", rose: "blush",
+};
 
 export function getPrefs() {
   try {

@@ -1686,12 +1686,12 @@ function launchConfetti(count = 140) {
   confettiCanvas.width = window.innerWidth;
   confettiCanvas.height = window.innerHeight;
   const colors = [
-    "#3b82f6",
-    "#d98a0b",
-    "#18a058",
-    "#7c4dde",
-    "#db3a7d",
-    "#f3b341",
+    "#b9d8f5",
+    "#f8d9a8",
+    "#b5e6d0",
+    "#c9b8f2",
+    "#f4bfd2",
+    "#fbe7a1",
   ];
   for (let i = 0; i < count; i++) {
     confettiParts.push({
@@ -2545,12 +2545,12 @@ $("editTaskForm").addEventListener("submit", (e) => {
 
 /* ==================== אירועים חשובים ==================== */
 const EVENT_TYPES = {
-  exam: { label: "מבחן", color: "#e5484d" },
-  final: { label: "מבחן מסכם", color: "#c2410c" },
-  birthday: { label: "יום הולדת", color: "#d6409f" },
-  wedding: { label: "חתונה", color: "#7c3aed" },
-  family: { label: "אירוע משפחתי", color: "#0e9f6e" },
-  other: { label: "אחר", color: "#3b82f6" },
+  exam: { label: "מבחן", color: "#f4a9a9" },
+  final: { label: "מבחן מסכם", color: "#f5bd9c" },
+  birthday: { label: "יום הולדת", color: "#f2b5da" },
+  wedding: { label: "חתונה", color: "#c9b8f2" },
+  family: { label: "אירוע משפחתי", color: "#a8e0c8" },
+  other: { label: "אחר", color: "#b9d8f5" },
 };
 const REMIND_OPTIONS = [
   [0, "ביום האירוע בלבד"],
@@ -3074,7 +3074,7 @@ function renderYearlyView() {
       }
       const evs = eventsOnDay(key);
       const evAttr = evs.length
-        ? ` style="--ev:${EVENT_TYPES[evs[0].type]?.color || "#3b82f6"}" title="${escapeHtml(evs.map((e) => e.title).join(" · "))}"`
+        ? ` style="--ev:${EVENT_TYPES[evs[0].type]?.color || "#b9d8f5"}" title="${escapeHtml(evs.map((e) => e.title).join(" · "))}"`
         : "";
       cells += `<button class="day-cell ${cls} ${evs.length ? "has-event" : ""} ${key === todayKey ? "today" : ""}" data-date="${key}"${evAttr}><span>${day}</span>${dot}</button>`;
     }

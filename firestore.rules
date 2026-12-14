@@ -116,6 +116,15 @@ service cloud.firestore {
       allow update, delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
     }
 
+    // שמות קבוצות תפוסים: מונע שתי קבוצות באותו שם
+    match /teamNames/{key} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if signedIn() && request.resource.data.ownerUid == request.auth.uid
+        && !exists(/databases/$(database)/documents/teams/$(resource.data.teamId));
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+
     match /teams/{teamId} {
       allow get: if isTeamMember(teamId) || (signedIn() && resource.data.ownerUid == request.auth.uid);
       // מנהלת הקבוצה יכולה למצוא את הקבוצות שלה (לשחזור הרשימה)
