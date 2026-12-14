@@ -57,6 +57,8 @@ let rooms = {}; // teamId -> חדר לימוד משותף (teams/{id}/room/timer
 const extraUnsubs = {}; // teamId -> [מאזינים למסמך הקבוצה ולחדר]
 const roomInit = {};
 let editingGoal = false;
+let editingName = false; // שינוי שם הקבוצה (למנהלת בלבד)
+let nameDraft = null;
 let spaceDay = null; // היום שמוצג בכרטיסי החברות (null = היום)
 let goalDraft = null;
 const PRESENCE_STALE = 5 * 60000;
@@ -483,6 +485,46 @@ function goalView() {
   </section>`;
 }
 
+async function saveTeamName() {
+  const t = teams[activeTeam];
+  const name = String($("teamRenameInput")?.value ?? nameDraft ?? "").trim().slice(0, 40);
+  if (!t || t.ownerUid !== user?.uid) return;
+  if (!name) return toast("צריך להקליד שם לקבוצה", "i-lock");
+  if (name === t.name) return cancelRename();
+  try {
+    await setDoc(doc(db, "teams", activeTeam), { name }, { merge: true });
+    teams[activeTeam] = { ...t, name };
+    editingName = false;
+    nameDraft = null;
+    lastRenderSig = "";
+    render();
+    emitTeams();
+    toast("שם הקבוצה עודכן", "i-check");
+  } catch (err) {
+    console.warn("Rename failed:", err);
+    toast(`לא הצלחנו לשנות את השם${err?.code ? ` (${err.code})` : ""}`, "i-lock");
+  }
+}
+
+function startRename() {
+  editingName = true;
+  nameDraft = teams[activeTeam]?.name || "";
+  lastRenderSig = "";
+  render();
+  setTimeout(() => {
+    const el = $("teamRenameInput");
+    el?.focus();
+    el?.select();
+  }, 0);
+}
+
+function cancelRename() {
+  editingName = false;
+  nameDraft = null;
+  lastRenderSig = "";
+  render();
+}
+
 async function saveGoal(clear = false) {
   try {
     const weeklyGoal = clear
@@ -904,7 +946,13 @@ function teamView() {
   <section class="panel team-box">
     <div class="team-head">
       <div>
-        <h2>${esc(t.name)}</h2>
+        ${
+          isOwnerView && editingName
+            ? `<div class="team-rename"><input class="team-input" id="teamRenameInput" maxlength="40" value="${esc(nameDraft ?? t.name)}" aria-label="שם הקבוצה" />
+                <button class="btn btn-dark btn-sm" id="btnRenameSave">שמירה</button>
+                <button class="btn btn-ghost btn-sm" id="btnRenameCancel">ביטול</button></div>`
+            : `<h2>${esc(t.name)}${isOwnerView ? ` <button class="btn btn-ghost btn-sm" id="btnRename" title="שינוי שם הקבוצה" aria-label="שינוי שם הקבוצה">שינוי שם</button>` : ""}</h2>`
+        }
         <span class="subtitle">${list.length} חברות · הדירוג לפי נקודות ב-7 הימים האחרונים</span>
       </div>
       <div class="team-head-actions">
@@ -951,6 +999,7 @@ function renderSignature() {
     teamIds.map((id) => [teams[id]?.name, teams[id]?.weeklyGoal, members[id], rooms[id]]),
     [...openCards],
     editingGoal,
+    editingName,
     spaceDay,
     Boolean(sp()?.timer?.running()),
   ]);
@@ -1021,6 +1070,12 @@ document.addEventListener("click", (e) => {
       return joinRoom();
     case "btnRoomEnd":
       return endRoom();
+    case "btnRename":
+      return startRename();
+    case "btnRenameSave":
+      return saveTeamName();
+    case "btnRenameCancel":
+      return cancelRename();
     case "btnGoalEdit":
       editingGoal = true;
       lastRenderSig = "";
@@ -1073,6 +1128,11 @@ document.addEventListener("change", (e) => {
 
 // טיוטת היעד נשמרת, כדי שעדכון של חברה לא ימחק את מה שהוקלד
 document.addEventListener("keydown", (e) => {
+  if (e.target?.id === "teamRenameInput") {
+    if (e.key === "Enter") { e.preventDefault(); saveTeamName(); }
+    else if (e.key === "Escape") { e.preventDefault(); cancelRename(); }
+    return;
+  }
   if (e.key !== "Enter") return;
   if (e.target?.id === "teamCodeInput") {
     e.preventDefault();
@@ -1084,6 +1144,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 document.addEventListener("input", (e) => {
+  if (e.target?.id === "teamRenameInput") nameDraft = e.target.value;
   if (e.target?.id === "goalTarget" || e.target?.id === "goalKind") {
     goalDraft = { kind: $("goalKind")?.value, target: $("goalTarget")?.value };
   }
