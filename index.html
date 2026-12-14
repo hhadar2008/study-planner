@@ -26,8 +26,9 @@
           var t = p.theme;
           if (!t) {
             var old = JSON.parse(localStorage.getItem("study_planner_pwa_v1") || "{}");
-            t = old.darkMode ? "dark" : "auto";
+            t = old.darkMode ? "dark" : "light";
           }
+          if (t === "auto" && !p.lightDefault) t = "light";
           var dark = t === "dark" || (t !== "light" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
           if (dark) {
             document.documentElement.classList.add("dark");

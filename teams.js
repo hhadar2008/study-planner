@@ -701,6 +701,11 @@ async function leaveTeam(id) {
     if (isOwner) {
       // קודם מוחקים את הצ'אט (במנות), אחר כך את החברות ואת הקבוצה
       const chat = await getDocs(collection(db, "teams", id, "chat"));
+      for (const c of chat.docs) {
+        for (let n = 0; n < (c.data().file?.chunks || 0); n++) {
+          await writeBatch(db).delete(doc(c.ref, "chunks", String(n))).commit().catch(() => {});
+        }
+      }
       for (let i = 0; i < chat.docs.length; i += 400) {
         const b = writeBatch(db);
         chat.docs.slice(i, i + 400).forEach((d) => b.delete(d.ref));
@@ -902,7 +907,7 @@ function teamView() {
       </div>
       <div class="team-head-actions">
         <button class="btn btn-ghost btn-sm" id="btnStartShare"><svg class="ic"><use href="#i-screen" /></svg> ${window.__live?.isHosting() ? "את משדרת כעת" : "שיתוף מסך לקבוצה"}</button>
-        <button class="btn btn-ghost btn-sm" id="btnLeaveTeam">${isOwnerView ? "מחיקת הקבוצה" : "עזיבת הקבוצה"}</button>
+        <button class="btn btn-ghost btn-sm ${isOwnerView ? "btn-delete-team" : ""}" id="btnLeaveTeam">${isOwnerView ? "מחיקת הקבוצה" : "עזיבת הקבוצה"}</button>
       </div>
     </div>
     <div class="team-invite">

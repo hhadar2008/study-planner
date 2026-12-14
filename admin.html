@@ -10,7 +10,7 @@
     <script>
       (function () {
         try {
-          var t = (JSON.parse(localStorage.getItem("sp_prefs_v1") || "{}").theme) || "auto";
+          var t = (JSON.parse(localStorage.getItem("sp_prefs_v1") || "{}").theme) || "light";
           var dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
           if (dark) document.documentElement.classList.add("dark");
           var acc = (JSON.parse(localStorage.getItem("sp_prefs_v1") || "{}").accent) || "black";

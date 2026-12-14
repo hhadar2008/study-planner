@@ -5020,3 +5020,7 @@ html.dark { --accent-ink: var(--accent-d); }
 .mt.is-part .mt-dot { background: #fbdcab; border-color: #efc27c; }
 .mt.is-done .mt-dot { background: #b5e6d0; border-color: #86cdae; }
 .mt.is-done .mt-dot::after { border-color: #1f5c43; }
+
+.btn-delete-team { background: #fbdde0; border-color: #f2b8bf; color: #8f2733; font-weight: 700; }
+.chat-file { display: flex; align-items: center; gap: 8px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: start; }
+.chat-file span { text-decoration: underline; overflow-wrap: anywhere; }

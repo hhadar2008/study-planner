@@ -4,7 +4,7 @@
 const KEY = "sp_prefs_v1";
 
 export const DEFAULT_PREFS = {
-  theme: "auto", // light | dark | auto
+  theme: "light", // light | dark | auto
   // מראה (מערכת עיצוב v2)
   accent: "lavender", // lavender | mint | peach | sky | blush | black | navy | sage | plum | clay | slate
   palette: 2, // 2 = פלטת פסטל
@@ -36,6 +36,11 @@ const OLD_ACCENTS = {
 export function getPrefs() {
   try {
     const stored = JSON.parse(localStorage.getItem(KEY)) || {};
+    // ברירת מחדל בהירה: מי שהייתה על "אוטומטי" עוברת לבהיר פעם אחת
+    if (!stored.lightDefault) {
+      if (stored.theme === "auto") stored.theme = "light";
+      stored.lightDefault = true;
+    }
     // מעבר חד-פעמי לפלטת פסטל: מי שלא בחרה צבע בעצמה (שחור = ברירת המחדל הישנה) מקבלת לבנדר
     if (!stored.palette) {
       if (!stored.accent || stored.accent === "black") stored.accent = "lavender";
