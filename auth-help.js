@@ -5,7 +5,14 @@ import {
   sendPasswordResetEmail,
   updateProfile,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
-import { doc, setDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import {
+  doc,
+  getDoc,
+  setDoc,
+  addDoc,
+  collection,
+  serverTimestamp,
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
 /* ==================== עזרה בהתחברות (נטפרי ומסננים) ====================
    למה זה נתקע אצל משתמשות נטפרי:
@@ -160,6 +167,52 @@ const ERRORS = {
     "התחברות באימייל עוד לא הופעלה באתר. (למנהלת: Firebase Console ← Authentication ← Sign-in method ← Email/Password)",
 };
 
+async function ensureUserDoc(user, fallbackName = "", method = "email") {
+  if (!user?.uid) return;
+  const resolvedName = (fallbackName || user.displayName || "").trim();
+  if (resolvedName) {
+    try {
+      localStorage.setItem("sp_pending_name_" + user.uid, resolvedName);
+    } catch (_) {}
+  }
+  const ref = doc(db, "users", user.uid);
+  const write = async () => {
+    const snap = await getDoc(ref).catch(() => null);
+    const data = {
+      email: user.email || "",
+      photoURL: user.photoURL || "",
+      authProvider: method,
+      lastSeen: serverTimestamp(),
+    };
+    if (resolvedName || !snap?.exists()) data.name = resolvedName;
+    if (!snap?.exists()) data.createdAt = serverTimestamp();
+    await setDoc(ref, data, { merge: true });
+    if (resolvedName) {
+      try {
+        localStorage.removeItem("sp_pending_name_" + user.uid);
+      } catch (_) {}
+    }
+  };
+  try {
+    await write();
+  } catch (_) {
+    await new Promise((r) => setTimeout(r, 450));
+    await write().catch((err) => console.warn("Email user doc sync failed:", err));
+  }
+}
+
+async function logEmailActivity(type, user) {
+  if (!user?.uid) return;
+  try {
+    await addDoc(collection(db, "events"), {
+      type,
+      details: user.email || user.displayName || "משתמשת אימייל",
+      userId: user.uid,
+      timestamp: serverTimestamp(),
+    });
+  } catch (_) {}
+}
+
 async function submitEmail(e) {
   e.preventDefault();
   const mode = $("emailAuthForm").dataset.mode || "login";
@@ -179,15 +232,29 @@ async function submitEmail(e) {
       msg.className = "email-msg ok";
       msg.textContent = "נשלח אימייל עם קישור לאיפוס. אם הקישור חסום בסינון, בקשי לפתוח את הכתובת שמופיעה בו.";
     } else if (mode === "signup") {
+      try {
+        localStorage.setItem("sp_pending_signup_name", name);
+      } catch (_) {}
       const res = await createUserWithEmailAndPassword(auth, email, pass);
+      try {
+        localStorage.setItem("sp_pending_name_" + res.user.uid, name);
+        localStorage.removeItem("sp_pending_signup_name");
+      } catch (_) {}
+      await res.user.getIdToken(true).catch(() => {});
       await updateProfile(res.user, { displayName: name }).catch(() => {});
-      await setDoc(doc(db, "users", res.user.uid), { name, email }, { merge: true }).catch(() => {});
+      await ensureUserDoc(res.user, name, "password");
+      await logEmailActivity("הרשמה באימייל", res.user);
       clearAuthFailures();
     } else {
-      await signInWithEmailAndPassword(auth, email, pass);
+      const res = await signInWithEmailAndPassword(auth, email, pass);
+      await ensureUserDoc(res.user, res.user.displayName || "", "password");
+      await logEmailActivity("התחברות באימייל", res.user);
       clearAuthFailures();
     }
   } catch (err) {
+    try {
+      localStorage.removeItem("sp_pending_signup_name");
+    } catch (_) {}
     msg.className = "email-msg error";
     msg.textContent = ERRORS[err?.code] || `ההתחברות לא הצליחה (${err?.code || "שגיאה"}).`;
   } finally {
