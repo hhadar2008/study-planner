@@ -491,6 +491,19 @@
 
         <!-- מסך 1: היום שלי -->
         <main class="container" id="dailyView">
+          <section class="quote-card" id="dailyQuoteCard" aria-label="משפט היום">
+            <svg class="ic quote-card-spark" aria-hidden="true"><use href="#i-sparkles" /></svg>
+            <div class="quote-card-body">
+              <span class="quote-kicker">משפט היום</span>
+              <p class="quote-text" id="dailyQuoteText"></p>
+            </div>
+            <div class="quote-music">
+              <button type="button" class="btn btn-chip" id="btnQuoteMusic" aria-pressed="false">
+                <svg class="ic" aria-hidden="true"><use href="#i-play" /></svg><span>מוזיקה רגועה</span>
+              </button>
+              <input type="range" id="quoteMusicVol" min="0" max="100" value="40" aria-label="עוצמת המוזיקה" />
+            </div>
+          </section>
           <section class="date-header">
             <div class="date-controls">
               <div class="date-nav-pills">
@@ -1063,5 +1076,6 @@
     <script type="module" src="flashcards.js"></script>
     <script type="module" src="push.js"></script>
     <script type="module" src="ai.js"></script>
+    <script type="module" src="music.js"></script>
   </body>
 </html>
