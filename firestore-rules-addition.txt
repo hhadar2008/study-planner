@@ -1,0 +1,12 @@
+// הוסיפי את החוק הזה בתוך match /databases/{database}/documents { ... } בקובץ firestore.rules,
+// ליד שאר החוקים (isAdmin() כבר קיים אצלך):
+
+    // מפתחות Gemini: כל משתמשת מחוברת קוראת (האתר פונה ל-Gemini מהדפדפן), רק המנהלת כותבת
+    match /aiKeysPublic/{id} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+// וודאי שגם settings/ai מאפשר קריאה לכל מחוברת וכתיבה למנהלת (כנראה כבר כך).
+// אחר כך מפרסמים: firebase deploy --only firestore:rules
+// אפשר גם להדביק את זה ידנית ב-Firebase Console ← Firestore Database ← Rules ← Publish.

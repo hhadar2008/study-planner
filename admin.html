@@ -972,19 +972,72 @@
       /* ==================== טעינת נתונים ==================== */
       /* ==================== עוזר AI: הפעלה, מכסה ושימוש היום ==================== */
       /* ==================== עוזר AI: הגדרות ומפתחות Gemini ====================
-         המפתחות מנוהלים רק דרך פונקציית השרת aiKeysAdmin: היא בודקת כל מפתח מול Gemini
-         לפני שמירה, ומחזירה לכאן רק מפתח מוסתר. */
+         כל מפתח נבדק מול Gemini לפני שמירה ונשמר באוסף aiKeysPublic ב-Firestore. */
       const DEFAULT_AI_MODEL = "gemini-3.5-flash-lite";
       let aiKeys = [];
       let keysFn = null;
+      // ניהול המפתחות ישירות מול Firestore (אוסף aiKeysPublic) ומול Gemini, בלי Cloud Functions.
+      const KEYS_COL = "aiKeysPublic";
+      const publicKey = (d) => {
+        const x = d.data();
+        return { id: d.id, label: x.label || "", masked: x.masked || "••••", status: x.status || "failed", lastError: x.lastError || "", lastReply: x.lastReply || "", addedAt: x.addedAt || 0, lastCheckedAt: x.lastCheckedAt || 0, uses: x.uses || 0, cooling: false };
+      };
+      async function listKeys() {
+        const snap = await getDocs(collection(db, KEYS_COL));
+        return snap.docs.map(publicKey).sort((a, b) => a.addedAt - b.addedAt);
+      }
+      async function refreshReady() {
+        const n = (await getDocs(query(collection(db, KEYS_COL), where("status", "==", "ok")))).size;
+        await setDoc(doc(db, "settings", "ai"), { ready: n > 0, readyKeys: n }, { merge: true });
+      }
       async function keysCall(data) {
-        if (!keysFn) {
-          const f = await import("https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js");
-          const { app } = await import("./firebase-config.js");
-          keysFn = f.httpsCallable(f.getFunctions(app, "europe-west1"), "aiKeysAdmin", { timeout: 70000 });
+        const gc = await import("./gemini-client.js");
+        const sdoc = await getDoc(doc(db, "settings", "ai"));
+        const m = String(sdoc.exists() ? sdoc.data().model || "" : "").trim();
+        const model = /^[a-z0-9.\-]{3,60}$/i.test(m) ? m : gc.DEFAULT_MODEL;
+        const action = data.action || "list";
+        if (action === "list") return { keys: await listKeys(), model };
+
+        if (action === "add") {
+          const key = String(data.key || "")
+            .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, "")
+            .trim()
+            .replace(/^["'`]+|["'`]+$/g, "")
+            .trim();
+          if (!/^[A-Za-z0-9_.\-]{20,300}$/.test(key)) {
+            return { ok: false, reason: "זה לא נראה כמו מפתח API. מפתח של Gemini מתחיל ב-AQ. או ב-AIza, בלי רווחים ובלי מירכאות.", keys: await listKeys() };
+          }
+          const hash = await gc.hashKey(key);
+          const all = await getDocs(collection(db, KEYS_COL));
+          if (all.docs.some((d) => d.data().hash === hash)) return { ok: false, reason: "המפתח הזה כבר נמצא ברשימה.", keys: await listKeys() };
+          if (all.size >= 20) return { ok: false, reason: "אפשר לשמור עד 20 מפתחות. הסירי מפתח ישן קודם.", keys: await listKeys() };
+          const t = await gc.testKey(key, model);
+          if (!t.ok) return { ok: false, reason: t.text, kind: t.kind, keys: await listKeys() };
+          const ref = await addDoc(collection(db, KEYS_COL), {
+            key, hash, masked: gc.maskKey(key), label: String(data.label || "").trim().slice(0, 40),
+            status: "ok", lastError: "", lastReply: t.reply, addedAt: Date.now(), lastCheckedAt: Date.now(), uses: 0,
+          });
+          await refreshReady();
+          return { ok: true, id: ref.id, reply: t.reply, keys: await listKeys() };
         }
-        const res = await keysFn(data);
-        return res.data;
+
+        const id = String(data.id || "");
+        if (!id) throw new Error("חסר מזהה מפתח.");
+        const ref = doc(db, KEYS_COL, id);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) return { ok: false, reason: "המפתח לא נמצא.", keys: await listKeys() };
+        if (action === "remove") {
+          await deleteDoc(ref);
+          await refreshReady();
+          return { ok: true, keys: await listKeys() };
+        }
+        if (action === "test") {
+          const t = await gc.testKey(snap.data().key, model);
+          await updateDoc(ref, t.ok ? { status: "ok", lastError: "", lastReply: t.reply, lastCheckedAt: Date.now() } : { status: "failed", lastError: t.text, lastCheckedAt: Date.now() });
+          await refreshReady();
+          return { ok: t.ok, reason: t.ok ? "" : t.text, reply: t.reply || "", keys: await listKeys() };
+        }
+        throw new Error("פעולה לא מוכרת.");
       }
       const okKeys = () => aiKeys.filter((k) => k.status === "ok").length;
 
@@ -1054,9 +1107,9 @@
           renderKeys();
         } catch (e) {
           console.warn("AI keys load:", e);
-          const missing = /not-found|internal/.test(String(e?.code || ""));
+          const missing = /permission-denied/.test(String(e?.code || ""));
           $("ai-keys-list").innerHTML = `<div class="empty">${missing
-            ? "פונקציית השרת של העוזר עוד לא פורסמה. הריצי: firebase deploy --only functions"
+            ? "אין הרשאה לאוסף aiKeysPublic. צריך להוסיף את החוק שלו ל-firestore.rules ולפרסם אותו (ראי בהוראות)."
             : "לא הצלחנו לטעון את המפתחות. בדקי את החיבור ונסי לרענן."}</div>`;
         }
       }
@@ -1080,7 +1133,15 @@
             keyResult("err", `<b>המפתח לא נוסף.</b><br>${escapeHtml(r.reason || "סיבה לא ידועה.")}`);
           }
         } catch (err) {
-          keyResult("err", `<b>הבדיקה לא הצליחה.</b><br>${escapeHtml(err?.message || "בדקי את החיבור ונסי שוב.")}`);
+          const denied = /permission-denied/.test(String(err?.code || ""));
+          keyResult(
+            "err",
+            `<b>הבדיקה לא הצליחה.</b><br>${
+              denied
+                ? "אין הרשאה לכתוב ל-Firestore. צריך להוסיף את החוק של aiKeysPublic ל-firestore.rules ולפרסם אותו."
+                : escapeHtml(err?.message || "בדקי את החיבור ונסי שוב.")
+            }`,
+          );
         } finally {
           btn.disabled = false;
         }

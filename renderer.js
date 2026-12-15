@@ -69,6 +69,67 @@ const DAY_LINES = [
   "התחלה קטנה עדיפה על תוכנית מושלמת.",
   "מה הצעד הכי קטן שאפשר לעשות עכשיו?",
   "היום לא צריך להיות מושלם, רק להתקדם.",
+  "כל עמוד שנלמד היום הוא פחות עמוד לדאוג ממנו מחר.",
+  "את לא חייבת להרגיש מוכנה כדי להתחיל. ההתחלה היא זו שמכינה אותך.",
+  "עשרים דקות של ריכוז שוות יותר משעתיים של חצי-למידה.",
+  "גם יום איטי הוא יום שבו התקדמת.",
+  "הקושי שאת מרגישה עכשיו הוא הסימן שאת לומדת משהו חדש.",
+  "אין צורך להבין הכול בבת אחת. מספיק להבין את הדבר הבא.",
+  "הפסקה קטנה היא חלק מהלמידה, לא ויתור עליה.",
+  "מי שחוזרת על החומר מעט בכל יום, יודעת אותו הרבה יותר טוב מי שמנסה בלילה האחרון.",
+  "טעות היא דרך לגלות מה עוד צריך לתרגל.",
+  "את בונה את העתיד שלך בצעדים קטנים, ובדיוק היום הוספת עוד אחד.",
+  "כשקשה להתחיל, אפשר להבטיח לעצמך חמש דקות בלבד. בדרך כלל ממשיכים.",
+  "ההתמדה שלך חשובה יותר מהמהירות שלך.",
+  "סדר קטן על השולחן הוא סדר קטן בראש.",
+  "לא צריך להשוות את עצמך לאף אחת. הדרך שלך היא שלך.",
+  "כל משימה שסימנת היא הוכחה שאת מסוגלת.",
+  "מותר לבקש עזרה. גם זו דרך חכמה ללמוד.",
+  "שבי, פתחי, והתחילי. את השאר ההתקדמות תעשה בשבילך.",
+  "מי שיודעת מה היא לומדת היום, לומדת בשקט.",
+  "לא חייבים להיות בשיא כוחות כדי להתקדם, מספיק להיות בדרך.",
+  "מה שקשה היום יהיה מוכר מחר, ומובן מחרתיים.",
+  "את חזקה יותר ממה שאת חושבת, והיום תקבלי עוד הוכחה.",
+  "הפחד מהמבחן קטן כשהחומר מוכר. קחי עוד צעד קטן להכרה.",
+  "סיכום קצר במילים שלך שווה יותר מעשר קריאות.",
+  "היום אפשר לעשות את הדבר הקשה קודם, ואז כל השאר מרגיש קל.",
+  "שינה טובה היא חלק מתוכנית הלימודים.",
+  "כוס מים, נשימה עמוקה, וממשיכים.",
+  "אם הלכת לאיבוד, חזרי לצעד הקטן הבא. הוא תמיד שם.",
+  "החלטה קטנה בבוקר מכוונת את כל היום.",
+  "את לא לבד בזה. כולן מתקשות לפעמים, וממשיכות.",
+  "כל פעם שחזרת ללימודים אחרי הסחת דעת, חיזקת את הריכוז שלך.",
+  "התקדמות קטנה ביום, ובעוד חודש תתפלאי כמה עשית.",
+  "אין חומר שאי אפשר ללמוד, יש חומר שעוד לא פירקנו לחלקים.",
+  "הרשימה ארוכה? נבחר דבר אחד, ונתחיל ממנו.",
+  "גם כשלא בא לך, את יכולה לבחור להתחיל. הבחירה הזו שלך.",
+  "הישגים נבנים משגרה, לא מהשראה.",
+  "תני לעצמך קרדיט על מה שכבר למדת.",
+  "יום שבו למדת, גם מעט, הוא יום שלא הלך לאיבוד.",
+  "אל תחכי למצב רוח מושלם. תתחילי, והוא יגיע.",
+  "כשהראש מלא, רשמי את המחשבות בחניית המחשבות וחזרי למשימה.",
+  "הלמידה שלך היא מתנה שאת נותנת לעצמך.",
+  "שאלה טובה היא כבר חצי הבנה.",
+  "מי שסוגרת היום משימה קטנה, פותחת לעצמה מחר דלת גדולה.",
+  "את לא צריכה ללמוד את הכול היום. רק את מה שתכננת.",
+  "חזרה קצרה בערב נשארת בזיכרון הרבה יותר זמן.",
+  "כל תחילה קשה, וכל המשך קל ממנה.",
+  "הקשב שלך הוא כוח. תני לו לנוח ואז תחזירי אותו לעבודה.",
+  "הצלחה היא לא ציון. היא לדעת שעשית את מה שהיית מסוגלת לו היום.",
+  "בעזרת ה', צעד אחר צעד, את מגיעה לשם.",
+  "כשהמשימה גדולה, חלקי אותה לצעדים קטנים, ורק אחר כך תתחילי.",
+  "האחריות שלך על הלימודים היא הסימן שלך לבגרות.",
+  "גם כשנדמה שלא התקדמת, הידע נבנה בשקט.",
+  "חייכי, התחילי, והמשיכי עד שתסיימי את מה שתכננת להיום.",
+  "הלימוד של היום הוא ההשקעה שתודי לעצמך עליה בעוד כמה שבועות.",
+  "תתחילי מהחלק הכי קל במשימה, ותראי איך הגלגל מתחיל להסתובב.",
+  "מי שמתמידה, מגיעה. זה פשוט כל כך.",
+  "את ראויה להצלחה, וההצלחה נבנית מימים כמו היום.",
+  "גם מבחן גדול הוא אוסף של שאלות קטנות. את יכולה עם כל אחת מהן.",
+  "סיימת צעד קטן? עצרי רגע, ותגידי לעצמך כל הכבוד.",
+  "המשימה של היום היא לא להיות מושלמת אלא להיות עקבית.",
+  "בכל פעם שאת מחליטה ללמוד, את מחליטה על עצמך.",
+  "עוד קצת כוח, ועוד צעד אחד. את שם.",
 ];
 
 const HEBREW_DAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
@@ -128,6 +189,11 @@ const $ = (id) => document.getElementById(id);
 const icon = (name, cls = "ic") =>
   `<svg class="${cls}"><use href="#${name}"/></svg>`;
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+// מספר היום מאז 1.1.2026, כדי שהמשפט היומי יתחלף בכל יום ויהיה זהה לכולן באותו תאריך
+const dailyLine = (d) => {
+  const day = Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(2026, 0, 1)) / 86400000);
+  return DAY_LINES[((day % DAY_LINES.length) + DAY_LINES.length) % DAY_LINES.length];
+};
 const uid = () => String(Date.now()) + Math.random().toString(36).slice(2, 6);
 const cleanForFirestore = (obj) => JSON.parse(JSON.stringify(obj));
 
@@ -2163,9 +2229,12 @@ function renderGreeting() {
           ? "ערב טוב"
           : "לילה טוב";
   $("greetTitle").textContent = g;
-  if (!$("greetSub").dataset.set) {
-    $("greetSub").textContent = pick(DAY_LINES);
-    $("greetSub").dataset.set = "1";
+  // משפט מוטיבציה יומי בכרטיס בולט: אותו משפט כל היום, ומשפט אחר מחר (לפי תאריך)
+  const todayKey = formatDateKey(new Date());
+  const qEl = $("dailyQuoteText");
+  if (qEl && qEl.dataset.set !== todayKey) {
+    qEl.textContent = dailyLine(new Date());
+    qEl.dataset.set = todayKey;
   }
 }
 
@@ -3320,9 +3389,10 @@ function renderParkingLot() {
   list.innerHTML = appData.parkingLot
     .map(
       (item) => `
-      <li class="parking-item">
+      <li class="parking-item" draggable="true" data-drag-park="${item.id}" title="אפשר לגרור למשימה כדי להפוך לצעד קטן שלה">
         <span>${escapeHtml(item.text)}</span>
         <div class="parking-item-actions">
+          <button class="btn btn-sm btn-ghost" data-action="park-to-sub" data-id="${item.id}" title="הוספה כצעד קטן במשימה">${icon("i-plus")} לצעד קטן</button>
           <button class="btn btn-sm btn-ghost" data-action="promote-parking" data-id="${item.id}" title="העברה למשימות היום">${icon("i-plus")} להיום</button>
           <button class="icon-btn danger" data-action="delete-parking" data-id="${item.id}">${icon("i-x")}</button>
         </div>
@@ -3553,8 +3623,63 @@ function moveSubtask(fromTaskId, subId, toTaskId, beforeSubId = null, originEl =
   renderAll();
 }
 
+// מחשבה מ"חניית מחשבות" שהופכת לצעד קטן במשימה (גרירה או כפתור)
+function parkingToSubtask(parkId, taskId, originEl = null) {
+  const item = appData.parkingLot.find((p) => p.id === parkId);
+  const dayRecord = getDayRecord(formatDateKey(selectedDate));
+  const task = dayRecord.tasks.find((t) => t.id === taskId);
+  if (!item || !task) return;
+  const now = Date.now();
+  task.subtasks = task.subtasks || [];
+  task.subtasks.push({ id: uid(), title: String(item.text).slice(0, 120), done: false });
+  task.done = false;
+  task.updatedAt = now;
+  dayRecord.updatedAt = now;
+  appData.parkingLot = appData.parkingLot.filter((p) => p.id !== parkId);
+  const rect = (originEl || document.body).getBoundingClientRect();
+  syncTaskAwards(task, dayRecord, { getBoundingClientRect: () => rect });
+  persist();
+  renderAll();
+  showToast("המחשבה נוספה כצעד קטן במשימה", "i-check");
+}
+
+function openParkMenu(parkId, anchor) {
+  document.getElementById("moveSubMenu")?.remove();
+  const tasks = getDayRecord(formatDateKey(selectedDate)).tasks;
+  const menu = document.createElement("div");
+  menu.id = "moveSubMenu";
+  menu.className = "move-sub-menu";
+  menu.setAttribute("role", "menu");
+  menu.innerHTML = tasks.length
+    ? `<div class="move-sub-title">להוסיף כצעד קטן במשימה:</div>${tasks
+        .map((t) => `<button type="button" role="menuitem" data-to="${t.id}">${escapeHtml(t.title)}</button>`)
+        .join("")}`
+    : '<div class="move-sub-title">אין משימות ביום הזה. אפשר ללחוץ "להיום".</div>';
+  document.body.appendChild(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.top = `${Math.min(window.innerHeight - menu.offsetHeight - 8, r.bottom + 6) + window.scrollY}px`;
+  menu.style.left = `${Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, r.left)) + window.scrollX}px`;
+  const close = (ev) => {
+    if (menu.contains(ev.target) && ev.target.dataset.to) parkingToSubtask(parkId, ev.target.dataset.to, anchor);
+    if (!menu.contains(ev.target) || ev.target.dataset.to) {
+      menu.remove();
+      document.removeEventListener("click", close, true);
+    }
+  };
+  setTimeout(() => document.addEventListener("click", close, true), 0);
+}
+
 let dragSub = null;
+let dragPark = null;
 document.addEventListener("dragstart", (e) => {
+  const park = e.target.closest?.(".parking-item[data-drag-park]");
+  if (park) {
+    dragPark = park.dataset.dragPark;
+    park.classList.add("dragging");
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", dragPark);
+    return;
+  }
   const li = e.target.closest?.(".subtask-item[data-drag-sub]");
   if (!li) return;
   dragSub = { taskId: li.dataset.dragTask, subId: li.dataset.dragSub };
@@ -3564,12 +3689,13 @@ document.addEventListener("dragstart", (e) => {
 });
 document.addEventListener("dragend", () => {
   dragSub = null;
+  dragPark = null;
   document
     .querySelectorAll(".dragging, .drop-target, .drop-before")
     .forEach((el) => el.classList.remove("dragging", "drop-target", "drop-before"));
 });
 document.addEventListener("dragover", (e) => {
-  if (!dragSub) return;
+  if (!dragSub && !dragPark) return;
   const card = e.target.closest?.(".task-card");
   if (!card) return;
   e.preventDefault();
@@ -3577,9 +3703,18 @@ document.addEventListener("dragover", (e) => {
   document.querySelectorAll(".drop-target, .drop-before").forEach((el) => el.classList.remove("drop-target", "drop-before"));
   card.classList.add("drop-target");
   const overSub = e.target.closest(".subtask-item");
-  if (overSub && overSub.dataset.dragSub !== dragSub.subId) overSub.classList.add("drop-before");
+  if (dragSub && overSub && overSub.dataset.dragSub !== dragSub.subId) overSub.classList.add("drop-before");
 });
 document.addEventListener("drop", (e) => {
+  if (dragPark) {
+    const card = e.target.closest?.(".task-card");
+    if (!card) return;
+    e.preventDefault();
+    const id = dragPark;
+    dragPark = null;
+    parkingToSubtask(id, card.dataset.card, card);
+    return;
+  }
   if (!dragSub) return;
   const card = e.target.closest?.(".task-card");
   if (!card) return;
@@ -3624,6 +3759,10 @@ function openMoveMenu(taskId, subId, anchor) {
 document.addEventListener("click", (e) => {
   const target = e.target.closest("[data-action]");
   if (!target || target.tagName === "INPUT") return;
+  if (target.dataset.action === "park-to-sub") {
+    openParkMenu(target.dataset.id, target);
+    return;
+  }
   if (target.dataset.action === "move-sub") {
     openMoveMenu(target.dataset.taskId, target.dataset.subId, target);
     return;

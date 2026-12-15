@@ -5273,3 +5273,75 @@ html.dark { --accent-ink: var(--accent-d); }
 .forum-member-main .forum-hw-track { width: 100%; flex: none; }
 .forum-member-count { flex: 0 0 auto; font-size: calc(13px * var(--fs, 1)); color: var(--text-muted); white-space: nowrap; }
 .forum-footer { display: flex; justify-content: flex-start; margin: 8px 0 24px; }
+
+/* חניית מחשבות: גרירה לצעד קטן */
+.parking-item[draggable="true"] { cursor: grab; }
+.parking-item.dragging { opacity: 0.5; }
+
+/* ---------- כרטיס "משפט היום" ---------- */
+.quote-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+  padding: calc(22px * var(--ds, 1)) 26px;
+  border-radius: var(--r-xl);
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(500px 220px at 100% 0%, color-mix(in srgb, var(--violet) 16%, transparent), transparent 70%),
+    radial-gradient(420px 200px at 0% 100%, color-mix(in srgb, var(--green) 14%, transparent), transparent 70%),
+    var(--surface);
+  box-shadow: var(--shadow-md, 0 8px 24px rgba(21, 24, 29, 0.06));
+  animation: fadeUp 0.5s var(--ease) both;
+}
+.quote-card-spark {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 7px;
+  border-radius: 50%;
+  color: var(--violet);
+  background: var(--violet-soft);
+}
+.quote-card-body { flex: 1 1 320px; min-width: 0; }
+.quote-kicker {
+  display: inline-block;
+  margin-bottom: 4px;
+  font-size: calc(12px * var(--fs, 1));
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--violet);
+}
+.quote-text {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: calc(clamp(20px, 2.4vw, 28px) * var(--fs, 1));
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text);
+  text-wrap: balance;
+}
+.quote-music {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.quote-music .btn.is-on {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.quote-music input[type="range"] {
+  width: 90px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+@media (max-width: 640px) {
+  .quote-card { padding: 18px; }
+  .quote-music { width: 100%; justify-content: space-between; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quote-card { animation: none; }
+}

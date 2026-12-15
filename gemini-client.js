@@ -1,0 +1,373 @@
+/* ==================== עוזר הלמידה: קריאה ישירה ל-Gemini מהדפדפן ====================
+   אין שרת ואין Cloud Functions. המפתחות שמורים ב-Firestore באוסף aiKeysPublic
+   (קריאה: כל משתמשת מחוברת, כתיבה: המנהלת בלבד, לפי חוקי Firestore).
+   המכסה היומית נספרת בדפדפן (localStorage). זו מכסה "נעימה", לא הגנה אמיתית.
+   מומלץ להגביל את המפתח ב-Google AI Studio לכתובת האתר בלבד (HTTP referrers). */
+
+import { db } from "./firebase-config.js";
+import { collection, doc, getDoc, getDocs, query, where } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+export class AiError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = "AiError";
+    this.code = code;
+  }
+}
+
+export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const TZ = "Asia/Jerusalem";
+
+/* ---------- הנחיות קבועות לעוזר ---------- */
+const SYSTEM = `את "עוזרת הלמידה" של אתר מתכנן הלימודים, אתר לתלמידות.
+כללים:
+- כותבת בעברית, בפנייה בלשון נקבה, בשפה נקייה, מכבדת וחמה, בלי סלנג גס.
+- התוכן מתאים לציבור שומר תורה ומצוות: צנוע, ללא תכנים לא ראויים, ללא התייחסות לתרבות חילונית לא רלוונטית.
+- עוזרת רק בנושאי לימוד, ארגון זמן, משימות והתמדה, בתוך מה שהאתר עושה. אם שואלים על משהו אחר, מחזירה בעדינות לנושא הלימודים.
+- לא פוסקת הלכה למעשה. שאלה הלכתית מעשית: מפנה בנימוס לרב או למורה.
+- לא ממציאה מקורות, ציטוטים או עובדות. אם לא בטוחה, אומרת זאת בפשטות.
+- קצרה וברורה. מעדיפה צעדים קטנים ומעשיים.
+- לא מבקשת ולא שומרת פרטים אישיים.`;
+
+
+const str = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+const longStr = (v, max) => String(v ?? "").replace(/\r\n?/g, "\n").trim().slice(0, max);
+export const maskKey = (k) => (k.length > 10 ? `${k.slice(0, 4)}…${k.slice(-4)}` : "••••");
+export async function hashKey(k) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(k));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+const todayIL = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+
+async function aiSettings() {
+  let d = {};
+  try {
+    const s = await getDoc(doc(db, "settings", "ai"));
+    d = s.exists() ? s.data() : {};
+  } catch (_) {}
+  const model = String(d.model || "").trim();
+  return {
+    enabled: d.enabled === true,
+    dailyLimit: Math.min(500, Math.max(1, Number(d.dailyLimit) || 30)),
+    model: /^[a-z0-9.\-]{3,60}$/i.test(model) ? model : DEFAULT_MODEL,
+  };
+}
+
+/** מכסה יומית בדפדפן. זורק שגיאה אם נגמרה, ומחזיר כמה נשארו. */
+function takeQuota(uid, limit) {
+  const k = `ai_quota_${uid}`;
+  const day = todayIL();
+  let used = 0;
+  try {
+    const d = JSON.parse(localStorage.getItem(k) || "{}");
+    used = d.day === day ? Number(d.count) || 0 : 0;
+  } catch (_) {}
+  if (used >= limit) throw new AiError("resource-exhausted", "המכסה היומית של העוזר נגמרה. אפשר לנסות שוב מחר.");
+  try { localStorage.setItem(k, JSON.stringify({ day, count: used + 1 })); } catch (_) {}
+  return { remaining: limit - used - 1, refund: () => { try { localStorage.setItem(k, JSON.stringify({ day, count: used })); } catch (_) {} } };
+}
+
+/* ---------- Gemini: בקשה אחת עם מפתח אחד ---------- */
+async function geminiRequest(key, model, body, timeoutMs = 45000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: "POST",
+        signal: ctrl.signal,
+        headers: { "content-type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify(body),
+      },
+    );
+    const data = await res.json().catch(() => ({}));
+    return { status: res.status, data };
+  } catch (err) {
+    return { status: 0, data: {}, network: err?.name === "AbortError" ? "timeout" : "network" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const textOf = (data) => (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+
+/** הסבר בעברית למה מפתח/בקשה נכשלו. kind: invalid | denied | quota | model | region | blocked | network | server */
+function explainError(r, model) {
+  const st = r.status;
+  const e = r.data?.error || {};
+  const msg = String(e.message || "");
+  const reasons = JSON.stringify(e.details || []);
+  if (r.network === "timeout") return { kind: "network", text: "Gemini לא ענה בזמן (יותר מ-45 שניות). נסי שוב בעוד רגע." };
+  if (r.network) return { kind: "network", text: "לא הצלחנו להגיע לשרת של Gemini. נסי שוב בעוד רגע." };
+  if (/API_KEY_INVALID|API key not valid|API key expired/i.test(reasons + msg)) {
+    return { kind: "invalid", text: "המפתח לא תקין או שפג תוקפו. ודאי שהעתקת אותו במלואו מ-Google AI Studio (מתחיל ב-AQ. או ב-AIza)." };
+  }
+  if (/location is not supported/i.test(msg)) {
+    return { kind: "region", text: "Gemini API לא זמין באזור של השרת. (אפשר להעביר את הפונקציות לאזור us-central1.)" };
+  }
+  if (st === 400 && /model/i.test(msg)) return { kind: "model", text: `המודל "${model}" לא קיים או לא נתמך. בדקי את שם המודל בהגדרות העוזר.` };
+  if (st === 400) return { kind: "invalid", text: `הבקשה נדחתה: ${msg.slice(0, 160) || "מפתח או הגדרה לא תקינים"}.` };
+  if (st === 401 || st === 403) {
+    if (/SERVICE_DISABLED|has not been used|is disabled/i.test(reasons + msg)) {
+      return { kind: "denied", text: "ה-Generative Language API לא מופעל בפרויקט של המפתח. צרי מפתח חדש ב-Google AI Studio, או הפעילי את ה-API בפרויקט." };
+    }
+    if (/referer|referrer|ip address|restricted/i.test(msg)) {
+      return { kind: "denied", text: "המפתח מוגבל לאתרים או לכתובות מסוימים, ולכן השרת לא יכול להשתמש בו. צרי מפתח בלי הגבלת אתרים (או עם הגבלה ל-Generative Language API בלבד)." };
+    }
+    return { kind: "denied", text: "למפתח אין הרשאה להשתמש ב-Gemini API." };
+  }
+  if (st === 404) return { kind: "model", text: `המודל "${model}" לא נמצא. ייתכן שהוחלף בגרסה חדשה; עדכני את שם המודל בהגדרות העוזר.` };
+  if (st === 429) return { kind: "quota", text: "המכסה של המפתח נגמרה כרגע (יותר מדי בקשות). אפשר לנסות שוב מאוחר יותר, או להוסיף מפתח נוסף." };
+  if (st >= 500) return { kind: "server", text: "ל-Gemini יש תקלה זמנית. נסי שוב בעוד כמה דקות." };
+  return { kind: "server", text: `תשובה לא צפויה מ-Gemini (קוד ${st}).` };
+}
+
+/** הודעת בדיקה קצרה: האם המפתח עובד עם המודל */
+export async function testKey(key, model) {
+  const r = await geminiRequest(
+    key,
+    model,
+    {
+      contents: [{ role: "user", parts: [{ text: "בדיקת חיבור. עני במילה אחת בלבד: תקין" }] }],
+      generationConfig: { maxOutputTokens: 512 },
+    },
+    30000,
+  );
+  if (r.status === 200 && Array.isArray(r.data?.candidates)) {
+    return { ok: true, reply: str(textOf(r.data), 60) || "(התקבלה תשובה)" };
+  }
+  return { ok: false, ...explainError(r, model) };
+}
+
+
+/* ---------- מאגר המפתחות ---------- */
+let keyCache = { at: 0, list: [] };
+const cooldowns = new Map(); // id -> זמן סיום עומס
+const dead = new Set(); // מפתחות שנכשלו בגלל הרשאה/תקינות בסשן הזה
+async function approvedKeys() {
+  if (Date.now() - keyCache.at < 60000 && keyCache.list.length) return keyCache.list;
+  const snap = await getDocs(query(collection(db, "aiKeysPublic"), where("status", "==", "ok")));
+  keyCache = { at: Date.now(), list: snap.docs.map((d) => ({ id: d.id, key: d.data().key })) };
+  return keyCache.list;
+}
+
+async function callModel({ prompt, json, maxTokens, model }) {
+  let all;
+  try {
+    all = await approvedKeys();
+  } catch (e) {
+    throw new AiError("failed-precondition", "אין גישה למפתחות העוזר. המנהלת צריכה לעדכן את חוקי Firestore.");
+  }
+  const keys = all.filter((k) => k.key && !dead.has(k.id) && (cooldowns.get(k.id) || 0) < Date.now());
+  if (!keys.length) throw new AiError("failed-precondition", "העוזר עוד לא הוגדר, או שכל המפתחות עמוסים כרגע. נסי שוב מאוחר יותר.");
+  const start = Math.floor(Math.random() * keys.length);
+  const body = {
+    systemInstruction: { parts: [{ text: SYSTEM }] },
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig: { maxOutputTokens: maxTokens, ...(json ? { responseMimeType: "application/json" } : {}) },
+  };
+  let last = null;
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[(start + i) % keys.length];
+    const r = await geminiRequest(k.key, model, body);
+    if (r.status === 200) {
+      const text = textOf(r.data);
+      if (!text) throw new AiError("internal", "העוזר לא החזיר תשובה לשאלה הזו. נסי לנסח אחרת.");
+      return text;
+    }
+    last = explainError(r, model);
+    if (last.kind === "quota") cooldowns.set(k.id, Date.now() + 5 * 60000);
+    else if (last.kind === "invalid" || last.kind === "denied") dead.add(k.id);
+    else if (last.kind === "model" || last.kind === "region") break;
+  }
+  throw new AiError("unavailable", last?.kind === "quota" ? "העוזר עמוס כרגע. נסי שוב בעוד כמה דקות." : last?.text || "העוזר לא זמין כרגע. נסי שוב בעוד רגע.");
+}
+
+function parseJson(text) {
+  const t = String(text || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "");
+  try {
+    return JSON.parse(t);
+  } catch (_) {
+    const m = t.match(/\{[\s\S]*\}/);
+    if (m) {
+      try {
+        return JSON.parse(m[0]);
+      } catch (_) {}
+    }
+  }
+  throw new AiError("internal", "העוזר החזיר תשובה לא ברורה. נסי שוב.");
+}
+
+/* ---------- המצבים ---------- */
+const MODES = {
+  // מה ללמוד היום: באיזה סדר, כמה זמן, ומה המוקד
+  async plan_day(input, model) {
+    const tasks = (Array.isArray(input.tasks) ? input.tasks : []).slice(0, 30).map((t) => ({
+      id: str(t.id, 40),
+      title: str(t.title, 120),
+      category: str(t.category, 20),
+      steps: Math.max(0, Math.min(50, Number(t.steps) || 0)),
+      stepsDone: Math.max(0, Math.min(50, Number(t.stepsDone) || 0)),
+    }));
+    if (!tasks.length) throw new AiError("invalid-argument", "אין משימות פתוחות לסדר.");
+    const events = (Array.isArray(input.events) ? input.events : []).slice(0, 8).map((e) => ({
+      title: str(e.title, 80),
+      type: str(e.type, 20),
+      inDays: Math.max(0, Math.min(60, Number(e.inDays) || 0)),
+    }));
+    const prompt = `תעזרי לי להחליט מה ללמוד היום ובאיזה סדר. השעה עכשיו בערך ${str(input.time, 10)}, ונשארו לי בערך ${Math.max(0, Math.min(16, Number(input.hoursLeft) || 0))} שעות לימוד.
+המשימות הפתוחות (JSON): ${JSON.stringify(tasks)}
+אירועים ומבחנים קרובים (JSON): ${JSON.stringify(events)}
+החזירי JSON במבנה:
+{"order":[{"id":"...","why":"משפט קצר למה במקום הזה","minutes":מספר}],"focusId":"id של המשימה הכי חשובה להיום","tips":["עד 3 טיפים קצרים"],"note":"משפט עידוד קצר"}
+כללים: כל id חייב להיות מהרשימה, כל משימה פעם אחת. מה שקשור למבחן קרוב קודם. לסירוגין בין קשה לקל. אם אין מספיק זמן לכל המשימות, לשים בסוף את מה שאפשר לדחות.`;
+    const out = parseJson(await callModel({ prompt, json: true, maxTokens: 2048, model }));
+    const ids = new Set(tasks.map((t) => t.id));
+    const seen = new Set();
+    const order = (Array.isArray(out.order) ? out.order : [])
+      .filter((o) => ids.has(String(o?.id)) && !seen.has(String(o.id)) && seen.add(String(o.id)))
+      .map((o) => ({ id: String(o.id), why: str(o.why, 160), minutes: Math.max(5, Math.min(240, Math.round(Number(o.minutes) || 25))) }));
+    tasks.forEach((t) => !seen.has(t.id) && order.push({ id: t.id, why: "", minutes: 25 }));
+    return {
+      order,
+      focusId: ids.has(String(out.focusId)) ? String(out.focusId) : order[0]?.id || "",
+      tips: (Array.isArray(out.tips) ? out.tips : []).slice(0, 3).map((t) => str(t, 160)).filter(Boolean),
+      note: str(out.note, 200),
+    };
+  },
+
+  // איך הכי קל להתקדם במשימה: צעדים קטנים + הצעד הכי קל להתחלה
+  async breakdown(input, model) {
+    const title = str(input.title, 160);
+    if (!title) throw new AiError("invalid-argument", "חסר שם משימה.");
+    const existing = (Array.isArray(input.existing) ? input.existing : []).slice(0, 20).map((s) => str(s, 100));
+    const prompt = `איך הכי קל להתקדם במשימה הזו? פרקי אותה לצעדים קטנים ומעשיים (כל צעד 10 עד 30 דקות, מתחיל בפועל, עד 10 מילים).
+משימה: "${title}" (קטגוריה: ${str(input.category, 20) || "לימוד"})
+${existing.length ? `צעדים שכבר קיימים (לא לחזור עליהם): ${JSON.stringify(existing)}` : ""}
+החזירי JSON: {"steps":["...","..."],"easiest":מספר הצעד (מ-0) שהכי קל להתחיל בו עכשיו,"tip":"משפט אחד: איך להתחיל בלי להתקע"}. בין 3 ל-7 צעדים.`;
+    const out = parseJson(await callModel({ prompt, json: true, maxTokens: 1200, model }));
+    const steps = (Array.isArray(out.steps) ? out.steps : []).map((s) => str(s, 100)).filter(Boolean).slice(0, 8);
+    if (!steps.length) throw new AiError("internal", "לא התקבלו צעדים. נסי שוב.");
+    const easiest = Number.isInteger(out.easiest) && out.easiest >= 0 && out.easiest < steps.length ? out.easiest : 0;
+    return { steps, easiest, tip: str(out.tip, 200) };
+  },
+
+  // שאלה על החומר
+  async ask(input, model) {
+    const question = longStr(input.question, 1500);
+    if (!question) throw new AiError("invalid-argument", "כתבי שאלה.");
+    const material = longStr(input.material, 8000);
+    const history = (Array.isArray(input.history) ? input.history : []).slice(-6).map((h) => ({
+      role: h?.role === "assistant" ? "העוזרת" : "התלמידה",
+      text: longStr(h?.text, 1200),
+    }));
+    const prompt = `${material ? `חומר הלימוד שהתלמידה הדביקה:\n"""\n${material}\n"""\n\n` : ""}${
+      history.length ? `השיחה עד עכשיו:\n${history.map((h) => `${h.role}: ${h.text}`).join("\n")}\n\n` : ""
+    }השאלה: ${question}
+
+עני בעברית, ממוקד וברור. אפשר עיצוב פשוט: כותרות (##), **הדגשה**, רשימות (- או 1.). בלי טבלאות ובלי HTML.
+אם יש חומר מודבק, התבססי עליו בלבד ואל תוסיפי עובדות שלא מופיעות בו בלי לציין זאת.`;
+    return { text: longStr(await callModel({ prompt, json: false, maxTokens: 2500, model }), 8000) };
+  },
+
+  // כרטיסיות חזרה מחומר
+  async flashcards(input, model) {
+    const material = longStr(input.material, 8000);
+    if (material.length < 30) throw new AiError("invalid-argument", "הדביקי קצת יותר חומר (לפחות כמה משפטים).");
+    const count = Math.max(3, Math.min(20, Math.round(Number(input.count) || 8)));
+    const prompt = `צרי ${count} כרטיסיות חזרה מהחומר הבא. כל כרטיס: שאלה קצרה בצד א׳ ותשובה קצרה ומדויקת בצד ב׳, רק ממה שכתוב בחומר.
+"""
+${material}
+"""
+החזירי JSON: {"cards":[{"front":"...","back":"..."}]}`;
+    const out = parseJson(await callModel({ prompt, json: true, maxTokens: 3000, model }));
+    const cards = (Array.isArray(out.cards) ? out.cards : [])
+      .map((c) => ({ front: str(c?.front, 300), back: str(c?.back, 500) }))
+      .filter((c) => c.front && c.back)
+      .slice(0, 20);
+    if (!cards.length) throw new AiError("internal", "לא נוצרו כרטיסיות. נסי עם חומר ארוך יותר.");
+    return { cards };
+  },
+
+  // תוכנית לימוד למבחן: מוקד, סדר נושאים, כמה זמן בכל פעם, ומה בדיוק בכל יום
+  async exam_plan(input, model) {
+    const examName = str(input.examName, 80);
+    const examDate = str(input.examDate, 10);
+    const topics = longStr(input.topics, 6000);
+    if (!examName) throw new AiError("invalid-argument", "חסר שם מבחן.");
+    if (topics.replace(/\s/g, "").length < 6) throw new AiError("invalid-argument", "הדביקי את רשימת הנושאים ללמידה.");
+    const days = (Array.isArray(input.days) ? input.days : [])
+      .slice(0, 45)
+      .map((d) => ({ date: str(d?.date, 10), minutes: Math.max(10, Math.min(480, Math.round(Number(d?.minutes) || 0))) }))
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.date));
+    if (!days.length) throw new AiError("invalid-argument", "אין ימים פנויים עד המבחן. בדקי את התאריך.");
+    const allowed = new Map(days.map((d) => [d.date, d.minutes]));
+    const notes = str(input.notes, 400);
+    const prompt = `תבני לי תוכנית לימוד למבחן "${examName}"${examDate ? ` שמתקיים ב-${examDate}` : ""}.
+רשימת הנושאים שהתלמידה צריכה ללמוד (העתקה שלה, בלי לשנות):
+"""
+${topics}
+"""
+${notes ? `מה שהתלמידה ביקשה להדגיש (קושי, ציון נוכחי וכדומה): ${notes}\n` : ""}הימים שבהם אפשר ללמוד, ומקסימום הדקות בכל יום (JSON): ${JSON.stringify(days)}
+החזירי JSON במבנה:
+{"summary":"2-3 משפטים: איך בנויה התוכנית ומה המוקד","priorities":[{"topic":"נושא מהרשימה","level":"high|medium|low","why":"משפט קצר למה"}],"days":[{"date":"YYYY-MM-DD","review":false,"sessions":[{"topic":"נושא מהרשימה","minutes":מספר,"how":"מה בדיוק לעשות: למשל לקרוא ולסכם בעמוד אחד / לפתור 5 תרגילים / לענות על שאלות בעל פה"}]}],"tips":["עד 3 טיפים קצרים"]}
+כללים:
+- להשתמש רק בנושאים מהרשימה, לא להוסיף חומר שלא מופיע בה ולא להמציא תוכן.
+- מוקד: נושאים רחבים, קשים או כאלה שהתלמידה ביקשה להדגיש מקבלים יותר זמן ומופיעים יותר מפעם אחת. נושאים קלים קצרים יותר.
+- כל יום: סך הדקות לא עולה על המקסימום של אותו יום. כל מפגש בין 20 ל-50 דקות, עם הפסקה בין מפגשים ארוכים. לא לחלק מפגשים קטנים מדי.
+- כל מפגש מתאר פעולה (סיכום, פתרון תרגילים, שאלות לעצמה, הסבר בקול), ולא רק "ללמוד".
+- לא להשאיר ימים ריקים. הימים האחרונים לפני המבחן: חזרה על הכול ותרגול מבחן. לשים review=true לימי חזרה מלאה.
+- אם הזמן לא מספיק לכל החומר, לומר זאת בסיכום ולדחות את הנושאים הכי פחות חשובים.
+- התאריכים רק מהרשימה שניתנה, ממוינים מהמוקדם למאוחר.`;
+    const out = parseJson(await callModel({ prompt, json: true, maxTokens: 6000, model }));
+    const levels = new Set(["high", "medium", "low"]);
+    const priorities = (Array.isArray(out.priorities) ? out.priorities : [])
+      .slice(0, 25)
+      .map((p) => ({ topic: str(p?.topic, 100), level: levels.has(p?.level) ? p.level : "medium", why: str(p?.why, 160) }))
+      .filter((p) => p.topic);
+    const used = new Set();
+    const plan = [];
+    (Array.isArray(out.days) ? out.days : []).forEach((d) => {
+      const date = str(d?.date, 10);
+      if (!allowed.has(date) || used.has(date)) return;
+      used.add(date);
+      let left = allowed.get(date);
+      const sessions = [];
+      (Array.isArray(d?.sessions) ? d.sessions : []).slice(0, 8).forEach((s) => {
+        const topic = str(s?.topic, 100);
+        const minutes = Math.max(10, Math.min(120, Math.round(Number(s?.minutes) || 30)));
+        if (!topic || minutes > left) return;
+        left -= minutes;
+        sessions.push({ topic, minutes, how: str(s?.how, 160) });
+      });
+      if (sessions.length) plan.push({ date, review: d?.review === true, sessions });
+    });
+    plan.sort((a, b) => (a.date < b.date ? -1 : 1));
+    if (!plan.length) throw new AiError("internal", "לא נוצרה תוכנית. נסי שוב, או קצרי קצת את הרשימה.");
+    return {
+      summary: str(out.summary, 500),
+      priorities,
+      days: plan,
+      tips: (Array.isArray(out.tips) ? out.tips : []).slice(0, 3).map((t) => str(t, 160)).filter(Boolean),
+    };
+  },
+};
+
+
+/* ==================== הנקודה הציבורית ==================== */
+export async function callGemini(uid, mode, input) {
+  if (!uid) throw new AiError("unauthenticated", "צריך להתחבר כדי להשתמש בעוזר.");
+  if (!MODES[mode]) throw new AiError("invalid-argument", "בקשה לא מוכרת.");
+  const settings = await aiSettings();
+  if (!settings.enabled) throw new AiError("failed-precondition", "העוזר כבוי כרגע.");
+  const quota = takeQuota(uid, settings.dailyLimit);
+  try {
+    const result = await MODES[mode](input || {}, settings.model);
+    return { ok: true, remaining: quota.remaining, ...result };
+  } catch (err) {
+    quota.refund(); // בקשה שנכשלה לא נספרת
+    if (err instanceof AiError) throw err;
+    throw new AiError("unavailable", "העוזר לא זמין כרגע. נסי שוב בעוד רגע.");
+  }
+}
