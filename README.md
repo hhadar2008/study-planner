@@ -4,6 +4,7 @@
 
 ## מבנה התיקיות
 - `/` (שורש): האתר עצמו. `index.html`, `admin.html`, `style.css` ומודולי JS.
+- `forum.js`: הפורום הקבוצתי (מערכת שבועית ושיעורי בית משותפים, בתוך קבוצה). הנתונים ב-`teams/{id}/forum` ו-`teams/{id}/homework`.
 - `functions/`: פונקציות שרת (`index.js` התראות, `ai.js` עוזר הלמידה וניהול מפתחות Gemini, `msgtext.js` עזר).
 - `study-guard/`: תוסף הדפדפן. `study-guard.zip` הוא האריזה שמורידים מההגדרות. אחרי שינוי בתיקייה יוצרים את ה-zip מחדש.
 - `firestore.rules`: חוקי Firestore.

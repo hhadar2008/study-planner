@@ -1,0 +1,1144 @@
+diff --git a/README.md b/README.md
+index 0453a6b..6493b61 100644
+--- a/README.md
++++ b/README.md
+@@ -4,6 +4,7 @@
+ 
+ ## מבנה התיקיות
+ - `/` (שורש): האתר עצמו. `index.html`, `admin.html`, `style.css` ומודולי JS.
++- `forum.js`: הפורום הקבוצתי (מערכת שבועית ושיעורי בית משותפים, בתוך קבוצה). הנתונים ב-`teams/{id}/forum` ו-`teams/{id}/homework`.
+ - `functions/`: פונקציות שרת (`index.js` התראות, `ai.js` עוזר הלמידה וניהול מפתחות Gemini, `msgtext.js` עזר).
+ - `study-guard/`: תוסף הדפדפן. `study-guard.zip` הוא האריזה שמורידים מההגדרות. אחרי שינוי בתיקייה יוצרים את ה-zip מחדש.
+ - `firestore.rules`: חוקי Firestore.
+diff --git a/firestore.rules b/firestore.rules
+index b6fa57f..1cf5388 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -158,6 +158,49 @@ service cloud.firestore {
+           || isTeamOwner(teamId);
+       }
+ 
++      // פורום הקבוצה: המערכת השבועית (מסמך אחד) ושיעורי בית.
++      // כל חברה יכולה לערוך את המערכת ולהוסיף שיעורי בית; "סיימתי" משנה רק את המזהה של עצמה.
++      match /forum/{docId} {
++        allow read: if isTeamMember(teamId) || isTeamOwner(teamId);
++        allow create, update: if isTeamMember(teamId)
++          && docId == 'schedule'
++          && request.resource.data.keys().hasOnly(['days', 'byUid', 'byName', 'updatedAt'])
++          && request.resource.data.byUid == request.auth.uid
++          && request.resource.data.days is map
++          && request.resource.data.byName is string
++          && request.resource.data.byName.size() <= 40
++          && request.resource.data.updatedAt == request.time;
++        allow delete: if isTeamOwner(teamId);
++      }
++
++      match /homework/{hwId} {
++        allow read: if isTeamMember(teamId);
++        allow create: if isTeamMember(teamId)
++          && request.resource.data.keys().hasOnly(['subject', 'text', 'date', 'uid', 'name', 'createdAt', 'doneBy'])
++          && request.resource.data.uid == request.auth.uid
++          && request.resource.data.subject is string
++          && request.resource.data.subject.size() > 0
++          && request.resource.data.subject.size() <= 40
++          && request.resource.data.text is string
++          && request.resource.data.text.size() > 0
++          && request.resource.data.text.size() <= 300
++          && request.resource.data.date is string
++          && request.resource.data.date.size() == 10
++          && request.resource.data.name is string
++          && request.resource.data.name.size() <= 40
++          && request.resource.data.createdAt == request.time
++          && request.resource.data.doneBy == [];
++        // סימון "סיימתי": משנים רק את doneBy, ורק את המזהה של עצמך
++        allow update: if isTeamMember(teamId)
++          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['doneBy'])
++          && request.resource.data.doneBy is list
++          && request.resource.data.doneBy.size() <= 500
++          && request.resource.data.doneBy.toSet().difference(resource.data.doneBy.toSet()).hasOnly([request.auth.uid])
++          && resource.data.doneBy.toSet().difference(request.resource.data.doneBy.toSet()).hasOnly([request.auth.uid]);
++        allow delete: if signedIn()
++          && (resource.data.uid == request.auth.uid || isTeamOwner(teamId));
++      }
++
+       // חדר לימוד משותף: טיימר אחד לכל הקבוצה
+       match /room/{docId} {
+         allow read: if isTeamMember(teamId);
+diff --git a/forum.js b/forum.js
+new file mode 100644
+index 0000000..780b9db
+--- /dev/null
++++ b/forum.js
+@@ -0,0 +1,585 @@
++import { auth, db } from "./firebase-config.js";
++import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
++import {
++  collection,
++  doc,
++  addDoc,
++  setDoc,
++  updateDoc,
++  deleteDoc,
++  onSnapshot,
++  query,
++  where,
++  serverTimestamp,
++  arrayUnion,
++  arrayRemove,
++} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
++
++/* ==================== פורום קבוצתי (לכיתה / קבוצה גדולה) ====================
++   נשען על הקבוצות הקיימות (teams.js): כל חברה בקבוצה רואה ומוסיפה.
++   teams/{teamId}/forum/schedule   - המערכת השבועית { days: { "0": ["חשבון", ...], ... "5": [...] } }
++   teams/{teamId}/homework/{id}    - שיעור בית { subject, text, date, uid, name, createdAt, doneBy: [uid] }
++   "date" הוא היום שבו התקיים השיעור (לפי המערכת). doneBy = מי סימנה "סיימתי". מוצגים רק מספרים, בלי שמות. */
++
++const $ = (id) => document.getElementById(id);
++const esc = (s) =>
++  String(s ?? "").replace(
++    /[&<>"']/g,
++    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
++  );
++const sp = () => window.__sp;
++const T = () => window.__teams;
++const toast = (t, ic = "i-check") => sp()?.showToast?.(t, ic);
++const icon = (n) => `<svg class="ic"><use href="#${n}"/></svg>`;
++
++const DAY_NAMES = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
++const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
++const SCHOOL_DAYS = [0, 1, 2, 3, 4, 5]; // ראשון עד שישי
++const MAX_SUBJECTS = 12;
++const TEAM_KEY = "sp_forum_team";
++const ADDED_KEY = "sp_forum_added";
++
++const pad = (n) => String(n).padStart(2, "0");
++const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
++const parseKey = (k) => {
++  const [y, m, d] = k.split("-").map(Number);
++  return new Date(y, m - 1, d);
++};
++const normSubject = (s) => String(s || "").trim().replace(/\s+/g, " ");
++
++let user = auth.currentUser;
++let teamId = null;
++const schedule = {}; // teamId -> { days, byName } | null
++const scheduleLoaded = {};
++const schedUnsub = {};
++let hw = [];
++let hwUnsub = null;
++let hwKey = "";
++let dayKey = null;
++let editing = false;
++let editDraft = {}; // dow -> טקסט של הטופס
++const drafts = {}; // מקצוע -> טקסט שהוקלד בשדה הוספת שיעורי בית
++let otherDraft = { subject: "", text: "" };
++let lastSig = "";
++
++/* ==================== עזרים ==================== */
++const viewIsOpen = () => {
++  const v = $("forumView");
++  return Boolean(v) && !v.classList.contains("hidden");
++};
++
++const addedSet = () => {
++  try {
++    return new Set(JSON.parse(localStorage.getItem(ADDED_KEY)) || []);
++  } catch (_) {
++    return new Set();
++  }
++};
++const rememberAdded = (id) => {
++  const s = addedSet();
++  s.add(id);
++  try {
++    localStorage.setItem(ADDED_KEY, JSON.stringify([...s].slice(-300)));
++  } catch (_) {}
++};
++
++function defaultDay() {
++  const d = new Date();
++  if (d.getDay() === 6) d.setDate(d.getDate() + 1); // שבת: מציגים את יום ראשון
++  return keyOf(d);
++}
++
++function shiftDay(n) {
++  const d = parseKey(dayKey);
++  do {
++    d.setDate(d.getDate() + n);
++  } while (d.getDay() === 6);
++  dayKey = keyOf(d);
++  watchHomework();
++  render();
++}
++
++function dayTitle(k) {
++  const d = parseKey(k);
++  const today = keyOf(new Date());
++  const base = `יום ${DAY_NAMES[d.getDay()]}`;
++  return k === today ? `היום, ${base}` : base;
++}
++const dayDate = (k) => {
++  const d = parseKey(k);
++  return `${d.getDate()} ב${MONTHS[d.getMonth()]}`;
++};
++
++function daySubjects(id = teamId, k = dayKey) {
++  const list = schedule[id]?.days?.[String(parseKey(k).getDay())];
++  return Array.isArray(list) ? list.map(normSubject).filter(Boolean) : [];
++}
++
++function memberTotal() {
++  return T()?.memberCount?.(teamId) || 0;
++}
++
++function myTeams() {
++  return T()?.ids?.() || [];
++}
++
++function ensureTeam() {
++  const ids = myTeams();
++  if (!ids.length) {
++    teamId = null;
++    return;
++  }
++  if (teamId && ids.includes(teamId)) return;
++  const saved = localStorage.getItem(TEAM_KEY);
++  teamId = ids.includes(saved) ? saved : T()?.active?.() || ids[0];
++}
++
++/* ==================== האזנה לנתונים ==================== */
++function watchSchedule() {
++  if (!teamId || !user || schedUnsub[teamId]) return;
++  const id = teamId;
++  schedUnsub[id] = onSnapshot(
++    doc(db, "teams", id, "forum", "schedule"),
++    (s) => {
++      schedule[id] = s.exists() ? s.data() : null;
++      scheduleLoaded[id] = true;
++      render();
++    },
++    (err) => {
++      console.warn("Forum schedule listener failed:", err);
++      scheduleLoaded[id] = true;
++      render();
++    },
++  );
++}
++
++function watchHomework() {
++  const key = `${user?.uid || ""}|${teamId}|${dayKey}`;
++  if (key === hwKey) return;
++  hwUnsub?.();
++  hwUnsub = null;
++  hwKey = key;
++  hw = [];
++  if (!teamId || !user || !dayKey) return;
++  hwUnsub = onSnapshot(
++    query(collection(db, "teams", teamId, "homework"), where("date", "==", dayKey)),
++    (snap) => {
++      hw = snap.docs
++        .map((d) => ({ id: d.id, ...d.data() }))
++        .sort((a, b) => (a.createdAt?.toMillis?.() ?? Date.now()) - (b.createdAt?.toMillis?.() ?? Date.now()));
++      render();
++    },
++    (err) => console.warn("Forum homework listener failed:", err),
++  );
++}
++
++function stopAll() {
++  Object.values(schedUnsub).forEach((f) => f());
++  Object.keys(schedUnsub).forEach((k) => delete schedUnsub[k]);
++  hwUnsub?.();
++  hwUnsub = null;
++  hwKey = "";
++  hw = [];
++}
++
++function start() {
++  if (!dayKey) dayKey = defaultDay();
++  ensureTeam();
++  watchSchedule();
++  watchHomework();
++}
++
++/* ==================== פעולות ==================== */
++async function saveSchedule() {
++  if (!user || !teamId) return;
++  const days = {};
++  SCHOOL_DAYS.forEach((d) => {
++    const raw = editDraft[d] ?? (schedule[teamId]?.days?.[String(d)] || []).join("\n");
++    days[String(d)] = String(raw)
++      .split("\n")
++      .map((s) => normSubject(s.replace(/^\s*\d+\s*[.)\-:]\s*/, "")))
++      .filter(Boolean)
++      .slice(0, MAX_SUBJECTS)
++      .map((s) => s.slice(0, 40));
++  });
++  try {
++    await setDoc(doc(db, "teams", teamId, "forum", "schedule"), {
++      days,
++      byUid: user.uid,
++      byName: T()?.myName?.() || "",
++      updatedAt: serverTimestamp(),
++    });
++    editing = false;
++    editDraft = {};
++    toast("המערכת נשמרה", "i-check");
++    render();
++  } catch (err) {
++    console.warn("Save schedule failed:", err);
++    toast("לא הצלחנו לשמור את המערכת. נסי שוב", "i-lock");
++  }
++}
++
++async function addHomework(subject, text) {
++  subject = normSubject(subject).slice(0, 40);
++  text = String(text || "").trim().slice(0, 300);
++  if (!user || !teamId || !subject || !text) return false;
++  try {
++    await addDoc(collection(db, "teams", teamId, "homework"), {
++      subject,
++      text,
++      date: dayKey,
++      uid: user.uid,
++      name: (T()?.myName?.() || "").slice(0, 40),
++      createdAt: serverTimestamp(),
++      doneBy: [],
++    });
++    return true;
++  } catch (err) {
++    console.warn("Add homework failed:", err);
++    toast("לא הצלחנו להוסיף. בדקי חיבור ונסי שוב", "i-lock");
++    return false;
++  }
++}
++
++async function toggleDone(id) {
++  const item = hw.find((h) => h.id === id);
++  if (!item || !user) return;
++  const mine = (item.doneBy || []).includes(user.uid);
++  try {
++    await updateDoc(doc(db, "teams", teamId, "homework", id), {
++      doneBy: mine ? arrayRemove(user.uid) : arrayUnion(user.uid),
++    });
++  } catch (err) {
++    console.warn("Toggle done failed:", err);
++    toast("לא הצלחנו לעדכן. נסי שוב", "i-lock");
++  }
++}
++
++async function removeHomework(id) {
++  if (!window.confirm("למחוק את שיעורי הבית האלה לכולן?")) return;
++  try {
++    await deleteDoc(doc(db, "teams", teamId, "homework", id));
++  } catch (err) {
++    console.warn("Delete homework failed:", err);
++    toast("לא הצלחנו למחוק", "i-lock");
++  }
++}
++
++function addToMyTasks(id) {
++  const item = hw.find((h) => h.id === id);
++  const api = sp();
++  if (!item || !api?.planner?.addTask) return;
++  const title = `${item.subject}: ${item.text}`.slice(0, 120);
++  api.planner.addTask(api.formatDateKey(new Date()), title, "study");
++  api.persist();
++  api.renderAll();
++  rememberAdded(id);
++  lastSig = "";
++  render();
++  toast("נוסף למשימות של היום", "i-check");
++}
++
++/* ==================== תצוגה ==================== */
++function hwItemHtml(h, total, added) {
++  const done = (h.doneBy || []).length;
++  const denom = Math.max(total, done, 1);
++  const pct = Math.min(100, Math.round((done / denom) * 100));
++  const mine = (h.doneBy || []).includes(user.uid);
++  const canDelete = h.uid === user.uid || T()?.isOwner?.(teamId);
++  const wasAdded = added.has(h.id);
++  return `<li class="forum-hw ${mine ? "is-mine-done" : ""}">
++    <div class="forum-hw-main">
++      <p class="forum-hw-text">${esc(h.text)}</p>
++      <span class="forum-hw-by">${esc(h.name || "חברה")}</span>
++      <div class="forum-hw-progress" role="img" aria-label="${done} מתוך ${denom} סיימו">
++        <div class="forum-hw-track"><div class="forum-hw-fill" style="width:${pct}%"></div></div>
++        <span>${done} מתוך ${denom} סיימו</span>
++      </div>
++    </div>
++    <div class="forum-hw-actions">
++      <button type="button" class="btn btn-sm ${mine ? "btn-dark" : "btn-ghost"}" data-act="done" data-id="${esc(h.id)}" aria-pressed="${mine}">${icon("i-check")} ${mine ? "סיימתי" : "סימון שסיימתי"}</button>
++      <button type="button" class="btn btn-sm btn-ghost" data-act="mytask" data-id="${esc(h.id)}" ${wasAdded ? "disabled" : ""}>${wasAdded ? "נוסף למשימות שלי" : "+ למשימות שלי"}</button>
++      ${canDelete ? `<button type="button" class="icon-btn danger" data-act="del" data-id="${esc(h.id)}" title="מחיקה" aria-label="מחיקת שיעורי הבית">${icon("i-x")}</button>` : ""}
++    </div>
++  </li>`;
++}
++
++function subjectPanel(subject, items, total, added, lessons) {
++  const draft = drafts[subject] || "";
++  return `<section class="panel forum-subject">
++    <div class="forum-subject-head">
++      <h3>${esc(subject)}</h3>
++      ${lessons > 1 ? `<span class="tag">${lessons} שיעורים</span>` : ""}
++    </div>
++    ${
++      items.length
++        ? `<ul class="forum-hw-list">${items.map((h) => hwItemHtml(h, total, added)).join("")}</ul>`
++        : `<p class="subtitle">עוד לא נוספו שיעורי בית ב${esc(subject)}.</p>`
++    }
++    <form class="forum-add" data-subject="${esc(subject)}">
++      <input type="text" class="team-input" maxlength="300" data-draft="${esc(subject)}" value="${esc(draft)}" placeholder="שיעורי בית ב${esc(subject)}…" autocomplete="off" aria-label="שיעורי בית ב${esc(subject)}" />
++      <button type="submit" class="btn btn-dark btn-sm">הוספה</button>
++    </form>
++  </section>`;
++}
++
++function scheduleView() {
++  const subjects = daySubjects();
++  const sched = schedule[teamId];
++  const total = memberTotal();
++
++  if (editing) {
++    const rows = SCHOOL_DAYS.map((d) => {
++      const val = editDraft[d] ?? (sched?.days?.[String(d)] || []).join("\n");
++      return `<label class="forum-edit-day"><b>יום ${DAY_NAMES[d]}</b>
++        <textarea class="team-input" rows="6" data-edit-day="${d}" placeholder="מקצוע בכל שורה, לפי סדר השיעורים">${esc(val)}</textarea></label>`;
++    }).join("");
++    return `<section class="panel forum-schedule">
++      <div class="forum-schedule-head"><h3>עריכת המערכת השבועית</h3></div>
++      <p class="subtitle">מקצוע אחד בכל שורה, לפי סדר השיעורים (עד ${MAX_SUBJECTS} ביום). אפשר להדביק מערכת מוכנה. כל חברה בקבוצה יכולה לערוך.</p>
++      <div class="forum-edit-grid">${rows}</div>
++      <div class="forum-edit-actions">
++        <button type="button" class="btn btn-dark" data-act="save-sched">שמירת המערכת</button>
++        <button type="button" class="btn btn-ghost" data-act="cancel-edit">ביטול</button>
++      </div>
++    </section>`;
++  }
++
++  const finished = (() => {
++    if (!hw.length) return null;
++    const counts = new Map();
++    hw.forEach((h) => (h.doneBy || []).forEach((u) => counts.set(u, (counts.get(u) || 0) + 1)));
++    return [...counts.values()].filter((n) => n === hw.length).length;
++  })();
++
++  const lessons = subjects.length
++    ? `<ol class="forum-lessons">${subjects
++        .map((s, i) => `<li><span class="forum-lesson-n">${i + 1}</span><span>${esc(s)}</span></li>`)
++        .join("")}</ol>`
++    : `<p class="subtitle">${
++        sched
++          ? "אין שיעורים במערכת ליום הזה."
++          : "עוד לא הוכנסה מערכת. לחצי על \"עריכת מערכת\" והוסיפי אותה, ואז היא תופיע כאן לכולן."
++      }</p>`;
++
++  return `<section class="panel forum-schedule">
++    <div class="forum-schedule-head">
++      <div class="forum-daynav">
++        <button type="button" class="btn btn-ghost btn-sm" data-act="prev" aria-label="היום הקודם">${icon("i-chev-r")}</button>
++        <div>
++          <h3>${esc(dayTitle(dayKey))}</h3>
++          <span class="subtitle">${esc(dayDate(dayKey))}</span>
++        </div>
++        <button type="button" class="btn btn-ghost btn-sm" data-act="next" aria-label="היום הבא">${icon("i-chev-l")}</button>
++        ${dayKey !== defaultDay() ? `<button type="button" class="btn btn-ghost btn-sm" data-act="today">להיום</button>` : ""}
++      </div>
++      <button type="button" class="btn btn-ghost btn-sm" data-act="edit">עריכת מערכת</button>
++    </div>
++    ${lessons}
++    ${
++      finished === null
++        ? ""
++        : `<p class="forum-summary"><b>${finished}</b> מתוך ${Math.max(total, finished)} סיימו את כל שיעורי הבית של היום</p>`
++    }
++    ${sched?.byName ? `<span class="forum-updated">המערכת עודכנה על ידי ${esc(sched.byName)}</span>` : ""}
++  </section>`;
++}
++
++function homeworkView() {
++  const subjects = daySubjects();
++  const unique = [...new Set(subjects)];
++  const total = memberTotal();
++  const added = addedSet();
++  const bySubject = new Map();
++  hw.forEach((h) => {
++    const k = normSubject(h.subject);
++    if (!bySubject.has(k)) bySubject.set(k, []);
++    bySubject.get(k).push(h);
++  });
++  const extras = [...bySubject.keys()].filter((k) => !unique.includes(k));
++  const panels = [...unique, ...extras].map((s) =>
++    subjectPanel(s, bySubject.get(s) || [], total, added, subjects.filter((x) => x === s).length),
++  );
++  const other = `<section class="panel forum-subject forum-other">
++    <div class="forum-subject-head"><h3>מקצוע אחר</h3></div>
++    <form class="forum-add forum-add-other">
++      <input type="text" class="team-input forum-other-subject" maxlength="40" data-other="subject" value="${esc(otherDraft.subject)}" placeholder="שם המקצוע" autocomplete="off" aria-label="שם המקצוע" />
++      <input type="text" class="team-input" maxlength="300" data-other="text" value="${esc(otherDraft.text)}" placeholder="שיעורי בית…" autocomplete="off" aria-label="שיעורי בית" />
++      <button type="submit" class="btn btn-dark btn-sm">הוספה</button>
++    </form>
++  </section>`;
++  return `<div class="forum-subjects">${panels.join("")}${other}</div>`;
++}
++
++function teamTabs() {
++  const ids = myTeams();
++  if (ids.length < 2) return "";
++  return `<div class="team-tabs">${ids
++    .map(
++      (id) =>
++        `<button type="button" class="team-tab ${id === teamId ? "active" : ""}" data-act="pick-team" data-team="${esc(id)}">${esc(T()?.name?.(id) || "קבוצה")}</button>`,
++    )
++    .join("")}</div>`;
++}
++
++function signature() {
++  return JSON.stringify([
++    user?.uid || null,
++    myTeams(),
++    teamId,
++    memberTotal(),
++    schedule[teamId] ? [schedule[teamId].days, schedule[teamId].byName] : scheduleLoaded[teamId] ? 0 : null,
++    hw.map((h) => [h.id, h.text, h.subject, h.doneBy, h.name]),
++    dayKey,
++    editing,
++    [...addedSet()].length,
++  ]);
++}
++
++function captureFocus() {
++  const a = document.activeElement;
++  const root = $("forumRoot");
++  if (!a || !root || !root.contains(a) || !/^(INPUT|TEXTAREA)$/.test(a.tagName)) return null;
++  return {
++    draft: a.dataset.draft,
++    other: a.dataset.other,
++    editDay: a.dataset.editDay,
++    pos: a.selectionStart,
++  };
++}
++function restoreFocus(f) {
++  if (!f) return;
++  const root = $("forumRoot");
++  const el = [...root.querySelectorAll("input,textarea")].find(
++    (x) =>
++      (f.draft !== undefined && x.dataset.draft === f.draft) ||
++      (f.other !== undefined && x.dataset.other === f.other) ||
++      (f.editDay !== undefined && x.dataset.editDay === f.editDay),
++  );
++  if (!el) return;
++  el.focus({ preventScroll: true });
++  try {
++    el.setSelectionRange(f.pos, f.pos);
++  } catch (_) {}
++}
++
++function render(force = false) {
++  const root = $("forumRoot");
++  if (!root || !viewIsOpen()) return;
++  ensureTeam();
++  const sig = signature();
++  if (!force && sig === lastSig) return;
++  lastSig = sig;
++  const focus = captureFocus();
++
++  const head = `<header class="teams-hero">
++    <span class="kicker">${icon("i-users")} פורום</span>
++    <h2>${teamId ? `הפורום של ${esc(T()?.name?.(teamId) || "הקבוצה")}` : "הפורום הקבוצתי"}</h2>
++    <p class="subtitle">המערכת של היום ושיעורי הבית של כולן במקום אחד.</p>
++  </header>`;
++
++  let body;
++  if (!user) {
++    body = `<section class="panel team-box"><p class="subtitle">כדי להשתמש בפורום צריך להתחבר (Google או אימייל).</p>
++      <button type="button" class="btn btn-dark" data-act="login">התחברות</button></section>`;
++  } else if (!myTeams().length) {
++    body = `<section class="panel team-box"><h3>הפורום פועל בתוך קבוצה</h3>
++      <p class="subtitle">יוצרות קבוצה אחת לכל הכיתה ומצטרפות אליה בקוד הזמנה, והפורום נפתח אוטומטית לכל החברות (אין הגבלה על מספר החברות).</p>
++      <button type="button" class="btn btn-dark" data-act="goto-teams">ליצירה או הצטרפות לקבוצה</button></section>`;
++  } else {
++    body = `${teamTabs()}${scheduleView()}${editing ? "" : homeworkView()}`;
++  }
++  root.innerHTML = head + body;
++  restoreFocus(focus);
++}
++
++/* ==================== אירועים ==================== */
++document.addEventListener("click", (e) => {
++  const root = $("forumRoot");
++  if (!root || !root.contains(e.target)) return;
++  const el = e.target.closest("button[data-act]");
++  if (!el || el.disabled) return;
++  const id = el.dataset.id;
++  switch (el.dataset.act) {
++    case "prev":
++      return shiftDay(-1);
++    case "next":
++      return shiftDay(1);
++    case "today":
++      dayKey = defaultDay();
++      watchHomework();
++      return render(true);
++    case "edit":
++      editing = true;
++      editDraft = {};
++      return render(true);
++    case "cancel-edit":
++      editing = false;
++      editDraft = {};
++      return render(true);
++    case "save-sched":
++      return saveSchedule();
++    case "done":
++      return toggleDone(id);
++    case "mytask":
++      return addToMyTasks(id);
++    case "del":
++      return removeHomework(id);
++    case "pick-team":
++      teamId = el.dataset.team;
++      localStorage.setItem(TEAM_KEY, teamId);
++      editing = false;
++      watchSchedule();
++      watchHomework();
++      return render(true);
++    case "login":
++      return $("btnGoogleAuthTop")?.click();
++    case "goto-teams":
++      return sp()?.switchView?.("teams");
++  }
++});
++
++document.addEventListener("input", (e) => {
++  const t = e.target;
++  if (!$("forumRoot")?.contains(t)) return;
++  if (t.dataset.draft !== undefined) drafts[t.dataset.draft] = t.value;
++  if (t.dataset.other) otherDraft[t.dataset.other] = t.value;
++  if (t.dataset.editDay !== undefined) editDraft[t.dataset.editDay] = t.value;
++});
++
++document.addEventListener("submit", async (e) => {
++  const form = e.target;
++  if (!form.classList?.contains("forum-add") || !$("forumRoot")?.contains(form)) return;
++  e.preventDefault();
++  if (form.classList.contains("forum-add-other")) {
++    const ok = await addHomework(otherDraft.subject, otherDraft.text);
++    if (ok) otherDraft = { subject: "", text: "" };
++    return render(true);
++  }
++  const subject = form.dataset.subject;
++  const ok = await addHomework(subject, drafts[subject]);
++  if (ok) delete drafts[subject];
++  render(true);
++});
++
++window.addEventListener("sp-view-forum", () => {
++  start();
++  render(true);
++});
++window.addEventListener("sp-teams-changed", () => {
++  if (!viewIsOpen()) return;
++  start();
++  render();
++});
++window.addEventListener("sp-members-changed", () => render());
++
++onAuthStateChanged(auth, (u) => {
++  const changed = (u?.uid || null) !== (user?.uid || null);
++  user = u;
++  if (changed) {
++    stopAll();
++    teamId = null;
++    if (viewIsOpen()) start();
++  }
++  render(true);
++});
+diff --git a/index.html b/index.html
+index 514fce1..ffcc577 100644
+--- a/index.html
++++ b/index.html
+@@ -335,6 +335,12 @@
+             <span class="nav-count nav-count-gold hidden" id="chatBadge">0</span>
+           </button>
+ 
++          <button class="nav-item" id="btnViewForum" data-view="forum">
++            <svg class="ic"><use href="#i-msg" /></svg
++            ><span>פורום</span>
++            <span class="nav-new">חדש</span>
++          </button>
++
+           <span class="side-label">כלים</span>
+           <button class="nav-item ai-only" id="btnOpenAi">
+             <svg class="ic"><use href="#i-sparkles" /></svg
+@@ -695,6 +701,10 @@
+           <div id="cardsRoot"></div>
+         </main>
+ 
++        <main class="container container-wide hidden" id="forumView">
++          <div id="forumRoot"></div>
++        </main>
++
+         <main class="container container-wide hidden" id="teamsView">
+           <div id="teamsRoot"></div>
+           <div id="teamChatRoot"></div>
+@@ -1048,6 +1058,7 @@
+     <script type="module" src="renderer.js"></script>
+     <script type="module" src="settings.js"></script>
+     <script type="module" src="teams.js"></script>
++    <script type="module" src="forum.js"></script>
+     <script type="module" src="chat.js"></script>
+     <script type="module" src="screenshare.js"></script>
+     <script type="module" src="flashcards.js"></script>
+diff --git a/prefs.js b/prefs.js
+index 30da0a5..ccf04cf 100644
+--- a/prefs.js
++++ b/prefs.js
+@@ -10,6 +10,7 @@ export const DEFAULT_PREFS = {
+   palette: 2, // 2 = פלטת פסטל
+   font: "heebo", // heebo | assistant | rubik | plex | system
+   textSize: "normal", // small | normal | large | xlarge
++  carryOver: false, // משימות שלא הושלמו עוברות אוטומטית ליום הבא
+   corners: "soft", // sharp | soft | round
+   density: "comfortable", // comfortable | compact
+   background: "subtle", // subtle | plain | peach | mint | sky | lilac | blush | cream | sand | custom
+diff --git a/renderer.js b/renderer.js
+index f16c5c7..1223512 100644
+--- a/renderer.js
++++ b/renderer.js
+@@ -102,6 +102,11 @@ let appData = {
+   lastActive: null,
+ };
+ 
++// כשמוסיפים צעד קטן מציירים מחדש את הרשימה בלי להפעיל שוב את אנימציית הכניסה של כל הכרטיסים והצעדים.
++// רק הצעד החדש עצמו נכנס באנימציה.
++let quietRender = false;
++let freshSubId = null;
++
+ let selectedDate = new Date();
+ let selectedYear = selectedDate.getFullYear();
+ let tunnelTaskId = null;
+@@ -797,6 +802,7 @@ async function pullFromCloud(user) {
+     isApplyingRemote = false;
+   }
+ 
++  carryOverUnfinished(false);
+   await syncToCloud();
+   startCloudListeners(user);
+ }
+@@ -1465,6 +1471,70 @@ function persist() {
+   scheduleSync();
+ }
+ 
++/* ==================== העברה אוטומטית של משימות שלא הושלמו ====================
++   אם ההגדרה "משימות שלא הושלמו עוברות ליום הבא" דלוקה (הגדרות ← משימות),
++   כל משימה שנשארה פתוחה ביום קודם עוברת להיום, יחד עם הצעדים הקטנים שלה והסימונים שכבר נעשו.
++   המשימה עצמה עוברת (אותו מזהה), כך שבסנכרון בין מכשירים לא נוצרות כפילויות. */
++const CARRY_LOOKBACK_DAYS = 14;
++function carryOverUnfinished(rerender = true) {
++  if (!getPrefs().carryOver) return 0;
++  const todayKey = formatDateKey(new Date());
++  const cutoff = new Date();
++  cutoff.setDate(cutoff.getDate() - CARRY_LOOKBACK_DAYS);
++  const minKey = formatDateKey(cutoff);
++  const keys = Object.keys(appData.days)
++    .filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k) && k < todayKey && k >= minKey)
++    .sort();
++  let moved = 0;
++  let today = null;
++  keys.forEach((key) => {
++    const rec = appData.days[key];
++    const left = (rec.tasks || []).filter(
++      (t) => !t.done && calculateTaskProgress(t) < 100,
++    );
++    if (!left.length) return;
++    today = today || getDayRecord(todayKey);
++    const ids = new Set(left.map((t) => t.id));
++    rec.tasks = rec.tasks.filter((t) => !ids.has(t.id));
++    rec.updatedAt = Date.now();
++    left.forEach((t) => {
++      if (today.tasks.some((x) => x.id === t.id)) return;
++      t.carriedFrom = key;
++      t.isTopPriority = false;
++      t.updatedAt = Date.now();
++      today.tasks.push(t);
++      moved++;
++    });
++  });
++  if (!moved) return 0;
++  today.updatedAt = Date.now();
++  persist();
++  if (rerender) renderAll();
++  setTimeout(
++    () =>
++      showToast(
++        moved === 1
++          ? "משימה אחת שלא הושלמה עברה להיום"
++          : `${moved} משימות שלא הושלמו עברו להיום`,
++        "i-sparkles",
++      ),
++    700,
++  );
++  return moved;
++}
++
++let lastCarryDay = formatDateKey(new Date());
++function carryIfNewDay() {
++  const k = formatDateKey(new Date());
++  if (k === lastCarryDay) return;
++  lastCarryDay = k;
++  carryOverUnfinished();
++}
++setInterval(carryIfNewDay, 60000);
++document.addEventListener("visibilitychange", () => {
++  if (document.visibilityState === "visible") carryIfNewDay();
++});
++
+ /* ==================== עזרים ==================== */
+ // kind: timer | encourage | events | inbox | chat (ראו notify.js)
+ function sendBrowserNotification(title, body, kind = "timer") {
+@@ -2044,6 +2114,8 @@ function renderAll() {
+     };
+   }
+   renderAllInner();
++  quietRender = false;
++  freshSubId = null;
+   if (keep) {
+     const match = [
+       ...document.querySelectorAll(
+@@ -2180,7 +2252,7 @@ function renderCatControls(tasks) {
+ 
+ function subtaskHtml(task, sub, big = false) {
+   return `
+-    <li class="subtask-item" ${big ? 'style="font-size:18px;padding:6px 8px;"' : `draggable="true" data-drag-task="${task.id}" data-drag-sub="${sub.id}"`}>
++    <li class="subtask-item ${quietRender && sub.id !== freshSubId ? "no-enter" : ""}" ${big ? 'style="font-size:18px;padding:6px 8px;"' : `draggable="true" data-drag-task="${task.id}" data-drag-sub="${sub.id}"`}>
+       ${big ? "" : `<span class="sub-grip" aria-hidden="true" title="גרירה למשימה אחרת">⋮⋮</span>`}
+       <label class="subtask-left">
+         <input type="checkbox" data-action="toggle-sub" data-task-id="${task.id}" data-sub-id="${sub.id}" ${sub.done ? "checked" : ""} />
+@@ -2247,14 +2319,14 @@ function renderDailyView() {
+         ? task.tone % TONE_COUNT
+         : tasks.indexOf(task) % TONE_COUNT;
+       return `
+-      <article class="task-card cat-${c.id} tone-${tone} ${pct === 100 ? "is-done" : ""}" data-card="${task.id}" style="animation-delay:${i * 0.04}s">
++      <article class="task-card cat-${c.id} tone-${tone} ${pct === 100 ? "is-done" : ""} ${quietRender ? "no-enter" : ""}" data-card="${task.id}" style="animation-delay:${i * 0.04}s">
+         <div class="task-top">
+           <div class="task-main-left">
+             <input type="checkbox" data-action="toggle-task" data-id="${task.id}" ${task.done ? "checked" : ""} aria-label="סימון משימה" />
+             <span class="task-cat-icon">${icon(c.icon)}</span>
+             <div class="task-text">
+               <span class="task-title ${task.done ? "completed-text" : ""}">${escapeHtml(task.title)}</span>
+-              <span class="task-meta"><span class="tag">${c.label}</span>${subs.length ? `<span>${subDone}/${subs.length} צעדים</span>` : ""}<span>${potential} נק׳</span></span>
++              <span class="task-meta"><span class="tag">${c.label}</span>${task.carriedFrom ? '<span class="tag tag-carried" title="עברה אוטומטית מיום קודם">↩ עברה מקודם</span>' : ""}${subs.length ? `<span>${subDone}/${subs.length} צעדים</span>` : ""}<span>${potential} נק׳</span></span>
+             </div>
+           </div>
+           <div class="task-actions">
+@@ -3267,6 +3339,7 @@ function switchView(view) {
+   $("weeklyView").classList.toggle("hidden", view !== "weekly");
+   $("rewardsView").classList.toggle("hidden", view !== "rewards");
+   $("teamsView")?.classList.toggle("hidden", view !== "teams");
++  $("forumView")?.classList.toggle("hidden", view !== "forum");
+   $("cardsView")?.classList.toggle("hidden", view !== "cards");
+   document
+     .querySelectorAll(".nav-item[data-view]")
+@@ -3275,12 +3348,14 @@ function switchView(view) {
+   if (view === "weekly") renderWeeklyView();
+   if (view === "rewards") renderRewardsView();
+   if (view === "teams") window.dispatchEvent(new Event("sp-view-teams"));
++  if (view === "forum") window.dispatchEvent(new Event("sp-view-forum"));
+   if (view === "cards") window.dispatchEvent(new Event("sp-view-cards"));
+   window.scrollTo({ top: 0, behavior: "smooth" });
+ }
+ 
+ $("btnViewDaily").addEventListener("click", () => switchView("daily"));
+ $("btnViewTeams")?.addEventListener("click", () => switchView("teams"));
++$("btnViewForum")?.addEventListener("click", () => switchView("forum"));
+ $("btnViewCards")?.addEventListener("click", () => switchView("cards"));
+ $("btnViewYearly").addEventListener("click", () => {
+   selectedYear = selectedDate.getFullYear();
+@@ -3355,6 +3430,7 @@ $("monthsGrid").addEventListener("click", (e) => {
+ );
+ window.addEventListener("sp-prefs-changed", () => {
+   appData.darkMode = applyTheme();
++  carryOverUnfinished();
+   if (!timerRunning) flowBreakLimit = (getPrefs().breakMinutes || 50) * 60;
+ });
+ 
+@@ -3433,13 +3509,16 @@ document.addEventListener("submit", (e) => {
+   const dayRecord = getDayRecord(formatDateKey(selectedDate));
+   const task = dayRecord.tasks.find((t) => t.id === taskId);
+   if (task) {
+-    task.subtasks.push({ id: uid(), title, done: false });
++    const sub = { id: uid(), title, done: false };
++    task.subtasks.push(sub);
+     task.done = false;
+     task.updatedAt = Date.now();
+     dayRecord.updatedAt = Date.now();
+     syncTaskAwards(task, dayRecord);
+     input.value = "";
+     persist();
++    quietRender = true; // בלי הבהוב של שאר הצעדים
++    freshSubId = sub.id;
+     renderAll(); // הפוקוס חוזר לשדה אוטומטית
+   }
+ });
+@@ -3740,6 +3819,8 @@ loadData();
+   persist();
+ })();
+ 
++carryOverUnfinished(false);
++
+ renderAll();
+ 
+ // גישה לקריאה בלבד עבור מודול הקבוצות (teams.js)
+diff --git a/settings.js b/settings.js
+index 29124ee..5ca2b19 100644
+--- a/settings.js
++++ b/settings.js
+@@ -44,6 +44,7 @@ const extensionConnected = () =>
+ const SECTIONS = [
+   ["look", "מראה ועיצוב", "i-sun"],
+   ["notif", "התראות", "i-bell"],
++  ["tasks", "משימות", "i-check"],
+   ["timer", "טיימר", "i-clock"],
+   ["guard", "תזכורת גלישה", "i-target"],
+   ["teams", "קבוצות", "i-users"],
+@@ -229,6 +230,11 @@ function sectionHtml(id) {
+         </div>
+         <div class="set-actions"><button type="button" class="btn btn-dark" data-set="save-guard">שמירה</button></div>`;
+     }
++    case "tasks":
++      return `<h3>משימות</h3>
++        <div class="set-group">
++          ${sw("pCarryOver", "משימות שלא הושלמו עוברות אוטומטית ליום הבא", getPrefs().carryOver, "משימה שנשארה פתוחה מאתמול (או מימים קודמים) תופיע היום, עם הצעדים הקטנים שכבר סימנת")}
++        </div>`;
+     case "teams":
+       return `<h3>קבוצות ופרטיות</h3>
+         <div class="set-group">
+@@ -361,6 +367,7 @@ $("settingsModal")?.addEventListener("change", async (e) => {
+     pNotifRoom: "notifRoom",
+     pDnd: "dndTimer",
+     pSound: "sound",
++    pCarryOver: "carryOver",
+   };
+   if (t.id === "pPush") {
+     t.disabled = true;
+diff --git a/style.css b/style.css
+index d434a59..a7ab759 100644
+--- a/style.css
++++ b/style.css
+@@ -5071,3 +5071,174 @@ html.dark { --accent-ink: var(--accent-d); }
+ .team-rename { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+ .team-rename .team-input { min-width: 200px; font-weight: 700; }
+ .team-head h2 .btn { vertical-align: middle; margin-inline-start: 8px; font-weight: 500; }
++
++
++/* ציור מחדש בלי אנימציית כניסה (הוספת צעד קטן לא מהבהבת את שאר הרשימה) */
++.task-card.no-enter { animation: none; }
++.subtask-item.no-enter,
++.subtask-item.no-enter:hover { animation: none; }
++
++.tag-carried { opacity: 0.85; }
++
++/* ==================== פורום קבוצתי ==================== */
++.nav-new {
++  padding: 2px 8px;
++  border-radius: 999px;
++  background: var(--amber);
++  color: #fff;
++  font-size: calc(11px * var(--fs, 1));
++  font-weight: 700;
++}
++.forum-schedule,
++.forum-subject {
++  margin-bottom: 16px;
++}
++.forum-schedule-head,
++.forum-subject-head {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  flex-wrap: wrap;
++  gap: 10px;
++}
++.forum-schedule h3,
++.forum-subject h3 {
++  margin: 0;
++}
++.forum-daynav {
++  display: flex;
++  align-items: center;
++  gap: 10px;
++}
++.forum-lessons {
++  list-style: none;
++  margin: 14px 0 0;
++  padding: 0;
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++}
++.forum-lessons li {
++  display: inline-flex;
++  align-items: center;
++  gap: 8px;
++  padding: 6px 12px 6px 14px;
++  border-radius: 999px;
++  background: var(--surface-2);
++  border: 1px solid var(--border);
++  font-weight: 600;
++}
++.forum-lesson-n {
++  display: inline-grid;
++  place-items: center;
++  width: 22px;
++  height: 22px;
++  border-radius: 50%;
++  background: var(--accent-soft);
++  font-size: calc(12px * var(--fs, 1));
++}
++.forum-summary {
++  margin: 14px 0 0;
++}
++.forum-updated {
++  display: block;
++  margin-top: 8px;
++  color: var(--text-muted);
++  font-size: calc(12.5px * var(--fs, 1));
++}
++.forum-edit-grid {
++  display: grid;
++  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
++  gap: 12px;
++  margin: 14px 0;
++}
++.forum-edit-day {
++  display: flex;
++  flex-direction: column;
++  gap: 6px;
++}
++.forum-edit-day textarea {
++  resize: vertical;
++}
++.forum-edit-actions {
++  display: flex;
++  gap: 10px;
++  flex-wrap: wrap;
++}
++.forum-hw-list {
++  list-style: none;
++  margin: 12px 0 0;
++  padding: 0;
++  display: flex;
++  flex-direction: column;
++  gap: 10px;
++}
++.forum-hw {
++  display: flex;
++  justify-content: space-between;
++  align-items: flex-start;
++  flex-wrap: wrap;
++  gap: 10px 16px;
++  padding: 12px 14px;
++  border-radius: var(--r-md);
++  background: var(--surface-2);
++  border: 1px solid var(--border);
++}
++.forum-hw.is-mine-done {
++  background: var(--green-tint);
++}
++.forum-hw-main {
++  flex: 1 1 260px;
++  min-width: 0;
++}
++.forum-hw-text {
++  margin: 0 0 4px;
++  overflow-wrap: anywhere;
++}
++.forum-hw-by {
++  color: var(--text-muted);
++  font-size: calc(12.5px * var(--fs, 1));
++}
++.forum-hw-progress {
++  display: flex;
++  align-items: center;
++  gap: 10px;
++  margin-top: 8px;
++  font-size: calc(12.5px * var(--fs, 1));
++  color: var(--text-muted);
++}
++.forum-hw-track {
++  flex: 0 1 160px;
++  width: 160px;
++  height: 7px;
++  border-radius: 999px;
++  background: var(--surface-3);
++  overflow: hidden;
++}
++.forum-hw-fill {
++  height: 100%;
++  background: var(--green);
++  transition: width 0.3s var(--ease);
++}
++.forum-hw-actions {
++  display: flex;
++  align-items: center;
++  flex-wrap: wrap;
++  gap: 8px;
++}
++.forum-add {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 10px;
++  margin-top: 12px;
++}
++.forum-other-subject {
++  flex: 0 1 160px;
++}
++@media (max-width: 640px) {
++  .forum-hw-actions {
++    width: 100%;
++  }
++}
++.nav-item .nav-new { flex: 0 0 auto; }
++.nav-item.active .nav-new { background: var(--red); }
+diff --git a/sw.js b/sw.js
+index 7e40cf5..0bd0d1c 100644
+--- a/sw.js
++++ b/sw.js
+@@ -1,4 +1,4 @@
+-const CACHE_NAME = "study-planner-v25-2026-12";
++const CACHE_NAME = "study-planner-v26-2026-12";
+ const STATIC_ASSETS = [
+   "./",
+   "./index.html",
+@@ -9,6 +9,7 @@ const STATIC_ASSETS = [
+   "./renderer.js",
+   "./settings.js",
+   "./teams.js",
++  "./forum.js",
+   "./chat.js",
+   "./screenshare.js",
+   "./flashcards.js",
+diff --git a/teams.js b/teams.js
+index c7f4998..6c0b4f0 100644
+--- a/teams.js
++++ b/teams.js
+@@ -260,7 +260,9 @@ function listenMembers(id) {
+   memberUnsubs[id] = onSnapshot(
+     collection(db, "teams", id, "members"),
+     (snap) => {
++      const before = (members[id] || []).length;
+       members[id] = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
++      if (members[id].length !== before) window.dispatchEvent(new Event("sp-members-changed"));
+       render();
+     },
+     (err) => {
+@@ -1168,6 +1170,7 @@ window.__teams = {
+   name: (id) => teams[id]?.name || "",
+   isOwner: (id) => Boolean(user) && teams[id]?.ownerUid === user.uid,
+   myName: () => (user ? firstName() : ""),
++  memberCount: (id) => (members[id] || []).length,
+   select: (id) => {
+     if (!teamIds.includes(id)) return;
+     activeTeam = id;

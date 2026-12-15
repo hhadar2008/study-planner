@@ -260,7 +260,9 @@ function listenMembers(id) {
   memberUnsubs[id] = onSnapshot(
     collection(db, "teams", id, "members"),
     (snap) => {
+      const before = (members[id] || []).length;
       members[id] = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+      if (members[id].length !== before) window.dispatchEvent(new Event("sp-members-changed"));
       render();
     },
     (err) => {
@@ -1168,6 +1170,7 @@ window.__teams = {
   name: (id) => teams[id]?.name || "",
   isOwner: (id) => Boolean(user) && teams[id]?.ownerUid === user.uid,
   myName: () => (user ? firstName() : ""),
+  memberCount: (id) => (members[id] || []).length,
   select: (id) => {
     if (!teamIds.includes(id)) return;
     activeTeam = id;

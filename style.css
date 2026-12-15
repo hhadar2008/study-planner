@@ -5071,3 +5071,174 @@ html.dark { --accent-ink: var(--accent-d); }
 .team-rename { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .team-rename .team-input { min-width: 200px; font-weight: 700; }
 .team-head h2 .btn { vertical-align: middle; margin-inline-start: 8px; font-weight: 500; }
+
+
+/* ציור מחדש בלי אנימציית כניסה (הוספת צעד קטן לא מהבהבת את שאר הרשימה) */
+.task-card.no-enter { animation: none; }
+.subtask-item.no-enter,
+.subtask-item.no-enter:hover { animation: none; }
+
+.tag-carried { opacity: 0.85; }
+
+/* ==================== פורום קבוצתי ==================== */
+.nav-new {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--amber);
+  color: #fff;
+  font-size: calc(11px * var(--fs, 1));
+  font-weight: 700;
+}
+.forum-schedule,
+.forum-subject {
+  margin-bottom: 16px;
+}
+.forum-schedule-head,
+.forum-subject-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.forum-schedule h3,
+.forum-subject h3 {
+  margin: 0;
+}
+.forum-daynav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.forum-lessons {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.forum-lessons li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 14px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-weight: 600;
+}
+.forum-lesson-n {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  font-size: calc(12px * var(--fs, 1));
+}
+.forum-summary {
+  margin: 14px 0 0;
+}
+.forum-updated {
+  display: block;
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: calc(12.5px * var(--fs, 1));
+}
+.forum-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+.forum-edit-day {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.forum-edit-day textarea {
+  resize: vertical;
+}
+.forum-edit-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.forum-hw-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.forum-hw {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.forum-hw.is-mine-done {
+  background: var(--green-tint);
+}
+.forum-hw-main {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.forum-hw-text {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+.forum-hw-by {
+  color: var(--text-muted);
+  font-size: calc(12.5px * var(--fs, 1));
+}
+.forum-hw-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: calc(12.5px * var(--fs, 1));
+  color: var(--text-muted);
+}
+.forum-hw-track {
+  flex: 0 1 160px;
+  width: 160px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.forum-hw-fill {
+  height: 100%;
+  background: var(--green);
+  transition: width 0.3s var(--ease);
+}
+.forum-hw-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.forum-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+.forum-other-subject {
+  flex: 0 1 160px;
+}
+@media (max-width: 640px) {
+  .forum-hw-actions {
+    width: 100%;
+  }
+}
+.nav-item .nav-new { flex: 0 0 auto; }
+.nav-item.active .nav-new { background: var(--red); }

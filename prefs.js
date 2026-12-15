@@ -10,6 +10,7 @@ export const DEFAULT_PREFS = {
   palette: 2, // 2 = פלטת פסטל
   font: "heebo", // heebo | assistant | rubik | plex | system
   textSize: "normal", // small | normal | large | xlarge
+  carryOver: false, // משימות שלא הושלמו עוברות אוטומטית ליום הבא
   corners: "soft", // sharp | soft | round
   density: "comfortable", // comfortable | compact
   background: "subtle", // subtle | plain | peach | mint | sky | lilac | blush | cream | sand | custom

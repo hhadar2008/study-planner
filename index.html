@@ -335,6 +335,12 @@
             <span class="nav-count nav-count-gold hidden" id="chatBadge">0</span>
           </button>
 
+          <button class="nav-item" id="btnViewForum" data-view="forum">
+            <svg class="ic"><use href="#i-msg" /></svg
+            ><span>פורום</span>
+            <span class="nav-new">חדש</span>
+          </button>
+
           <span class="side-label">כלים</span>
           <button class="nav-item ai-only" id="btnOpenAi">
             <svg class="ic"><use href="#i-sparkles" /></svg
@@ -695,6 +701,10 @@
           <div id="cardsRoot"></div>
         </main>
 
+        <main class="container container-wide hidden" id="forumView">
+          <div id="forumRoot"></div>
+        </main>
+
         <main class="container container-wide hidden" id="teamsView">
           <div id="teamsRoot"></div>
           <div id="teamChatRoot"></div>
@@ -1048,6 +1058,7 @@
     <script type="module" src="renderer.js"></script>
     <script type="module" src="settings.js"></script>
     <script type="module" src="teams.js"></script>
+    <script type="module" src="forum.js"></script>
     <script type="module" src="chat.js"></script>
     <script type="module" src="screenshare.js"></script>
     <script type="module" src="flashcards.js"></script>

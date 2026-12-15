@@ -102,6 +102,11 @@ let appData = {
   lastActive: null,
 };
 
+// כשמוסיפים צעד קטן מציירים מחדש את הרשימה בלי להפעיל שוב את אנימציית הכניסה של כל הכרטיסים והצעדים.
+// רק הצעד החדש עצמו נכנס באנימציה.
+let quietRender = false;
+let freshSubId = null;
+
 let selectedDate = new Date();
 let selectedYear = selectedDate.getFullYear();
 let tunnelTaskId = null;
@@ -797,6 +802,7 @@ async function pullFromCloud(user) {
     isApplyingRemote = false;
   }
 
+  carryOverUnfinished(false);
   await syncToCloud();
   startCloudListeners(user);
 }
@@ -1465,6 +1471,70 @@ function persist() {
   scheduleSync();
 }
 
+/* ==================== העברה אוטומטית של משימות שלא הושלמו ====================
+   אם ההגדרה "משימות שלא הושלמו עוברות ליום הבא" דלוקה (הגדרות ← משימות),
+   כל משימה שנשארה פתוחה ביום קודם עוברת להיום, יחד עם הצעדים הקטנים שלה והסימונים שכבר נעשו.
+   המשימה עצמה עוברת (אותו מזהה), כך שבסנכרון בין מכשירים לא נוצרות כפילויות. */
+const CARRY_LOOKBACK_DAYS = 14;
+function carryOverUnfinished(rerender = true) {
+  if (!getPrefs().carryOver) return 0;
+  const todayKey = formatDateKey(new Date());
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - CARRY_LOOKBACK_DAYS);
+  const minKey = formatDateKey(cutoff);
+  const keys = Object.keys(appData.days)
+    .filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k) && k < todayKey && k >= minKey)
+    .sort();
+  let moved = 0;
+  let today = null;
+  keys.forEach((key) => {
+    const rec = appData.days[key];
+    const left = (rec.tasks || []).filter(
+      (t) => !t.done && calculateTaskProgress(t) < 100,
+    );
+    if (!left.length) return;
+    today = today || getDayRecord(todayKey);
+    const ids = new Set(left.map((t) => t.id));
+    rec.tasks = rec.tasks.filter((t) => !ids.has(t.id));
+    rec.updatedAt = Date.now();
+    left.forEach((t) => {
+      if (today.tasks.some((x) => x.id === t.id)) return;
+      t.carriedFrom = key;
+      t.isTopPriority = false;
+      t.updatedAt = Date.now();
+      today.tasks.push(t);
+      moved++;
+    });
+  });
+  if (!moved) return 0;
+  today.updatedAt = Date.now();
+  persist();
+  if (rerender) renderAll();
+  setTimeout(
+    () =>
+      showToast(
+        moved === 1
+          ? "משימה אחת שלא הושלמה עברה להיום"
+          : `${moved} משימות שלא הושלמו עברו להיום`,
+        "i-sparkles",
+      ),
+    700,
+  );
+  return moved;
+}
+
+let lastCarryDay = formatDateKey(new Date());
+function carryIfNewDay() {
+  const k = formatDateKey(new Date());
+  if (k === lastCarryDay) return;
+  lastCarryDay = k;
+  carryOverUnfinished();
+}
+setInterval(carryIfNewDay, 60000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") carryIfNewDay();
+});
+
 /* ==================== עזרים ==================== */
 // kind: timer | encourage | events | inbox | chat (ראו notify.js)
 function sendBrowserNotification(title, body, kind = "timer") {
@@ -2044,6 +2114,8 @@ function renderAll() {
     };
   }
   renderAllInner();
+  quietRender = false;
+  freshSubId = null;
   if (keep) {
     const match = [
       ...document.querySelectorAll(
@@ -2180,7 +2252,7 @@ function renderCatControls(tasks) {
 
 function subtaskHtml(task, sub, big = false) {
   return `
-    <li class="subtask-item" ${big ? 'style="font-size:18px;padding:6px 8px;"' : `draggable="true" data-drag-task="${task.id}" data-drag-sub="${sub.id}"`}>
+    <li class="subtask-item ${quietRender && sub.id !== freshSubId ? "no-enter" : ""}" ${big ? 'style="font-size:18px;padding:6px 8px;"' : `draggable="true" data-drag-task="${task.id}" data-drag-sub="${sub.id}"`}>
       ${big ? "" : `<span class="sub-grip" aria-hidden="true" title="גרירה למשימה אחרת">⋮⋮</span>`}
       <label class="subtask-left">
         <input type="checkbox" data-action="toggle-sub" data-task-id="${task.id}" data-sub-id="${sub.id}" ${sub.done ? "checked" : ""} />
@@ -2247,14 +2319,14 @@ function renderDailyView() {
         ? task.tone % TONE_COUNT
         : tasks.indexOf(task) % TONE_COUNT;
       return `
-      <article class="task-card cat-${c.id} tone-${tone} ${pct === 100 ? "is-done" : ""}" data-card="${task.id}" style="animation-delay:${i * 0.04}s">
+      <article class="task-card cat-${c.id} tone-${tone} ${pct === 100 ? "is-done" : ""} ${quietRender ? "no-enter" : ""}" data-card="${task.id}" style="animation-delay:${i * 0.04}s">
         <div class="task-top">
           <div class="task-main-left">
             <input type="checkbox" data-action="toggle-task" data-id="${task.id}" ${task.done ? "checked" : ""} aria-label="סימון משימה" />
             <span class="task-cat-icon">${icon(c.icon)}</span>
             <div class="task-text">
               <span class="task-title ${task.done ? "completed-text" : ""}">${escapeHtml(task.title)}</span>
-              <span class="task-meta"><span class="tag">${c.label}</span>${subs.length ? `<span>${subDone}/${subs.length} צעדים</span>` : ""}<span>${potential} נק׳</span></span>
+              <span class="task-meta"><span class="tag">${c.label}</span>${task.carriedFrom ? '<span class="tag tag-carried" title="עברה אוטומטית מיום קודם">↩ עברה מקודם</span>' : ""}${subs.length ? `<span>${subDone}/${subs.length} צעדים</span>` : ""}<span>${potential} נק׳</span></span>
             </div>
           </div>
           <div class="task-actions">
@@ -3267,6 +3339,7 @@ function switchView(view) {
   $("weeklyView").classList.toggle("hidden", view !== "weekly");
   $("rewardsView").classList.toggle("hidden", view !== "rewards");
   $("teamsView")?.classList.toggle("hidden", view !== "teams");
+  $("forumView")?.classList.toggle("hidden", view !== "forum");
   $("cardsView")?.classList.toggle("hidden", view !== "cards");
   document
     .querySelectorAll(".nav-item[data-view]")
@@ -3275,12 +3348,14 @@ function switchView(view) {
   if (view === "weekly") renderWeeklyView();
   if (view === "rewards") renderRewardsView();
   if (view === "teams") window.dispatchEvent(new Event("sp-view-teams"));
+  if (view === "forum") window.dispatchEvent(new Event("sp-view-forum"));
   if (view === "cards") window.dispatchEvent(new Event("sp-view-cards"));
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 $("btnViewDaily").addEventListener("click", () => switchView("daily"));
 $("btnViewTeams")?.addEventListener("click", () => switchView("teams"));
+$("btnViewForum")?.addEventListener("click", () => switchView("forum"));
 $("btnViewCards")?.addEventListener("click", () => switchView("cards"));
 $("btnViewYearly").addEventListener("click", () => {
   selectedYear = selectedDate.getFullYear();
@@ -3355,6 +3430,7 @@ $("monthsGrid").addEventListener("click", (e) => {
 );
 window.addEventListener("sp-prefs-changed", () => {
   appData.darkMode = applyTheme();
+  carryOverUnfinished();
   if (!timerRunning) flowBreakLimit = (getPrefs().breakMinutes || 50) * 60;
 });
 
@@ -3433,13 +3509,16 @@ document.addEventListener("submit", (e) => {
   const dayRecord = getDayRecord(formatDateKey(selectedDate));
   const task = dayRecord.tasks.find((t) => t.id === taskId);
   if (task) {
-    task.subtasks.push({ id: uid(), title, done: false });
+    const sub = { id: uid(), title, done: false };
+    task.subtasks.push(sub);
     task.done = false;
     task.updatedAt = Date.now();
     dayRecord.updatedAt = Date.now();
     syncTaskAwards(task, dayRecord);
     input.value = "";
     persist();
+    quietRender = true; // בלי הבהוב של שאר הצעדים
+    freshSubId = sub.id;
     renderAll(); // הפוקוס חוזר לשדה אוטומטית
   }
 });
@@ -3739,6 +3818,8 @@ loadData();
   appData.lastActive = todayKey;
   persist();
 })();
+
+carryOverUnfinished(false);
 
 renderAll();
 

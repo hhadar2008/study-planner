@@ -44,6 +44,7 @@ const extensionConnected = () =>
 const SECTIONS = [
   ["look", "מראה ועיצוב", "i-sun"],
   ["notif", "התראות", "i-bell"],
+  ["tasks", "משימות", "i-check"],
   ["timer", "טיימר", "i-clock"],
   ["guard", "תזכורת גלישה", "i-target"],
   ["teams", "קבוצות", "i-users"],
@@ -229,6 +230,11 @@ function sectionHtml(id) {
         </div>
         <div class="set-actions"><button type="button" class="btn btn-dark" data-set="save-guard">שמירה</button></div>`;
     }
+    case "tasks":
+      return `<h3>משימות</h3>
+        <div class="set-group">
+          ${sw("pCarryOver", "משימות שלא הושלמו עוברות אוטומטית ליום הבא", getPrefs().carryOver, "משימה שנשארה פתוחה מאתמול (או מימים קודמים) תופיע היום, עם הצעדים הקטנים שכבר סימנת")}
+        </div>`;
     case "teams":
       return `<h3>קבוצות ופרטיות</h3>
         <div class="set-group">
@@ -361,6 +367,7 @@ $("settingsModal")?.addEventListener("change", async (e) => {
     pNotifRoom: "notifRoom",
     pDnd: "dndTimer",
     pSound: "sound",
+    pCarryOver: "carryOver",
   };
   if (t.id === "pPush") {
     t.disabled = true;
