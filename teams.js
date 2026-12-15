@@ -47,6 +47,7 @@ let teams = {}; // id -> { id, name, ownerUid, inviteCode }
 let members = {}; // id -> [ {uid, ...} ]
 let memberUnsubs = {};
 let activeTeam = localStorage.getItem(ACTIVE_KEY) || null;
+let classIds = []; // כיתות (פורום): נטענות כמו קבוצות אבל לא מוצגות בלשונית "הקבוצה שלי"
 let joinPreview = null; // { code, teamId, teamName }
 let joinError = ""; // הודעת שגיאה שנשארת מתחת לשדה הקוד (לא נעלמת כמו הודעה קופצת)
 let codeDraft = ""; // הקוד שהוקלד, כדי שלא יימחק בציור מחדש
@@ -129,6 +130,12 @@ function fmtMin(m) {
 }
 
 /* ==================== כרטיס ההישגים שלי ==================== */
+// כרטיס חבר/ה בכיתה: רק שם ותמונה (בלי משימות ובלי נקודות, כדי לשמור על הפרטיות בקבוצה גדולה)
+function statsFor(kind) {
+  if (kind === "class") return { uid: user.uid, name: firstName(), photoURL: user.photoURL || "" };
+  return buildStats();
+}
+
 function buildStats() {
   const s = sp();
   const d = s?.getData?.() || {};
@@ -201,8 +208,30 @@ async function teamReallyGone(id) {
   return true;
 }
 
+let lastClassSig = "";
+async function publishClassCards() {
+  if (!user || !classIds.length) return;
+  const card = statsFor("class");
+  const sig = JSON.stringify([card.name, card.photoURL, classIds]);
+  if (sig === lastClassSig) return;
+  lastClassSig = sig;
+  for (const id of [...classIds]) {
+    try {
+      await publishOne(id, card);
+    } catch (err) {
+      if (err?.code === "permission-denied") {
+        if (await teamReallyGone(id)) await dropTeam(id, "הוסרת מהכיתה או שהיא נמחקה");
+      } else {
+        console.warn("Class card publish failed:", err);
+      }
+    }
+  }
+}
+
 async function publishAll(force = false) {
-  if (!user || !teamIds.length || !sp()) return;
+  if (!user || !sp()) return;
+  await publishClassCards();
+  if (!teamIds.length) return;
   const stats = buildStats();
   const sig = JSON.stringify(stats);
   if (!force && sig === lastPublishedSig) return;
@@ -553,6 +582,7 @@ async function saveGoal(clear = false) {
 async function dropTeam(id, message) {
   stopMemberListener(id);
   teamIds = teamIds.filter((x) => x !== id);
+  classIds = classIds.filter((x) => x !== id);
   delete teams[id];
   delete members[id];
   if (activeTeam === id) activeTeam = teamIds[0] || null;
@@ -567,9 +597,9 @@ async function recoverOwnedTeams() {
   try {
     const snap = await getDocs(query(collection(db, "teams"), where("ownerUid", "==", user.uid)));
     for (const d of snap.docs) {
-      if (teamIds.includes(d.id)) continue;
+      if (teamIds.includes(d.id) || classIds.includes(d.id)) continue;
       teams[d.id] = { id: d.id, ...d.data() };
-      teamIds.push(d.id);
+      (d.data().kind === "class" ? classIds : teamIds).push(d.id);
       await persistTeamIds(arrayUnion(d.id));
       listenMembers(d.id);
     }
@@ -586,12 +616,13 @@ async function loadTeams() {
     const uSnap = await getDoc(doc(db, "users", user.uid));
     const ids = Array.isArray(uSnap.data()?.teamIds) ? uSnap.data().teamIds : [];
     teamIds = [];
+    classIds = [];
     for (const id of ids) {
       try {
         const t = await getDoc(doc(db, "teams", id));
         if (!t.exists()) throw new Error("gone");
         teams[id] = { id, ...t.data() };
-        teamIds.push(id);
+        (t.data().kind === "class" ? classIds : teamIds).push(id);
         listenMembers(id);
       } catch (err) {
         // מוחקים מהרשימה רק כשבטוח שהקבוצה נמחקה או שהוסרתי ממנה.
@@ -632,9 +663,10 @@ onAuthStateChanged(auth, (u) => {
 });
 
 /* ==================== פעולות ==================== */
-async function createTeam(name) {
+async function createTeam(name, kind = "team") {
   name = name.trim().slice(0, 40);
-  if (!name) return toast("כתבי שם לקבוצה", "i-lock");
+  if (!name) return toast(kind === "class" ? "כתבי שם לכיתה" : "כתבי שם לקבוצה", "i-lock");
+  const isClassKind = kind === "class";
   let lastErr = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = genCode();
@@ -645,20 +677,32 @@ async function createTeam(name) {
         name,
         ownerUid: user.uid,
         inviteCode: code,
+        ...(isClassKind ? { kind: "class" } : {}),
         createdAt: serverTimestamp(),
       });
       batch.set(doc(db, "teamInvites", code), {
         teamId: teamRef.id,
         teamName: name,
         ownerUid: user.uid,
+        ...(isClassKind ? { kind: "class" } : {}),
         createdAt: serverTimestamp(),
       });
       batch.set(doc(db, "teams", teamRef.id, "members", user.uid), {
-        ...buildStats(),
+        ...statsFor(kind),
         joinedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
       await batch.commit();
+      if (isClassKind) {
+        teams[teamRef.id] = { id: teamRef.id, name, ownerUid: user.uid, inviteCode: code, kind: "class" };
+        classIds.push(teamRef.id);
+        await persistTeamIds(arrayUnion(teamRef.id));
+        listenMembers(teamRef.id);
+        toast("הכיתה נוצרה", "i-users");
+        emitTeams();
+        render();
+        return teamRef.id;
+      }
       teams[teamRef.id] = { id: teamRef.id, name, ownerUid: user.uid, inviteCode: code };
       teamIds.push(teamRef.id);
       activeTeam = teamRef.id;
@@ -674,7 +718,8 @@ async function createTeam(name) {
     }
   }
   console.warn("Create team failed:", lastErr);
-  toast("לא הצלחנו ליצור את הקבוצה, נסי שוב", "i-lock");
+  toast(isClassKind ? "לא הצלחנו ליצור את הכיתה, נסי שוב" : "לא הצלחנו ליצור את הקבוצה, נסי שוב", "i-lock");
+  return null;
 }
 
 function extractInviteCode(raw) {
@@ -712,7 +757,14 @@ async function lookupInvite(rawCode) {
     const snap = await getDoc(doc(db, "teamInvites", code));
     if (!snap.exists())
       return joinFail("לא מצאנו קבוצה עם הקוד הזה. בדקי שהעתקת את כל הקוד (6 תווים) ושהוא לא נמחק.");
-    const { teamId, teamName } = snap.data();
+    const { teamId, teamName, kind } = snap.data();
+    if (kind === "class") {
+      // קוד של כיתה: ההצטרפות מתבצעת בלשונית "פורום"
+      toast("זה קוד של כיתה. עוברת ללשונית הפורום", "i-users");
+      sp()?.switchView?.("forum");
+      window.dispatchEvent(new CustomEvent("sp-forum-join", { detail: code }));
+      return;
+    }
     if (teamIds.includes(teamId)) {
       activeTeam = teamId;
       localStorage.setItem(ACTIVE_KEY, activeTeam);
@@ -769,12 +821,42 @@ async function confirmJoin() {
   }
 }
 
+// הצטרפות לכיתה מהפורום (הקוד עצמו הוא ההסכמה, בלי מסך אישור נוסף)
+async function joinClassByCode(rawCode) {
+  if (!user) return { error: "צריך להתחבר קודם כדי להצטרף לכיתה." };
+  const code = extractInviteCode(rawCode);
+  if (code.length < 4) return { error: "הקוד קצר מדי. הדביקי את כל הקוד או את הקישור שקיבלת." };
+  try {
+    const snap = await getDoc(doc(db, "teamInvites", code));
+    if (!snap.exists()) return { error: "לא מצאנו כיתה עם הקוד הזה. בדקי שהעתקת את כל הקוד ושהוא לא נמחק." };
+    const { teamId, teamName, kind } = snap.data();
+    if (kind !== "class")
+      return { error: "הקוד הזה שייך לקבוצת לימוד רגילה. כדי להצטרף אליה, השתמשי בלשונית \"הקבוצה שלי\"." };
+    if (classIds.includes(teamId)) return { ok: true, teamId, name: teamName, already: true };
+    await publishOne(teamId, statsFor("class"), { inviteCode: code, joinedAt: serverTimestamp() });
+    await setDoc(doc(db, "users", user.uid), { teamIds: arrayUnion(teamId) }, { merge: true });
+    const tSnap = await getDoc(doc(db, "teams", teamId)).catch(() => null);
+    teams[teamId] = tSnap?.exists()
+      ? { id: teamId, ...tSnap.data() }
+      : { id: teamId, name: teamName || "כיתה", inviteCode: code, kind: "class" };
+    if (!classIds.includes(teamId)) classIds.push(teamId);
+    listenMembers(teamId);
+    emitTeams();
+    render();
+    return { ok: true, teamId, name: teams[teamId].name };
+  } catch (err) {
+    console.warn("Class join failed:", err);
+    return { error: joinErrorText(err, "ההצטרפות לא הצליחה, בדקי את הקוד ונסי שוב") };
+  }
+}
+
 async function leaveTeam(id) {
   const t = teams[id];
   const isOwner = t?.ownerUid === user.uid;
+  const noun = t?.kind === "class" ? "הכיתה" : "הקבוצה";
   const msg = isOwner
-    ? `למחוק את הקבוצה "${t.name}" לכולן? אי אפשר לבטל.`
-    : `לעזוב את הקבוצה "${t?.name}"?`;
+    ? `למחוק את ${noun} "${t.name}" לכולן? אי אפשר לבטל.`
+    : `לעזוב את ${noun} "${t?.name}"?`;
   if (!confirm(msg)) return;
   try {
     if (isOwner) {
@@ -785,9 +867,16 @@ async function leaveTeam(id) {
         chat.docs.slice(i, i + 400).forEach((d) => b.delete(d.ref));
         await b.commit();
       }
+      const hwDocs = await getDocs(collection(db, "teams", id, "homework")).catch(() => ({ docs: [] }));
+      for (let i = 0; i < hwDocs.docs.length; i += 400) {
+        const b = writeBatch(db);
+        hwDocs.docs.slice(i, i + 400).forEach((d) => b.delete(d.ref));
+        await b.commit();
+      }
       const all = await getDocs(collection(db, "teams", id, "members"));
       const batch = writeBatch(db);
       all.forEach((d) => batch.delete(d.ref));
+      batch.delete(doc(db, "teams", id, "forum", "schedule"));
       if (t.inviteCode) batch.delete(doc(db, "teamInvites", t.inviteCode));
       batch.delete(doc(db, "teams", id, "room", "timer"));
       batch.delete(doc(db, "teams", id));
@@ -1199,6 +1288,13 @@ window.__teams = {
   isOwner: (id) => Boolean(user) && teams[id]?.ownerUid === user.uid,
   myName: () => (user ? firstName() : ""),
   memberCount: (id) => (members[id] || []).length,
+  classIds: () => [...classIds],
+  members: (id) => (members[id] || []).map((m) => ({ uid: m.uid, name: m.name || "", photoURL: m.photoURL || "" })),
+  code: (id) => teams[id]?.inviteCode || "",
+  uid: () => user?.uid || null,
+  createClass: (name) => createTeam(name, "class"),
+  joinClass: joinClassByCode,
+  leave: leaveTeam,
   select: (id) => {
     if (!teamIds.includes(id)) return;
     activeTeam = id;

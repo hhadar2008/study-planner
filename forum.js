@@ -15,11 +15,11 @@ import {
   arrayRemove,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
-/* ==================== פורום קבוצתי (לכיתה / קבוצה גדולה) ====================
-   נשען על הקבוצות הקיימות (teams.js): כל חברה בקבוצה רואה ומוסיפה.
-   teams/{teamId}/forum/schedule   - המערכת השבועית { days: { "0": ["חשבון", ...], ... "5": [...] } }
-   teams/{teamId}/homework/{id}    - שיעור בית { subject, text, date, uid, name, createdAt, doneBy: [uid] }
-   "date" הוא היום שבו התקיים השיעור (לפי המערכת). doneBy = מי סימנה "סיימתי". מוצגים רק מספרים, בלי שמות. */
+/* ==================== פורום כיתה (פלטפורמה לקבוצה גדולה) ====================
+   כיתה היא קבוצה מסוג "class" (teams.js). מצטרפים אליה עם קוד הזמנה, בלי הגבלה על מספר החברות.
+   teams/{id}/forum/schedule   - המערכת השבועית { days: { "0": ["חשבון", ...], ... "5": [...] } } (עורכת: מנהלת הכיתה)
+   teams/{id}/homework/{hwId}  - שיעור בית { subject, text, date, uid, name, createdAt, doneBy: [uid] }
+   כל חברה מוסיפה שיעורי בית ומסמנת "סיימתי". ליד כל חברה מוצג כמה ש"ב השלימה השבוע, ועל כל השלמה מקבלים נקודות. */
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) =>
@@ -34,10 +34,12 @@ const icon = (n) => `<svg class="ic"><use href="#${n}"/></svg>`;
 
 const DAY_NAMES = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
 const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
-const SCHOOL_DAYS = [0, 1, 2, 3, 4, 5]; // ראשון עד שישי
+const SCHOOL_DAYS = [0, 1, 2, 3, 4, 5];
 const MAX_SUBJECTS = 12;
 const TEAM_KEY = "sp_forum_team";
 const ADDED_KEY = "sp_forum_added";
+const HW_POINTS = 5; // נקודות על כל שיעורי בית שהושלמו
+const DAY_BONUS = 15; // בונוס על סיום כל שיעורי הבית של יום (לפחות שניים)
 
 const pad = (n) => String(n).padStart(2, "0");
 const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -46,20 +48,27 @@ const parseKey = (k) => {
   return new Date(y, m - 1, d);
 };
 const normSubject = (s) => String(s || "").trim().replace(/\s+/g, " ");
+const weekRange = (k) => {
+  const d = parseKey(k);
+  d.setDate(d.getDate() - d.getDay());
+  const start = keyOf(d);
+  d.setDate(d.getDate() + 6);
+  return [start, keyOf(d)];
+};
 
 let user = auth.currentUser;
 let teamId = null;
-const schedule = {}; // teamId -> { days, byName } | null
+const schedule = {};
 const scheduleLoaded = {};
 const schedUnsub = {};
-let hw = [];
+let hw = []; // כל שיעורי הבית של השבוע המוצג
 let hwUnsub = null;
 let hwKey = "";
 let dayKey = null;
 let editing = false;
-let editDraft = {}; // dow -> טקסט של הטופס
-const drafts = {}; // מקצוע -> טקסט שהוקלד בשדה הוספת שיעורי בית
-let otherDraft = { subject: "", text: "" };
+let busy = false;
+let msg = ""; // הודעת שגיאה בטפסי יצירה והצטרפות
+const vals = {}; // טקסט שהוקלד בשדות (לפי data-key), נשמר בין ציורים
 let lastSig = "";
 
 /* ==================== עזרים ==================== */
@@ -67,7 +76,6 @@ const viewIsOpen = () => {
   const v = $("forumView");
   return Boolean(v) && !v.classList.contains("hidden");
 };
-
 const addedSet = () => {
   try {
     return new Set(JSON.parse(localStorage.getItem(ADDED_KEY)) || []);
@@ -85,10 +93,9 @@ const rememberAdded = (id) => {
 
 function defaultDay() {
   const d = new Date();
-  if (d.getDay() === 6) d.setDate(d.getDate() + 1); // שבת: מציגים את יום ראשון
+  if (d.getDay() === 6) d.setDate(d.getDate() + 1);
   return keyOf(d);
 }
-
 function shiftDay(n) {
   const d = parseKey(dayKey);
   do {
@@ -96,42 +103,35 @@ function shiftDay(n) {
   } while (d.getDay() === 6);
   dayKey = keyOf(d);
   watchHomework();
-  render();
+  render(true);
 }
-
 function dayTitle(k) {
   const d = parseKey(k);
-  const today = keyOf(new Date());
   const base = `יום ${DAY_NAMES[d.getDay()]}`;
-  return k === today ? `היום, ${base}` : base;
+  return k === keyOf(new Date()) ? `היום, ${base}` : base;
 }
 const dayDate = (k) => {
   const d = parseKey(k);
   return `${d.getDate()} ב${MONTHS[d.getMonth()]}`;
 };
-
 function daySubjects(id = teamId, k = dayKey) {
   const list = schedule[id]?.days?.[String(parseKey(k).getDay())];
   return Array.isArray(list) ? list.map(normSubject).filter(Boolean) : [];
 }
-
-function memberTotal() {
-  return T()?.memberCount?.(teamId) || 0;
-}
-
-function myTeams() {
-  return T()?.ids?.() || [];
-}
+const myClasses = () => T()?.classIds?.() || [];
+const isOwner = () => Boolean(T()?.isOwner?.(teamId));
+const membersList = () => T()?.members?.(teamId) || [];
+const memberTotal = () => membersList().length;
 
 function ensureTeam() {
-  const ids = myTeams();
+  const ids = myClasses();
   if (!ids.length) {
     teamId = null;
     return;
   }
   if (teamId && ids.includes(teamId)) return;
   const saved = localStorage.getItem(TEAM_KEY);
-  teamId = ids.includes(saved) ? saved : T()?.active?.() || ids[0];
+  teamId = ids.includes(saved) ? saved : ids[0];
 }
 
 /* ==================== האזנה לנתונים ==================== */
@@ -152,9 +152,9 @@ function watchSchedule() {
     },
   );
 }
-
 function watchHomework() {
-  const key = `${user?.uid || ""}|${teamId}|${dayKey}`;
+  const [from, to] = dayKey ? weekRange(dayKey) : ["", ""];
+  const key = `${user?.uid || ""}|${teamId}|${from}`;
   if (key === hwKey) return;
   hwUnsub?.();
   hwUnsub = null;
@@ -162,7 +162,7 @@ function watchHomework() {
   hw = [];
   if (!teamId || !user || !dayKey) return;
   hwUnsub = onSnapshot(
-    query(collection(db, "teams", teamId, "homework"), where("date", "==", dayKey)),
+    query(collection(db, "teams", teamId, "homework"), where("date", ">=", from), where("date", "<=", to)),
     (snap) => {
       hw = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }))
@@ -172,7 +172,6 @@ function watchHomework() {
     (err) => console.warn("Forum homework listener failed:", err),
   );
 }
-
 function stopAll() {
   Object.values(schedUnsub).forEach((f) => f());
   Object.keys(schedUnsub).forEach((k) => delete schedUnsub[k]);
@@ -181,7 +180,6 @@ function stopAll() {
   hwKey = "";
   hw = [];
 }
-
 function start() {
   if (!dayKey) dayKey = defaultDay();
   ensureTeam();
@@ -190,11 +188,48 @@ function start() {
 }
 
 /* ==================== פעולות ==================== */
+async function createClass() {
+  const name = (vals["fi:create"] || "").trim();
+  if (!name) {
+    msg = "כתבי שם לכיתה.";
+    return render(true);
+  }
+  busy = true;
+  msg = "";
+  render(true);
+  const id = await T().createClass(name);
+  busy = false;
+  if (id) {
+    vals["fi:create"] = "";
+    teamId = id;
+    localStorage.setItem(TEAM_KEY, id);
+    start();
+  } else msg = "לא הצלחנו ליצור את הכיתה. בדקי חיבור ונסי שוב.";
+  render(true);
+}
+
+async function joinClass(raw) {
+  const code = raw ?? vals["fi:join"] ?? "";
+  busy = true;
+  msg = "";
+  render(true);
+  const r = await T().joinClass(code);
+  busy = false;
+  if (r.ok) {
+    vals["fi:join"] = "";
+    teamId = r.teamId;
+    localStorage.setItem(TEAM_KEY, teamId);
+    toast(r.already ? "את כבר בכיתה הזו" : `הצטרפת לכיתה ${r.name || ""}`, "i-users");
+    start();
+  } else msg = r.error || "ההצטרפות לא הצליחה.";
+  render(true);
+}
+
 async function saveSchedule() {
-  if (!user || !teamId) return;
+  if (!user || !teamId || !isOwner()) return;
   const days = {};
   SCHOOL_DAYS.forEach((d) => {
-    const raw = editDraft[d] ?? (schedule[teamId]?.days?.[String(d)] || []).join("\n");
+    const raw = vals[`e:${d}`] ?? (schedule[teamId]?.days?.[String(d)] || []).join("\n");
     days[String(d)] = String(raw)
       .split("\n")
       .map((s) => normSubject(s.replace(/^\s*\d+\s*[.)\-:]\s*/, "")))
@@ -210,9 +245,9 @@ async function saveSchedule() {
       updatedAt: serverTimestamp(),
     });
     editing = false;
-    editDraft = {};
+    SCHOOL_DAYS.forEach((d) => delete vals[`e:${d}`]);
     toast("המערכת נשמרה", "i-check");
-    render();
+    render(true);
   } catch (err) {
     console.warn("Save schedule failed:", err);
     toast("לא הצלחנו לשמור את המערכת. נסי שוב", "i-lock");
@@ -241,6 +276,31 @@ async function addHomework(subject, text) {
   }
 }
 
+// תגמול: נקודות על כל שיעורי בית (פעם אחת לכל פריט, גם אם מסמנים ומבטלים) ובונוס על סיום כל ש"ב של יום
+function reward(item) {
+  const api = sp();
+  if (!api?.getData || !api?.addPoints) return;
+  const data = api.getData();
+  const got = Array.isArray(data.forumAwarded) ? data.forumAwarded : [];
+  let total = 0;
+  let bonus = false;
+  const k1 = `hw:${item.id}`;
+  if (!got.includes(k1)) {
+    got.push(k1);
+    total += HW_POINTS;
+  }
+  const dayItems = hw.filter((x) => x.date === item.date);
+  const allDone = dayItems.length >= 2 && dayItems.every((x) => x.id === item.id || (x.doneBy || []).includes(user.uid));
+  const k2 = `day:${teamId}:${item.date}`;
+  if (allDone && !got.includes(k2)) {
+    got.push(k2);
+    total += DAY_BONUS;
+    bonus = true;
+  }
+  data.forumAwarded = got.slice(-600);
+  if (total) api.addPoints(total, bonus ? "סיימת את כל שיעורי הבית של היום" : "שיעורי בית בכיתה", "i-check");
+}
+
 async function toggleDone(id) {
   const item = hw.find((h) => h.id === id);
   if (!item || !user) return;
@@ -249,6 +309,7 @@ async function toggleDone(id) {
     await updateDoc(doc(db, "teams", teamId, "homework", id), {
       doneBy: mine ? arrayRemove(user.uid) : arrayUnion(user.uid),
     });
+    if (!mine) reward(item);
   } catch (err) {
     console.warn("Toggle done failed:", err);
     toast("לא הצלחנו לעדכן. נסי שוב", "i-lock");
@@ -269,8 +330,7 @@ function addToMyTasks(id) {
   const item = hw.find((h) => h.id === id);
   const api = sp();
   if (!item || !api?.planner?.addTask) return;
-  const title = `${item.subject}: ${item.text}`.slice(0, 120);
-  api.planner.addTask(api.formatDateKey(new Date()), title, "study");
+  api.planner.addTask(api.formatDateKey(new Date()), `${item.subject}: ${item.text}`.slice(0, 120), "study");
   api.persist();
   api.renderAll();
   rememberAdded(id);
@@ -279,13 +339,23 @@ function addToMyTasks(id) {
   toast("נוסף למשימות של היום", "i-check");
 }
 
+async function copy(text, okMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(okMsg, "i-check");
+  } catch (_) {
+    window.prompt("העתיקי את הטקסט:", text);
+  }
+}
+const inviteLink = () => `${location.origin}${location.pathname}?join=${T()?.code?.(teamId) || ""}`;
+
 /* ==================== תצוגה ==================== */
 function hwItemHtml(h, total, added) {
   const done = (h.doneBy || []).length;
   const denom = Math.max(total, done, 1);
   const pct = Math.min(100, Math.round((done / denom) * 100));
   const mine = (h.doneBy || []).includes(user.uid);
-  const canDelete = h.uid === user.uid || T()?.isOwner?.(teamId);
+  const canDelete = h.uid === user.uid || isOwner();
   const wasAdded = added.has(h.id);
   return `<li class="forum-hw ${mine ? "is-mine-done" : ""}">
     <div class="forum-hw-main">
@@ -297,7 +367,7 @@ function hwItemHtml(h, total, added) {
       </div>
     </div>
     <div class="forum-hw-actions">
-      <button type="button" class="btn btn-sm ${mine ? "btn-dark" : "btn-ghost"}" data-act="done" data-id="${esc(h.id)}" aria-pressed="${mine}">${icon("i-check")} ${mine ? "סיימתי" : "סימון שסיימתי"}</button>
+      <button type="button" class="btn btn-sm ${mine ? "btn-dark" : "btn-ghost"}" data-act="done" data-id="${esc(h.id)}" aria-pressed="${mine}">${icon("i-check")} ${mine ? "סיימתי" : `סימון שסיימתי (+${HW_POINTS})`}</button>
       <button type="button" class="btn btn-sm btn-ghost" data-act="mytask" data-id="${esc(h.id)}" ${wasAdded ? "disabled" : ""}>${wasAdded ? "נוסף למשימות שלי" : "+ למשימות שלי"}</button>
       ${canDelete ? `<button type="button" class="icon-btn danger" data-act="del" data-id="${esc(h.id)}" title="מחיקה" aria-label="מחיקת שיעורי הבית">${icon("i-x")}</button>` : ""}
     </div>
@@ -305,7 +375,6 @@ function hwItemHtml(h, total, added) {
 }
 
 function subjectPanel(subject, items, total, added, lessons) {
-  const draft = drafts[subject] || "";
   return `<section class="panel forum-subject">
     <div class="forum-subject-head">
       <h3>${esc(subject)}</h3>
@@ -316,27 +385,27 @@ function subjectPanel(subject, items, total, added, lessons) {
         ? `<ul class="forum-hw-list">${items.map((h) => hwItemHtml(h, total, added)).join("")}</ul>`
         : `<p class="subtitle">עוד לא נוספו שיעורי בית ב${esc(subject)}.</p>`
     }
-    <form class="forum-add" data-subject="${esc(subject)}">
-      <input type="text" class="team-input" maxlength="300" data-draft="${esc(subject)}" value="${esc(draft)}" placeholder="שיעורי בית ב${esc(subject)}…" autocomplete="off" aria-label="שיעורי בית ב${esc(subject)}" />
+    <form class="forum-add" data-form="hw" data-subject="${esc(subject)}">
+      <input type="text" class="team-input" maxlength="300" data-key="d:${esc(subject)}" value="${esc(vals[`d:${subject}`] || "")}" placeholder="שיעורי בית ב${esc(subject)}…" autocomplete="off" aria-label="שיעורי בית ב${esc(subject)}" />
       <button type="submit" class="btn btn-dark btn-sm">הוספה</button>
     </form>
   </section>`;
 }
 
-function scheduleView() {
+function scheduleView(dayHw) {
   const subjects = daySubjects();
   const sched = schedule[teamId];
-  const total = memberTotal();
+  const owner = isOwner();
 
-  if (editing) {
+  if (editing && owner) {
     const rows = SCHOOL_DAYS.map((d) => {
-      const val = editDraft[d] ?? (sched?.days?.[String(d)] || []).join("\n");
+      const val = vals[`e:${d}`] ?? (sched?.days?.[String(d)] || []).join("\n");
       return `<label class="forum-edit-day"><b>יום ${DAY_NAMES[d]}</b>
-        <textarea class="team-input" rows="6" data-edit-day="${d}" placeholder="מקצוע בכל שורה, לפי סדר השיעורים">${esc(val)}</textarea></label>`;
+        <textarea class="team-input" rows="6" data-key="e:${d}" placeholder="מקצוע בכל שורה, לפי סדר השיעורים">${esc(val)}</textarea></label>`;
     }).join("");
     return `<section class="panel forum-schedule">
       <div class="forum-schedule-head"><h3>עריכת המערכת השבועית</h3></div>
-      <p class="subtitle">מקצוע אחד בכל שורה, לפי סדר השיעורים (עד ${MAX_SUBJECTS} ביום). אפשר להדביק מערכת מוכנה. כל חברה בקבוצה יכולה לערוך.</p>
+      <p class="subtitle">מקצוע אחד בכל שורה, לפי סדר השיעורים (עד ${MAX_SUBJECTS} ביום). אפשר להדביק מערכת מוכנה.</p>
       <div class="forum-edit-grid">${rows}</div>
       <div class="forum-edit-actions">
         <button type="button" class="btn btn-dark" data-act="save-sched">שמירת המערכת</button>
@@ -346,10 +415,10 @@ function scheduleView() {
   }
 
   const finished = (() => {
-    if (!hw.length) return null;
+    if (!dayHw.length) return null;
     const counts = new Map();
-    hw.forEach((h) => (h.doneBy || []).forEach((u) => counts.set(u, (counts.get(u) || 0) + 1)));
-    return [...counts.values()].filter((n) => n === hw.length).length;
+    dayHw.forEach((h) => (h.doneBy || []).forEach((u) => counts.set(u, (counts.get(u) || 0) + 1)));
+    return [...counts.values()].filter((n) => n === dayHw.length).length;
   })();
 
   const lessons = subjects.length
@@ -359,7 +428,9 @@ function scheduleView() {
     : `<p class="subtitle">${
         sched
           ? "אין שיעורים במערכת ליום הזה."
-          : "עוד לא הוכנסה מערכת. לחצי על \"עריכת מערכת\" והוסיפי אותה, ואז היא תופיע כאן לכולן."
+          : owner
+            ? "עוד לא הוכנסה מערכת. לחצי על \"עריכת מערכת\" והיא תופיע כאן לכל הכיתה."
+            : "מנהלת הכיתה עוד לא הכניסה מערכת."
       }</p>`;
 
   return `<section class="panel forum-schedule">
@@ -373,25 +444,24 @@ function scheduleView() {
         <button type="button" class="btn btn-ghost btn-sm" data-act="next" aria-label="היום הבא">${icon("i-chev-l")}</button>
         ${dayKey !== defaultDay() ? `<button type="button" class="btn btn-ghost btn-sm" data-act="today">להיום</button>` : ""}
       </div>
-      <button type="button" class="btn btn-ghost btn-sm" data-act="edit">עריכת מערכת</button>
+      ${owner ? `<button type="button" class="btn btn-ghost btn-sm" data-act="edit">עריכת מערכת</button>` : ""}
     </div>
     ${lessons}
     ${
       finished === null
         ? ""
-        : `<p class="forum-summary"><b>${finished}</b> מתוך ${Math.max(total, finished)} סיימו את כל שיעורי הבית של היום</p>`
+        : `<p class="forum-summary"><b>${finished}</b> מתוך ${Math.max(memberTotal(), finished)} סיימו את כל שיעורי הבית של היום</p>`
     }
-    ${sched?.byName ? `<span class="forum-updated">המערכת עודכנה על ידי ${esc(sched.byName)}</span>` : ""}
   </section>`;
 }
 
-function homeworkView() {
+function homeworkView(dayHw) {
   const subjects = daySubjects();
   const unique = [...new Set(subjects)];
   const total = memberTotal();
   const added = addedSet();
   const bySubject = new Map();
-  hw.forEach((h) => {
+  dayHw.forEach((h) => {
     const k = normSubject(h.subject);
     if (!bySubject.has(k)) bySubject.set(k, []);
     bySubject.get(k).push(h);
@@ -402,36 +472,122 @@ function homeworkView() {
   );
   const other = `<section class="panel forum-subject forum-other">
     <div class="forum-subject-head"><h3>מקצוע אחר</h3></div>
-    <form class="forum-add forum-add-other">
-      <input type="text" class="team-input forum-other-subject" maxlength="40" data-other="subject" value="${esc(otherDraft.subject)}" placeholder="שם המקצוע" autocomplete="off" aria-label="שם המקצוע" />
-      <input type="text" class="team-input" maxlength="300" data-other="text" value="${esc(otherDraft.text)}" placeholder="שיעורי בית…" autocomplete="off" aria-label="שיעורי בית" />
+    <form class="forum-add" data-form="other">
+      <input type="text" class="team-input forum-other-subject" maxlength="40" data-key="o:subject" value="${esc(vals["o:subject"] || "")}" placeholder="שם המקצוע" autocomplete="off" aria-label="שם המקצוע" />
+      <input type="text" class="team-input" maxlength="300" data-key="o:text" value="${esc(vals["o:text"] || "")}" placeholder="שיעורי בית…" autocomplete="off" aria-label="שיעורי בית" />
       <button type="submit" class="btn btn-dark btn-sm">הוספה</button>
     </form>
   </section>`;
   return `<div class="forum-subjects">${panels.join("")}${other}</div>`;
 }
 
-function teamTabs() {
-  const ids = myTeams();
-  if (ids.length < 2) return "";
-  return `<div class="team-tabs">${ids
-    .map(
-      (id) =>
-        `<button type="button" class="team-tab ${id === teamId ? "active" : ""}" data-act="pick-team" data-team="${esc(id)}">${esc(T()?.name?.(id) || "קבוצה")}</button>`,
-    )
-    .join("")}</div>`;
+function avatar(m) {
+  const initial = esc((m.name || "?").trim().charAt(0) || "?");
+  return m.photoURL
+    ? `<img class="forum-avatar" src="${esc(m.photoURL)}" alt="" referrerpolicy="no-referrer" />`
+    : `<span class="forum-avatar forum-avatar-letter" aria-hidden="true">${initial}</span>`;
+}
+
+function membersView() {
+  const [from, to] = weekRange(dayKey);
+  const totalHw = hw.length;
+  const rows = membersList()
+    .map((m) => ({ ...m, done: hw.filter((h) => (h.doneBy || []).includes(m.uid)).length }))
+    .sort((a, b) => b.done - a.done || a.name.localeCompare(b.name, "he"));
+  const top = rows[0]?.done || 0;
+  const items = rows
+    .map((m, i) => {
+      const pct = totalHw ? Math.round((m.done / totalHw) * 100) : 0;
+      const me = m.uid === user.uid;
+      return `<li class="forum-member ${me ? "is-me" : ""}">
+        <span class="forum-rank">${top > 0 && m.done === top ? icon("i-trophy") : i + 1}</span>
+        ${avatar(m)}
+        <div class="forum-member-main">
+          <b>${esc(m.name || "חברה")}${me ? " (את)" : ""}</b>
+          <div class="forum-hw-track"><div class="forum-hw-fill" style="width:${pct}%"></div></div>
+        </div>
+        <span class="forum-member-count">${m.done} מתוך ${totalHw}</span>
+      </li>`;
+    })
+    .join("");
+  return `<section class="panel forum-members">
+    <div class="forum-subject-head">
+      <h3>החברות בכיתה (${rows.length})</h3>
+      <span class="subtitle">שיעורי בית שהושלמו בשבוע של ${esc(dayDate(from))} עד ${esc(dayDate(to))}</span>
+    </div>
+    ${
+      rows.length
+        ? `<ol class="forum-member-list">${items}</ol>`
+        : `<p class="subtitle">טוענות את החברות…</p>`
+    }
+    <p class="subtitle">על כל שיעורי בית שהושלמו מקבלים ${HW_POINTS} נקודות, ועוד ${DAY_BONUS} בונוס על סיום כל שיעורי הבית של יום.</p>
+  </section>`;
+}
+
+function invitePanel() {
+  const code = T()?.code?.(teamId) || "";
+  const link = inviteLink();
+  const text = `הצטרפי לכיתה "${T()?.name?.(teamId) || ""}" במתכנן הלמידה. קוד הזמנה: ${code}\n${link}`;
+  return `<section class="panel forum-invite">
+    <div class="forum-subject-head">
+      <div><h3>הזמנת חברות</h3><span class="subtitle">שולחות את הקוד או הקישור, וכל אחת מצטרפת בלשונית "פורום".</span></div>
+      <span class="team-code" dir="ltr">${esc(code)}</span>
+    </div>
+    <div class="forum-edit-actions">
+      <button type="button" class="btn btn-ghost btn-sm" data-act="copy-code">העתקת קוד</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-act="copy-link">העתקת קישור</button>
+      <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(text)}">שליחה בוואטסאפ</a>
+    </div>
+  </section>`;
+}
+
+function emptyView() {
+  return `<div class="forum-start">
+    <section class="panel team-box">
+      <h3>הצטרפות לכיתה עם קוד</h3>
+      <p class="subtitle">קיבלת קוד הזמנה? הדביקי אותו (או את הקישור) והצטרפי.</p>
+      <form class="team-form" data-form="join">
+        <input class="team-input team-code-input" data-key="fi:join" maxlength="200" placeholder="קוד הזמנה" dir="ltr" value="${esc(vals["fi:join"] || "")}" aria-label="קוד הזמנה" autocomplete="off" />
+        <button type="submit" class="btn btn-dark" ${busy ? "disabled" : ""}>הצטרפות</button>
+      </form>
+    </section>
+    <section class="panel team-box">
+      <h3>יצירת כיתה חדשה</h3>
+      <p class="subtitle">יוצרות כיתה אחת לכולן, מכניסות את המערכת ומזמינות את הבנות עם קוד. אין הגבלה על מספר החברות.</p>
+      <form class="team-form" data-form="create">
+        <input class="team-input" data-key="fi:create" maxlength="40" placeholder="שם הכיתה, למשל ח'2" value="${esc(vals["fi:create"] || "")}" aria-label="שם הכיתה" autocomplete="off" />
+        <button type="submit" class="btn btn-ghost" ${busy ? "disabled" : ""}>יצירת כיתה</button>
+      </form>
+    </section>
+    ${msg ? `<p class="ai-error" role="alert">${esc(msg)}</p>` : ""}
+  </div>`;
+}
+
+function classTabs() {
+  const ids = myClasses();
+  const tabs = ids.length > 1
+    ? ids
+        .map(
+          (id) =>
+            `<button type="button" class="team-tab ${id === teamId ? "active" : ""}" data-act="pick-team" data-team="${esc(id)}">${esc(T()?.name?.(id) || "כיתה")}</button>`,
+        )
+        .join("")
+    : "";
+  return tabs ? `<div class="team-tabs">${tabs}</div>` : "";
 }
 
 function signature() {
   return JSON.stringify([
     user?.uid || null,
-    myTeams(),
+    myClasses(),
     teamId,
-    memberTotal(),
+    membersList().map((m) => [m.uid, m.name, m.photoURL]),
     schedule[teamId] ? [schedule[teamId].days, schedule[teamId].byName] : scheduleLoaded[teamId] ? 0 : null,
-    hw.map((h) => [h.id, h.text, h.subject, h.doneBy, h.name]),
+    hw.map((h) => [h.id, h.text, h.subject, h.doneBy, h.name, h.date]),
     dayKey,
     editing,
+    busy,
+    msg,
     [...addedSet()].length,
   ]);
 }
@@ -439,23 +595,12 @@ function signature() {
 function captureFocus() {
   const a = document.activeElement;
   const root = $("forumRoot");
-  if (!a || !root || !root.contains(a) || !/^(INPUT|TEXTAREA)$/.test(a.tagName)) return null;
-  return {
-    draft: a.dataset.draft,
-    other: a.dataset.other,
-    editDay: a.dataset.editDay,
-    pos: a.selectionStart,
-  };
+  if (!a || !root || !root.contains(a) || !a.dataset?.key) return null;
+  return { key: a.dataset.key, pos: a.selectionStart };
 }
 function restoreFocus(f) {
   if (!f) return;
-  const root = $("forumRoot");
-  const el = [...root.querySelectorAll("input,textarea")].find(
-    (x) =>
-      (f.draft !== undefined && x.dataset.draft === f.draft) ||
-      (f.other !== undefined && x.dataset.other === f.other) ||
-      (f.editDay !== undefined && x.dataset.editDay === f.editDay),
-  );
+  const el = [...$("forumRoot").querySelectorAll("[data-key]")].find((x) => x.dataset.key === f.key);
   if (!el) return;
   el.focus({ preventScroll: true });
   try {
@@ -474,20 +619,22 @@ function render(force = false) {
 
   const head = `<header class="teams-hero">
     <span class="kicker">${icon("i-users")} פורום</span>
-    <h2>${teamId ? `הפורום של ${esc(T()?.name?.(teamId) || "הקבוצה")}` : "הפורום הקבוצתי"}</h2>
-    <p class="subtitle">המערכת של היום ושיעורי הבית של כולן במקום אחד.</p>
+    <h2>${teamId ? esc(T()?.name?.(teamId) || "הכיתה") : "הכיתה שלי"}</h2>
+    <p class="subtitle">המערכת של היום, שיעורי הבית של כולן, ומי כבר סיימה.</p>
   </header>`;
 
   let body;
   if (!user) {
     body = `<section class="panel team-box"><p class="subtitle">כדי להשתמש בפורום צריך להתחבר (Google או אימייל).</p>
       <button type="button" class="btn btn-dark" data-act="login">התחברות</button></section>`;
-  } else if (!myTeams().length) {
-    body = `<section class="panel team-box"><h3>הפורום פועל בתוך קבוצה</h3>
-      <p class="subtitle">יוצרות קבוצה אחת לכל הכיתה ומצטרפות אליה בקוד הזמנה, והפורום נפתח אוטומטית לכל החברות (אין הגבלה על מספר החברות).</p>
-      <button type="button" class="btn btn-dark" data-act="goto-teams">ליצירה או הצטרפות לקבוצה</button></section>`;
+  } else if (!myClasses().length) {
+    body = emptyView();
   } else {
-    body = `${teamTabs()}${scheduleView()}${editing ? "" : homeworkView()}`;
+    const dayHw = hw.filter((h) => h.date === dayKey);
+    body = `${classTabs()}${scheduleView(dayHw)}${editing ? "" : homeworkView(dayHw) + membersView() + (isOwner() ? invitePanel() : "")}
+      <div class="forum-footer">
+        <button type="button" class="btn btn-ghost btn-sm danger" data-act="leave">${isOwner() ? "מחיקת הכיתה" : "עזיבת הכיתה"}</button>
+      </div>`;
   }
   root.innerHTML = head + body;
   restoreFocus(focus);
@@ -511,11 +658,10 @@ document.addEventListener("click", (e) => {
       return render(true);
     case "edit":
       editing = true;
-      editDraft = {};
       return render(true);
     case "cancel-edit":
       editing = false;
-      editDraft = {};
+      SCHOOL_DAYS.forEach((d) => delete vals[`e:${d}`]);
       return render(true);
     case "save-sched":
       return saveSchedule();
@@ -525,6 +671,19 @@ document.addEventListener("click", (e) => {
       return addToMyTasks(id);
     case "del":
       return removeHomework(id);
+    case "copy-code":
+      return copy(T()?.code?.(teamId) || "", "הקוד הועתק");
+    case "copy-link":
+      return copy(inviteLink(), "הקישור הועתק");
+    case "leave":
+      return T()
+        ?.leave?.(teamId)
+        .then(() => {
+          stopAll();
+          teamId = null;
+          start();
+          render(true);
+        });
     case "pick-team":
       teamId = el.dataset.team;
       localStorage.setItem(TEAM_KEY, teamId);
@@ -534,37 +693,50 @@ document.addEventListener("click", (e) => {
       return render(true);
     case "login":
       return $("btnGoogleAuthTop")?.click();
-    case "goto-teams":
-      return sp()?.switchView?.("teams");
   }
 });
 
 document.addEventListener("input", (e) => {
   const t = e.target;
-  if (!$("forumRoot")?.contains(t)) return;
-  if (t.dataset.draft !== undefined) drafts[t.dataset.draft] = t.value;
-  if (t.dataset.other) otherDraft[t.dataset.other] = t.value;
-  if (t.dataset.editDay !== undefined) editDraft[t.dataset.editDay] = t.value;
+  if (t?.dataset?.key && $("forumRoot")?.contains(t)) vals[t.dataset.key] = t.value;
 });
 
 document.addEventListener("submit", async (e) => {
   const form = e.target;
-  if (!form.classList?.contains("forum-add") || !$("forumRoot")?.contains(form)) return;
+  if (!form.dataset?.form || !$("forumRoot")?.contains(form)) return;
   e.preventDefault();
-  if (form.classList.contains("forum-add-other")) {
-    const ok = await addHomework(otherDraft.subject, otherDraft.text);
-    if (ok) otherDraft = { subject: "", text: "" };
-    return render(true);
+  if (busy) return;
+  switch (form.dataset.form) {
+    case "create":
+      return createClass();
+    case "join":
+      return joinClass();
+    case "other": {
+      const ok = await addHomework(vals["o:subject"], vals["o:text"]);
+      if (ok) {
+        delete vals["o:subject"];
+        delete vals["o:text"];
+      }
+      return render(true);
+    }
+    case "hw": {
+      const subject = form.dataset.subject;
+      const ok = await addHomework(subject, vals[`d:${subject}`]);
+      if (ok) delete vals[`d:${subject}`];
+      return render(true);
+    }
   }
-  const subject = form.dataset.subject;
-  const ok = await addHomework(subject, drafts[subject]);
-  if (ok) delete drafts[subject];
-  render(true);
 });
 
 window.addEventListener("sp-view-forum", () => {
   start();
   render(true);
+});
+// קוד כיתה שנפתח מקישור או הוקלד בלשונית "הקבוצה שלי"
+window.addEventListener("sp-forum-join", (e) => {
+  vals["fi:join"] = String(e.detail || "");
+  start();
+  joinClass(vals["fi:join"]);
 });
 window.addEventListener("sp-teams-changed", () => {
   if (!viewIsOpen()) return;

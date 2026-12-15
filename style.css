@@ -5081,14 +5081,6 @@ html.dark { --accent-ink: var(--accent-d); }
 .tag-carried { opacity: 0.85; }
 
 /* ==================== פורום קבוצתי ==================== */
-.nav-new {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--amber);
-  color: #fff;
-  font-size: calc(11px * var(--fs, 1));
-  font-weight: 700;
-}
 .forum-schedule,
 .forum-subject {
   margin-bottom: 16px;
@@ -5240,5 +5232,44 @@ html.dark { --accent-ink: var(--accent-d); }
     width: 100%;
   }
 }
-.nav-item .nav-new { flex: 0 0 auto; }
-.nav-item.active .nav-new { background: var(--red); }
+.forum-start { display: grid; gap: 16px; }
+.forum-members, .forum-invite { margin-bottom: 16px; }
+.forum-member-list {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+.forum-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.forum-member.is-me { border-color: var(--accent); }
+.forum-rank { width: 24px; text-align: center; font-weight: 700; flex: 0 0 auto; }
+.forum-rank .ic { width: 18px; height: 18px; }
+.forum-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: 0 0 auto;
+}
+.forum-avatar-letter {
+  display: inline-grid;
+  place-items: center;
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+.forum-member-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.forum-member-main .forum-hw-track { width: 100%; flex: none; }
+.forum-member-count { flex: 0 0 auto; font-size: calc(13px * var(--fs, 1)); color: var(--text-muted); white-space: nowrap; }
+.forum-footer { display: flex; justify-content: flex-start; margin: 8px 0 24px; }
