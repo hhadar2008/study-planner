@@ -158,6 +158,49 @@ service cloud.firestore {
           || isTeamOwner(teamId);
       }
 
+      // פורום הקבוצה: המערכת השבועית (מסמך אחד) ושיעורי בית.
+      // כל חברה יכולה לערוך את המערכת ולהוסיף שיעורי בית; "סיימתי" משנה רק את המזהה של עצמה.
+      match /forum/{docId} {
+        allow read: if isTeamMember(teamId) || isTeamOwner(teamId);
+        allow create, update: if isTeamMember(teamId)
+          && docId == 'schedule'
+          && request.resource.data.keys().hasOnly(['days', 'byUid', 'byName', 'updatedAt'])
+          && request.resource.data.byUid == request.auth.uid
+          && request.resource.data.days is map
+          && request.resource.data.byName is string
+          && request.resource.data.byName.size() <= 40
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isTeamOwner(teamId);
+      }
+
+      match /homework/{hwId} {
+        allow read: if isTeamMember(teamId);
+        allow create: if isTeamMember(teamId)
+          && request.resource.data.keys().hasOnly(['subject', 'text', 'date', 'uid', 'name', 'createdAt', 'doneBy'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.subject is string
+          && request.resource.data.subject.size() > 0
+          && request.resource.data.subject.size() <= 40
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 300
+          && request.resource.data.date is string
+          && request.resource.data.date.size() == 10
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 40
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.doneBy == [];
+        // סימון "סיימתי": משנים רק את doneBy, ורק את המזהה של עצמך
+        allow update: if isTeamMember(teamId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['doneBy'])
+          && request.resource.data.doneBy is list
+          && request.resource.data.doneBy.size() <= 500
+          && request.resource.data.doneBy.toSet().difference(resource.data.doneBy.toSet()).hasOnly([request.auth.uid])
+          && resource.data.doneBy.toSet().difference(request.resource.data.doneBy.toSet()).hasOnly([request.auth.uid]);
+        allow delete: if signedIn()
+          && (resource.data.uid == request.auth.uid || isTeamOwner(teamId));
+      }
+
       // חדר לימוד משותף: טיימר אחד לכל הקבוצה
       match /room/{docId} {
         allow read: if isTeamMember(teamId);

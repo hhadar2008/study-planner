@@ -51,7 +51,7 @@ onAuthStateChanged(auth, (u) => {
 async function call(mode, input) {
   if (!callFn) {
     const f = await import("https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js");
-    callFn = f.httpsCallable(f.getFunctions(app, "europe-west1"), "aiAssist", { timeout: 70000 });
+    callFn = f.httpsCallable(f.getFunctions(app, "europe-west1"), "aiAssist", { timeout: 100000 });
   }
   try {
     const res = await callFn({ mode, input });
@@ -96,6 +96,7 @@ function ensureDrawer() {
     <div class="ai-tabs" role="tablist" aria-label="כלי העוזר">
       ${[
         ["plan", "מה ללמוד היום"],
+        ["exam", "תוכנית למבחן"],
         ["ask", "שאלה על החומר"],
         ["cards", "כרטיסיות מחומר"],
       ]
@@ -132,6 +133,7 @@ function setTab(id) {
   });
   const body = $("aiBody");
   if (id === "plan") body.innerHTML = planIntro();
+  if (id === "exam") body.innerHTML = examForm();
   if (id === "ask") renderAsk();
   if (id === "cards") body.innerHTML = cardsForm();
   body.querySelector("textarea, button")?.focus();
@@ -210,6 +212,132 @@ function applyPlan() {
   sp().planner.applyOrder(p.key, p.ids, p.focusId);
   sp().planner.commit();
   toast("המשימות סודרו לפי ההצעה", "i-check");
+  closeDrawer();
+}
+
+/* ---------- תוכנית למבחן הקרוב ---------- */
+const keyOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const DAY_NAMES = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
+const dayLabel = (k) => {
+  const d = new Date(`${k}T12:00:00`);
+  return `יום ${DAY_NAMES[d.getDay()]}, ${d.getDate()}.${d.getMonth() + 1}`;
+};
+const LEVELS = { high: "מוקד", medium: "בינוני", low: "קל" };
+
+function upcomingExams() {
+  const today = keyOf(new Date());
+  return (sp().getData().events || [])
+    .filter((e) => (e.type === "exam" || e.type === "final") && e.date && e.date > today)
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+function examForm() {
+  const exams = upcomingExams();
+  const inDays = (k) => Math.round((new Date(`${k}T12:00:00`) - new Date(`${keyOf(new Date())}T12:00:00`)) / 86400000);
+  return `<div class="ai-card">
+    <h3>תוכנית למבחן</h3>
+    <p class="subtitle">בוחרים מבחן, מדביקים את רשימת הנושאים, והעוזר ממקד את החומר ובונה תוכנית: כמה ללמוד כל פעם ומה בדיוק בכל יום.</p>
+    <label class="ai-label" for="aiExamPick">המבחן</label>
+    <select id="aiExamPick" class="event-field">
+      ${exams.map((e, i) => `<option value="${i}">${esc(e.title)} · ${esc(dayLabel(e.date))} (בעוד ${inDays(e.date)} ימים)${i === 0 ? " · הכי קרוב" : ""}</option>`).join("")}
+      <option value="other">מבחן אחר…</option>
+    </select>
+    <div id="aiExamOther" class="ai-row" ${exams.length ? "hidden" : ""}>
+      <input type="text" id="aiExamName" class="event-field" maxlength="80" placeholder="שם המבחן" aria-label="שם המבחן" />
+      <input type="date" id="aiExamDate" class="event-field" min="${keyOf(new Date(Date.now() + 86400000))}" aria-label="תאריך המבחן" />
+    </div>
+    <label class="ai-label" for="aiExamTopics">רשימת הנושאים ללמידה</label>
+    <textarea id="aiExamTopics" class="feedback-box" rows="7" maxlength="6000" placeholder="הדביקי כאן את הנושאים או הפרקים, אחד בכל שורה (אפשר גם להעתיק מהמורה)"></textarea>
+    <label class="ai-label" for="aiExamFile">או לטעון קובץ טקסט (txt)</label>
+    <input type="file" id="aiExamFile" accept=".txt,.md,text/plain" />
+    <div class="ai-row">
+      <label class="ai-label" for="aiExamMin">כמה דקות ללמוד ביום?</label>
+      <input type="number" id="aiExamMin" class="ai-input-num" min="15" max="480" step="15" value="60" />
+    </div>
+    <label class="ai-label"><input type="checkbox" id="aiExamSat" checked /> בלי שבת</label>
+    <label class="ai-label" for="aiExamNotes">מה קשה לך או חשוב להדגיש? (לא חובה)</label>
+    <input type="text" id="aiExamNotes" class="event-field" maxlength="400" placeholder="למשל: שברים קשים לי, יש פרק שלא הבנתי" />
+    <button type="button" class="btn btn-dark" data-ai="exam-plan">${icon("i-sparkles")} בניית תוכנית</button>
+  </div>
+  <div id="aiExamOut" aria-live="polite"></div>`;
+}
+
+let examDraft = null;
+async function runExam() {
+  const out = $("aiExamOut");
+  const exams = upcomingExams();
+  const pick = $("aiExamPick").value;
+  let name;
+  let date;
+  if (pick === "other") {
+    name = $("aiExamName").value.trim();
+    date = $("aiExamDate").value;
+  } else {
+    name = exams[Number(pick)]?.title || "";
+    date = exams[Number(pick)]?.date || "";
+  }
+  const topics = $("aiExamTopics").value.trim();
+  const perDay = Math.max(15, Math.min(480, Number($("aiExamMin").value) || 60));
+  const noSat = $("aiExamSat").checked;
+  const todayKey = keyOf(new Date());
+  if (!name) return (out.innerHTML = errorBox("כתבי שם למבחן."));
+  if (!date || date <= todayKey) return (out.innerHTML = errorBox("תאריך המבחן צריך להיות בעתיד."));
+  if (topics.length < 6) return (out.innerHTML = errorBox("הדביקי את רשימת הנושאים ללמידה."));
+  const days = [];
+  for (let d = new Date(`${todayKey}T12:00:00`); keyOf(d) < date && days.length < 45; d.setDate(d.getDate() + 1)) {
+    if (noSat && d.getDay() === 6) continue;
+    days.push({ date: keyOf(d), minutes: perDay });
+  }
+  if (!days.length) return (out.innerHTML = errorBox("אין ימי לימוד עד המבחן. בחרי תאריך מאוחר יותר או בטלי את \"בלי שבת\"."));
+  out.innerHTML = loading("בונה תוכנית לימוד, זה לוקח כחצי דקה…");
+  try {
+    const r = await call("exam_plan", { examName: name, examDate: date, topics, days, notes: $("aiExamNotes").value.trim() });
+    examDraft = { name, date, plan: r.days };
+    out.innerHTML = `<div class="ai-card ai-result">
+      <h3 tabindex="-1">התוכנית למבחן ${esc(name)}</h3>
+      ${r.summary ? `<p class="ai-note" dir="auto">${esc(r.summary)}</p>` : ""}
+      ${
+        r.priorities.length
+          ? `<h4>על מה למקד</h4><ul class="ai-tips">${r.priorities
+              .map((p) => `<li dir="auto"><b>${esc(p.topic)}</b> <span class="ai-min">${LEVELS[p.level]}</span>${p.why ? `<small>${esc(p.why)}</small>` : ""}</li>`)
+              .join("")}</ul>`
+          : ""
+      }
+      <h4>מה בכל יום</h4>
+      <ol class="ai-order">${r.days
+        .map(
+          (d) => `<li class="${d.review ? "is-focus" : ""}"><b>${esc(dayLabel(d.date))}${d.review ? " · חזרה" : ""}</b>
+            ${d.sessions.map((s) => `<small dir="auto">${s.minutes} דק׳ · ${esc(s.topic)}${s.how ? `: ${esc(s.how)}` : ""}</small>`).join("")}</li>`,
+        )
+        .join("")}</ol>
+      ${r.tips?.length ? `<ul class="ai-tips">${r.tips.map((t) => `<li dir="auto">${esc(t)}</li>`).join("")}</ul>` : ""}
+      <div class="ai-actions">
+        <button type="button" class="btn btn-dark" data-ai="exam-save">שמירה למשימות שלי</button>
+        <button type="button" class="btn btn-ghost" data-ai="exam-plan">תוכנית אחרת</button>
+      </div>
+    </div>`;
+    out.querySelector("h3")?.focus();
+  } catch (err) {
+    out.innerHTML = errorBox(err.message);
+  }
+}
+
+function saveExam() {
+  if (!examDraft) return;
+  const { name, plan } = examDraft;
+  plan.forEach((d) => {
+    const total = d.sessions.reduce((n, s) => n + s.minutes, 0);
+    const title = `${d.review ? "חזרה" : "לימוד"} למבחן ${name} (${total} דק׳)`;
+    sp().planner.addTask(
+      d.date,
+      title,
+      "study",
+      d.sessions.map((s) => `${s.minutes} דק׳ · ${s.topic}${s.how ? `: ${s.how}` : ""}`),
+    );
+  });
+  sp().planner.commit();
+  examDraft = null;
+  toast(`נוספו ${plan.length} ימי לימוד למשימות`, "i-check");
   closeDrawer();
 }
 
@@ -413,6 +541,8 @@ document.addEventListener("click", (e) => {
   const a = t.dataset.ai;
   if (a === "plan") runPlan();
   else if (a === "apply-plan") applyPlan();
+  else if (a === "exam-plan") runExam();
+  else if (a === "exam-save") saveExam();
   else if (a === "add-steps") addSteps();
   else if (a === "close-modal") closeModal();
   else if (a === "make-cards") makeCards();
@@ -424,6 +554,18 @@ document.addEventListener("click", (e) => {
   } else if (a === "goto-cards") {
     closeDrawer();
     sp().switchView("cards");
+  }
+});
+document.addEventListener("change", (e) => {
+  if (e.target?.id === "aiExamPick") $("aiExamOther").hidden = e.target.value !== "other";
+  if (e.target?.id === "aiExamFile" && e.target.files?.[0]) {
+    const f = e.target.files[0];
+    if (f.size > 200000) return toast("הקובץ גדול מדי (עד 200KB)", "i-lock");
+    const rd = new FileReader();
+    rd.onload = () => {
+      $("aiExamTopics").value = String(rd.result || "").slice(0, 6000);
+    };
+    rd.readAsText(f);
   }
 });
 document.addEventListener("submit", (e) => {

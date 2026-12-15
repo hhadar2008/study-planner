@@ -48,6 +48,8 @@ let members = {}; // id -> [ {uid, ...} ]
 let memberUnsubs = {};
 let activeTeam = localStorage.getItem(ACTIVE_KEY) || null;
 let joinPreview = null; // { code, teamId, teamName }
+let joinError = ""; // הודעת שגיאה שנשארת מתחת לשדה הקוד (לא נעלמת כמו הודעה קופצת)
+let codeDraft = ""; // הקוד שהוקלד, כדי שלא יימחק בציור מחדש
 let loading = false;
 let lastRenderSig = "";
 const openCards = new Set(); // כרטיסים פתוחים, כדי שלא ייסגרו בעדכון
@@ -684,26 +686,46 @@ function extractInviteCode(raw) {
 
 let joiningInFlight = false;
 
+function joinFail(text) {
+  joinError = text;
+  toast(text, "i-lock");
+  lastRenderSig = "";
+  render();
+}
+
+function joinErrorText(err, fallback) {
+  const c = err?.code || "";
+  if (c === "permission-denied")
+    return "אין הרשאה (permission-denied). בדרך כלל זה אומר שחוקי האבטחה של האתר עוד לא פורסמו, או שההזמנה נמחקה. אפשר לבקש מיוצרת הקבוצה קוד חדש.";
+  if (c === "unavailable" || c === "failed-precondition" || /network|offline/i.test(err?.message || ""))
+    return "אין חיבור יציב לשרת. בדקי את האינטרנט (או שהחיבור חסום בסינון) ונסי שוב.";
+  return `${fallback}${c ? ` (${c})` : ""}`;
+}
+
 async function lookupInvite(rawCode) {
-  if (!user) return toast("צריך להתחבר קודם כדי להצטרף לקבוצה", "i-lock");
+  joinError = "";
+  if (!user) return joinFail("צריך להתחבר קודם כדי להצטרף לקבוצה");
   const code = extractInviteCode(rawCode);
-  if (code.length < 4) return toast("הקוד קצר מדי", "i-lock");
+  codeDraft = code;
+  if (code.length < 4) return joinFail("הקוד קצר מדי. הדביקי את כל הקוד או את הקישור שקיבלת.");
   try {
     const snap = await getDoc(doc(db, "teamInvites", code));
-    if (!snap.exists()) return toast("לא מצאנו קבוצה עם הקוד הזה", "i-lock");
+    if (!snap.exists())
+      return joinFail("לא מצאנו קבוצה עם הקוד הזה. בדקי שהעתקת את כל הקוד (6 תווים) ושהוא לא נמחק.");
     const { teamId, teamName } = snap.data();
     if (teamIds.includes(teamId)) {
       activeTeam = teamId;
       localStorage.setItem(ACTIVE_KEY, activeTeam);
       toast("את כבר בקבוצה הזו", "i-check");
+      lastRenderSig = "";
       return render();
     }
     joinPreview = { code, teamId, teamName };
+    lastRenderSig = "";
     render();
   } catch (err) {
     console.warn("Invite lookup failed:", err);
-    const reason = err?.code ? ` (${err.code})` : "";
-    toast(`לא הצלחנו לבדוק את הקוד${reason}, נסי שוב`, "i-lock");
+    joinFail(joinErrorText(err, "לא הצלחנו לבדוק את הקוד, נסי שוב"));
   }
 }
 
@@ -732,13 +754,15 @@ async function confirmJoin() {
     localStorage.setItem(ACTIVE_KEY, activeTeam);
     listenMembers(teamId);
     joinPreview = null;
+    joinError = "";
+    codeDraft = "";
     toast("הצטרפת לקבוצה", "i-users");
     emitTeams();
     render();
   } catch (err) {
     console.warn("Join failed:", err);
-    const reason = err?.code ? ` (${err.code})` : "";
-    toast(`ההצטרפות לא הצליחה${reason}, בדקי את הקוד ונסי שוב`, "i-lock");
+    joinPreview = null;
+    joinFail(joinErrorText(err, "ההצטרפות לא הצליחה, בדקי את הקוד ונסי שוב"));
   } finally {
     joiningInFlight = false;
     if ($("btnConfirmJoin")) $("btnConfirmJoin").disabled = false;
@@ -907,9 +931,10 @@ function emptyView() {
       <h3>הצטרפות עם קוד</h3>
       <p class="subtitle">קיבלת קוד הזמנה מחברה? הדביקי אותו כאן.</p>
       <div class="team-form">
-        <input class="team-input team-code-input" id="teamCodeInput" maxlength="200" placeholder="קוד הזמנה" dir="ltr" />
+        <input class="team-input team-code-input" id="teamCodeInput" maxlength="200" placeholder="קוד הזמנה" dir="ltr" value="${esc(codeDraft)}" />
         <button class="btn btn-ghost" id="btnJoinTeam">המשך</button>
       </div>
+      ${joinError ? `<p class="ai-error" role="alert">${esc(joinError)}</p>` : ""}
     </div>
   </section>`;
 }
@@ -981,11 +1006,12 @@ function teamView() {
   </section>
   <section class="panel team-box team-box-slim">
     <div class="team-form">
-      <input class="team-input team-code-input" id="teamCodeInput" maxlength="200" placeholder="הצטרפות לקבוצה נוספת בקוד" dir="ltr" />
+      <input class="team-input team-code-input" id="teamCodeInput" maxlength="200" placeholder="הצטרפות לקבוצה נוספת בקוד" dir="ltr" value="${esc(codeDraft)}" />
       <button class="btn btn-ghost" id="btnJoinTeam">המשך</button>
       <input class="team-input" id="teamNameInput" maxlength="40" placeholder="או שם לקבוצה חדשה" />
       <button class="btn btn-ghost" id="btnCreateTeam">יצירה</button>
     </div>
+    ${joinError ? `<p class="ai-error" role="alert">${esc(joinError)}</p>` : ""}
   </section>`;
 }
 
@@ -996,6 +1022,7 @@ function renderSignature() {
     teamIds,
     activeTeam,
     joinPreview,
+    joinError,
     shareTasks(),
     window.__live?.liveList?.() || "",
     teamIds.map((id) => [teams[id]?.name, teams[id]?.weeklyGoal, members[id], rooms[id]]),
@@ -1146,6 +1173,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 document.addEventListener("input", (e) => {
+  if (e.target?.id === "teamCodeInput") codeDraft = e.target.value;
   if (e.target?.id === "teamRenameInput") nameDraft = e.target.value;
   if (e.target?.id === "goalTarget" || e.target?.id === "goalKind") {
     goalDraft = { kind: $("goalKind")?.value, target: $("goalTarget")?.value };
