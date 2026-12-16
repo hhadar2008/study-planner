@@ -909,11 +909,27 @@
       const loginView = $("login-view");
       const dashboardView = $("dashboard-view");
 
+      async function syncAuthDirectory() {
+        const f = await import("https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js");
+        const { app } = await import("./firebase-config.js");
+        const call = f.httpsCallable(f.getFunctions(app, "europe-west1"), "syncUsersFromAuth", { timeout: 170000 });
+        return (await call({})).data;
+      }
+
       onAuthStateChanged(auth, async (user) => {
         if (user) {
           loginView.classList.add("hidden");
           dashboardView.classList.remove("hidden");
           await loadDashboardData();
+          // מסנכרן גם משתמשות שנוצרו ב-Authentication בלי מסמך Firestore.
+          // הכשל אינו מונע את פתיחת לוח הבקרה; כפתור הסנכרון הידני נשאר זמין.
+          syncAuthDirectory().then(async (data) => {
+            if (data.created || data.filled) {
+              await loadUsers();
+              renderStats();
+              renderUsers();
+            }
+          }).catch((err) => console.warn("Automatic Auth directory sync failed:", err));
         } else {
           dashboardView.classList.add("hidden");
           loginView.classList.remove("hidden");
@@ -1547,10 +1563,7 @@
         btn.disabled = true;
         status.textContent = "מסנכרנת משתמשות מהתחברות…";
         try {
-          const f = await import("https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js");
-          const { app } = await import("./firebase-config.js");
-          const call = f.httpsCallable(f.getFunctions(app, "europe-west1"), "syncUsersFromAuth", { timeout: 170000 });
-          const { data } = await call({});
+          const data = await syncAuthDirectory();
           status.textContent = `נבדקו ${data.total} חשבונות. נוספו ${data.created} משתמשות חדשות והושלמו פרטים ל-${data.filled}.`;
           await loadUsers();
           renderStats();
