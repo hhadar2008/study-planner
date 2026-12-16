@@ -924,12 +924,21 @@
           // מסנכרן גם משתמשות שנוצרו ב-Authentication בלי מסמך Firestore.
           // הכשל אינו מונע את פתיחת לוח הבקרה; כפתור הסנכרון הידני נשאר זמין.
           syncAuthDirectory().then(async (data) => {
-            if (data.created || data.filled) {
-              await loadUsers();
-              renderStats();
-              renderUsers();
-            }
-          }).catch((err) => console.warn("Automatic Auth directory sync failed:", err));
+            // טוענים מחדש תמיד, גם אם הפונקציה לא הוסיפה מסמך חדש.
+            await loadUsers();
+            renderStats();
+            renderUsers();
+            $("export-status").textContent =
+              `סנכרון אוטומטי הושלם: נבדקו ${data.total} חשבונות, נוספו ${data.created} והושלמו ${data.filled}.`;
+          }).catch((err) => {
+            console.warn("Automatic Auth directory sync failed:", err);
+            const code = String(err?.code || "");
+            $("export-status").textContent = code.includes("not-found")
+              ? "סנכרון משתמשות אוטומטי לא זמין: צריך לפרסם את Cloud Function בשם syncUsersFromAuth."
+              : code.includes("permission-denied")
+                ? "סנכרון המשתמשות נדחה: החשבון שמחובר ללוח הניהול אינו מורשה לבצע סנכרון."
+                : "סנכרון המשתמשות נכשל: " + (err?.message || code || "שגיאה לא ידועה");
+          });
         } else {
           dashboardView.classList.add("hidden");
           loginView.classList.remove("hidden");
