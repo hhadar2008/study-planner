@@ -24,6 +24,7 @@ export const DEFAULT_PREFS = {
   dndTimer: true, // "לא להפריע": משתיק את הצ'אט בזמן שהטיימר רץ
   breakMinutes: 50, // תזכורת הפסקה בספירה עולה
   encourageMinutes: 15, // 0 = כבוי
+  calendar: "greg", // greg | heb: הלוח הראשי. התאריך השני מוצג תמיד לידו
   sound: true, // צליל עדין בסיום טיימר
   push: false, // התראות גם כשהאפליקציה סגורה (push.js)
   pushToken: "",

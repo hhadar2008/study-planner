@@ -232,6 +232,30 @@
         <symbol id="i-msg" viewBox="0 0 24 24">
           <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
         </symbol>
+        <symbol id="i-forum" viewBox="0 0 24 24">
+          <path d="M15 4H5a2 2 0 0 0-2 2v10l3.2-2.6H9" />
+          <path d="M11 8.5h8a2 2 0 0 1 2 2V20l-3.2-2.6H11a2 2 0 0 1-2-2v-4.9a2 2 0 0 1 2-2z" />
+          <path d="M12.6 12h4.8M12.6 14.4h3" />
+        </symbol>
+        <symbol id="i-more" viewBox="0 0 24 24">
+          <rect x="4" y="4" width="6" height="6" rx="1.8" />
+          <rect x="14" y="4" width="6" height="6" rx="1.8" />
+          <rect x="4" y="14" width="6" height="6" rx="1.8" />
+          <rect x="14" y="14" width="6" height="6" rx="1.8" />
+        </symbol>
+        <symbol id="i-split" viewBox="0 0 24 24">
+          <path d="M12 3v5M12 8c0 4-6 3-6 8M12 8c0 4 6 3 6 8" />
+          <path d="m3.5 14 2.5 2.5L8.5 14M15.5 14l2.5 2.5 2.5-2.5" />
+          <path d="M4 20.5h4M16 20.5h4" />
+        </symbol>
+        <symbol id="i-link" viewBox="0 0 24 24">
+          <path d="M10 13.5a4.5 4.5 0 0 0 6.8.5l3-3a4.5 4.5 0 0 0-6.400-6.400L12 6" />
+          <path d="M14 10.5a4.5 4.5 0 0 0-6.8-.5l-3 3a4.5 4.5 0 0 0 6.400 6.400L12 18" />
+        </symbol>
+        <symbol id="i-file" viewBox="0 0 24 24">
+          <path d="M14 2.5H7a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-12z" />
+          <path d="M14 2.5v5h5M9 13h6M9 16.5h4" />
+        </symbol>
         <symbol id="i-screen" viewBox="0 0 24 24">
           <rect x="2" y="4" width="20" height="13" rx="2" />
           <path d="M8 21h8M12 17v4" />
@@ -309,13 +333,13 @@
           </button>
           <button class="nav-item" id="btnViewYearly" data-view="yearly">
             <svg class="ic"><use href="#i-calendar" /></svg
-            ><span>מבט-על שנתי</span>
+            ><span>לוח שנה</span>
           </button>
-          <button class="nav-item" id="btnViewWeekly" data-view="weekly">
+          <button class="nav-item in-more" id="btnViewWeekly" data-view="weekly">
             <svg class="ic"><use href="#i-chart" /></svg
             ><span>סיכום שבועי</span>
           </button>
-          <button class="nav-item" id="btnViewRewards" data-view="rewards">
+          <button class="nav-item in-more" id="btnViewRewards" data-view="rewards">
             <svg class="ic"><use href="#i-gift" /></svg
             ><span>נקודות ופינוקים</span>
             <span class="nav-count nav-count-gold hidden" id="navRewardDot"
@@ -323,7 +347,7 @@
             >
           </button>
 
-          <button class="nav-item" id="btnViewCards" data-view="cards">
+          <button class="nav-item in-more" id="btnViewCards" data-view="cards">
             <svg class="ic"><use href="#i-book" /></svg
             ><span>כרטיסיות חזרה</span>
             <span class="nav-count nav-count-gold hidden" id="cardsBadge">0</span>
@@ -336,33 +360,36 @@
           </button>
 
           <button class="nav-item" id="btnViewForum" data-view="forum">
-            <svg class="ic"><use href="#i-msg" /></svg
+            <svg class="ic"><use href="#i-forum" /></svg
             ><span>פורום</span>
           </button>
 
           <span class="side-label">כלים</span>
-          <button class="nav-item ai-only" id="btnOpenAi">
+          <button class="nav-item ai-only in-more" id="btnOpenAi">
             <svg class="ic"><use href="#i-sparkles" /></svg
             ><span>עוזר למידה</span>
           </button>
-          <button class="nav-item" id="btnToggleParking">
+          <button class="nav-item in-more" id="btnToggleParking">
             <svg class="ic"><use href="#i-parking" /></svg
             ><span>חניית מחשבות</span>
             <span class="nav-count" id="parkingBadge">0</span>
           </button>
-          <button class="nav-item" id="btnToggleInbox">
+          <button class="nav-item in-more" id="btnToggleInbox">
             <svg class="ic"><use href="#i-inbox" /></svg
             ><span>הודעות מהניהול</span>
             <span class="nav-count nav-count-gold hidden" id="inboxBadge"
               >0</span
             >
           </button>
-          <button class="nav-item hidden" id="btnInstallApp">
+          <button class="nav-item in-more hidden" id="btnInstallApp">
             <svg class="ic"><use href="#i-plus" /></svg
             ><span>התקנת האפליקציה</span>
           </button>
-          <button class="nav-item" id="btnOpenSettings" title="הגדרות">
+          <button class="nav-item in-more" id="btnOpenSettings" title="הגדרות">
             <svg class="ic"><use href="#i-gear" /></svg><span>הגדרות</span>
+          </button>
+          <button class="nav-item nav-more" id="btnNavMore" aria-expanded="false">
+            <svg class="ic"><use href="#i-more" /></svg><span>עוד</span>
           </button>
         </nav>
 
@@ -374,6 +401,7 @@
           >
             <svg class="ic"><use href="#i-user" /></svg>
             <span id="googleAuthLabel">התחברות עם Google</span>
+            <b class="profile-badge hidden" id="profileBadge"></b>
           </button>
           <button
             class="points-mini"
@@ -415,6 +443,7 @@
               aria-label="התחברות עם Google"
             >
               <svg class="ic"><use href="#i-user" /></svg>
+              <b class="profile-badge hidden" id="profileBadgeTop"></b>
             </button>
             <button
               class="theme-top"
@@ -518,6 +547,9 @@
                 <h2 id="currentDateTitle">היום</h2>
                 <span class="subtitle" id="currentDateSub"></span>
               </div>
+              <button class="btn btn-chip hidden" id="btnBackToCal">
+                <svg class="ic"><use href="#i-chev-r" /></svg> חזרה ללוח השנה
+              </button>
               <button class="btn btn-chip" id="btnGoToday">
                 <svg class="ic"><use href="#i-calendar" /></svg> חזרה להיום
               </button>
@@ -613,10 +645,8 @@
           <section class="panel">
             <div class="panel-head">
               <div>
-                <h3>המשימות שלי</h3>
-                <span class="subtitle"
-                  >בחרי קטגוריה, כתבי משימה ופרקי אותה לצעדים קטנים</span
-                >
+                <h3 id="tasksTitle">משימות להיום</h3>
+                <span class="subtitle" id="tasksDate"></span>
               </div>
             </div>
             <form class="add-task-form" id="addTaskForm">
@@ -658,7 +688,7 @@
                 <svg class="ic"><use href="#i-chev-l" /></svg>
               </button>
             </div>
-            <button class="btn" id="btnThisWeek">
+            <button class="btn btn-chip" id="btnThisWeek">
               <svg class="ic"><use href="#i-calendar" /></svg> השבוע הנוכחי
             </button>
           </div>
@@ -676,25 +706,35 @@
 
         <!-- מסך 2: מבט-על שנתי -->
         <main class="container container-wide hidden" id="yearlyView">
-          <div class="year-header">
+          <div class="cal-bar">
             <div class="year-nav">
-              <button class="btn btn-icon" id="btnPrevYear" title="שנה קודמת">
+              <button class="btn btn-icon" id="btnPrevYear">
                 <svg class="ic"><use href="#i-chev-r" /></svg>
               </button>
-              <h2 id="yearTitle">2026</h2>
-              <button class="btn btn-icon" id="btnNextYear" title="שנה הבאה">
+              <div class="year-titles" aria-live="polite">
+                <h2 id="yearTitle"></h2>
+                <span class="subtitle" id="yearSub"></span>
+              </div>
+              <button class="btn btn-icon" id="btnNextYear">
                 <svg class="ic"><use href="#i-chev-l" /></svg>
               </button>
+              <button class="btn btn-chip" id="btnCalToday">היום</button>
             </div>
-            <div class="legend">
-              <span><i class="dot dot-active"></i> יש משימות</span>
-              <span><i class="dot dot-done"></i> הושלם</span>
-              <span><i class="dot dot-event"></i> אירוע</span>
+            <div class="cal-switches">
+              <div class="seg" role="radiogroup" aria-label="תצוגה">
+                <button type="button" class="seg-btn" role="radio" data-cal-mode="year">שנה</button>
+                <button type="button" class="seg-btn" role="radio" data-cal-mode="month">חודש</button>
+              </div>
+              <div class="seg" role="radiogroup" aria-label="סוג הלוח">
+                <button type="button" class="seg-btn" role="radio" data-cal-sys="greg">לועזי</button>
+                <button type="button" class="seg-btn" role="radio" data-cal-sys="heb">עברי</button>
+              </div>
+              <button class="btn btn-dark" id="btnAddEvent">
+                <svg class="ic"><use href="#i-plus" /></svg> הוספה ללוח
+              </button>
             </div>
-            <button class="btn btn-dark btn-sm" id="btnAddEvent">
-              <svg class="ic"><use href="#i-plus" /></svg> הוספת אירוע
-            </button>
           </div>
+          <div class="cal-legend" id="calLegend" aria-label="מקרא"></div>
           <div class="months-grid" id="monthsGrid"></div>
 
           <section class="panel events-panel">
@@ -747,6 +787,7 @@
                 <span class="rule tone-blue">משימה <b>+10</b></span>
                 <span class="rule tone-violet">צעד קטן <b>+3</b></span>
                 <span class="rule tone-green">25 דק׳ מיקוד <b>+15</b></span>
+                <span class="rule tone-blue">שיעורי בית <b>+5</b></span>
                 <span class="rule tone-amber">יום סגור <b>+20</b></span>
               </div>
             </div>
@@ -794,7 +835,17 @@
             </section>
           </div>
         </main>
+        <footer class="site-credits hidden" id="siteCredits"></footer>
       </div>
+    </div>
+
+    <!-- תפריט הפרופיל -->
+    <div class="profile-menu hidden" id="profileMenu" role="dialog" aria-label="הפרופיל שלי">
+      <strong id="profileName"></strong>
+      <small id="profileMail" dir="ltr"></small>
+      <div class="profile-note hidden" id="profileNote"></div>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnProfileSettings">הגדרות</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnProfileLogout">התנתקות</button>
     </div>
 
     <!-- מצב מנהרה -->
@@ -823,24 +874,18 @@
     <aside class="parking-drawer hidden" id="parkingDrawer">
       <div class="parking-header">
         <div>
-          <span class="drawer-kicker">ניקוי רעשי רקע</span>
           <h2>חניית מחשבות</h2>
-          <p class="subtitle">
-            קפצה מחשבה באמצע הלימודים? פרקי אותה כאן וחזרי מיד למשימה.
-          </p>
+          <p class="subtitle">קפצה מחשבה באמצע הלימודים? רשמי אותה וחזרי למשימה.</p>
         </div>
-        <button class="btn btn-icon" id="btnCloseParking" title="סגירה">
+        <button class="btn btn-icon" id="btnCloseParking" title="סגירה" aria-label="סגירה">
           <svg class="ic"><use href="#i-x" /></svg>
         </button>
       </div>
       <form class="parking-form" id="parkingForm">
-        <input
-          type="text"
-          id="parkingInput"
-          placeholder="רשמי מחשבה ולחצי Enter"
-          autocomplete="off"
-        />
+        <input type="text" id="parkingInput" placeholder="מה עבר לך בראש?" autocomplete="off" enterkeyhint="done" aria-label="מחשבה חדשה" />
+        <button type="submit" class="btn btn-dark" aria-label="הוספת המחשבה"><svg class="ic"><use href="#i-plus" /></svg></button>
       </form>
+      <span class="parking-count" id="parkingCount" aria-live="polite"></span>
       <ul class="parking-list" id="parkingList"></ul>
     </aside>
 
@@ -933,25 +978,49 @@
           </button>
         </div>
         <form id="examPlanForm" class="settings-body">
+          <div id="examPickRow" class="hidden">
+            <label class="edit-label" for="examPlanPick">איזה מבחן?</label>
+            <select id="examPlanPick" class="event-field"></select>
+          </div>
           <div>
             <label class="edit-label" for="examPlanName">שם המבחן</label>
-            <input type="text" id="examPlanName" maxlength="70" required placeholder="למשל: מבחן בהיסטוריה" />
+            <input type="text" id="examPlanName" maxlength="70" required placeholder="למשל: היסטוריה" />
           </div>
           <div>
             <label class="edit-label" for="examPlanDate">תאריך המבחן</label>
             <input type="date" id="examPlanDate" class="event-field" required />
           </div>
+          <div id="examPlanDone" class="hidden"></div>
           <div class="exam-plan-fields">
             <div>
-              <label class="edit-label" for="examPlanChapters">רשימת פרקים (פרק בכל שורה)</label>
-              <textarea id="examPlanChapters" class="set-textarea" rows="5" placeholder="פרק 1 – מבוא&#10;פרק 2 – הנושא הבא&#10;פרק 3 – ..."></textarea>
-              <small class="subtitle">אפשר להשאיר ריק ולהזין במקום זאת מספר פרקים.</small>
+              <label class="edit-label" for="examPlanChapters">החומר שנשאר ללמוד (פרק או נושא בכל שורה)</label>
+              <textarea id="examPlanChapters" class="set-textarea" rows="6" placeholder="פרק 1, מבוא&#10;פרק 2, הנושא הבא&#10;פרק 3"></textarea>
+              <small class="subtitle">אפשר להוסיף ולמחוק שורות בכל שלב. בשמירה החומר מתחלק מחדש בין הימים שנשארו.</small>
             </div>
             <div>
-              <label class="edit-label" for="examPlanCount">או מספר פרקים</label>
-              <input type="number" id="examPlanCount" min="1" max="200" value="8" />
+              <label class="edit-label" for="examPlanCount">או רק מספר פרקים</label>
+              <input type="number" id="examPlanCount" min="1" max="200" placeholder="8" />
             </div>
           </div>
+          <details class="exam-material" id="examMaterialBox">
+            <summary><svg class="ic" aria-hidden="true"><use href="#i-file" /></svg> על מה החומר? צירוף קבצים וקישורים</summary>
+            <p class="subtitle">סיכום מהמורה, קובץ או שיחה מ-AI אחר. עוזר הלמידה ישתמש בזה כשתשאלי אותו על המבחן.</p>
+            <ul class="material-list" id="examMaterials"></ul>
+            <p class="material-status" id="examMaterialStatus" role="status"></p>
+            <div class="material-row">
+              <label class="btn btn-ghost btn-sm">בחירת קבצים<input type="file" id="examFileInput" multiple accept=".txt,.md,.csv,.docx,.pdf,image/png,image/jpeg,image/webp" hidden /></label>
+              <small class="subtitle">txt, Word, PDF או תמונה</small>
+            </div>
+            <div class="material-row">
+              <input type="url" id="examLinkInput" class="event-field" dir="ltr" placeholder="https://" aria-label="קישור לחומר" />
+              <button type="button" class="btn btn-ghost btn-sm" id="btnExamLink">הוספת קישור</button>
+            </div>
+            <div class="material-row">
+              <textarea id="examTextInput" class="set-textarea" rows="2" placeholder="או להדביק כאן טקסט" aria-label="טקסט של החומר"></textarea>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnExamText">הוספת הטקסט</button>
+            </div>
+            <button type="button" class="btn btn-ghost ai-only" id="btnExamTopics"><svg class="ic" aria-hidden="true"><use href="#i-sparkles" /></svg> הוצאת רשימת פרקים מהחומר</button>
+          </details>
           <div class="exam-plan-options">
             <label class="team-share">
               <input type="checkbox" id="examNoSaturday" checked />
@@ -969,10 +1038,37 @@
           <div class="exam-plan-preview hidden" id="examPlanPreview" aria-live="polite"></div>
           <div class="setting-footer">
             <button type="button" class="btn btn-ghost" id="btnBuildExamPreview">הצגת חלוקה</button>
-            <button type="submit" class="btn btn-dark" id="btnSaveExamPlan" disabled>הוספת התוכנית</button>
+            <button type="submit" class="btn btn-dark" id="btnSaveExamPlan">הוספת התוכנית</button>
             <button type="button" class="btn btn-ghost" id="btnCancelExamPlan">ביטול</button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- יום בלוח השנה: מה יש בו, הוספה מהירה ומעבר למשימות -->
+    <div class="modal-backdrop hidden" id="daySheet">
+      <div class="modal-card day-sheet-card" role="dialog" aria-modal="true" aria-labelledby="daySheetTitle">
+        <div class="modal-header">
+          <div>
+            <h2 id="daySheetTitle"></h2>
+            <span class="subtitle" id="daySheetDates"></span>
+          </div>
+          <button type="button" class="btn btn-icon" id="btnCloseSheet" title="סגירה" aria-label="סגירה">
+            <svg class="ic"><use href="#i-x" /></svg>
+          </button>
+        </div>
+        <ul class="sheet-list" id="daySheetList"></ul>
+        <form id="daySheetForm" class="sheet-form">
+          <div class="type-chips" id="daySheetTypes" role="radiogroup" aria-label="מה להוסיף"></div>
+          <div class="sheet-add">
+            <input type="text" id="daySheetText" maxlength="60" autocomplete="off" aria-label="תיאור קצר" />
+            <button type="submit" class="btn btn-dark">הוספה</button>
+          </div>
+        </form>
+        <div class="setting-footer">
+          <button type="button" class="btn btn-ghost" id="btnSheetGo"></button>
+          <button type="button" class="btn btn-ghost" id="btnSheetFull">עוד אפשרויות</button>
+        </div>
       </div>
     </div>
 
@@ -1007,16 +1103,21 @@
             <label class="edit-label" for="eventRemind">תזכורת</label>
             <select id="eventRemind" class="event-field"></select>
           </div>
-          <label class="team-share">
-            <input type="checkbox" id="eventRepeat" />
-            <span>חוזר מדי שנה (מתאים ליום הולדת)</span>
-          </label>
+          <div>
+            <label class="edit-label" for="eventRepeat">חזרה</label>
+            <select id="eventRepeat" class="event-field">
+              <option value="none">פעם אחת</option>
+              <option value="yearly">כל שנה בתאריך הלועזי</option>
+              <option value="hebrew">כל שנה בתאריך העברי</option>
+            </select>
+          </div>
           <div>
             <label class="edit-label" for="eventNotes">הערה (לא חובה)</label>
             <input type="text" id="eventNotes" maxlength="140" autocomplete="off" />
           </div>
           <div class="setting-footer">
             <button type="submit" class="btn btn-dark">שמירה</button>
+            <button type="button" class="btn btn-ghost hidden" id="btnEventPlan">החומר והחלוקה לימים</button>
             <button type="button" class="btn btn-ghost hidden" id="btnEventGoogle">הוספה ל-Google Calendar</button>
             <button type="button" class="btn btn-ghost" id="btnCancelEvent">ביטול</button>
             <button type="button" class="btn btn-ghost btn-danger-text hidden" id="btnDeleteEvent">מחיקה</button>

@@ -15,6 +15,8 @@ import {
   arrayRemove,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
+import { formatHebrew } from "./hebdate.js";
+
 /* ==================== פורום כיתה (פלטפורמה לקבוצה גדולה) ====================
    כיתה היא קבוצה מסוג "class" (teams.js). מצטרפים אליה עם קוד הזמנה, בלי הגבלה על מספר החברות.
    teams/{id}/forum/schedule   - המערכת השבועית { days: { "0": ["חשבון", ...], ... "5": [...] } } (עורכת: מנהלת הכיתה)
@@ -37,7 +39,6 @@ const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", 
 const SCHOOL_DAYS = [0, 1, 2, 3, 4, 5];
 const MAX_SUBJECTS = 12;
 const TEAM_KEY = "sp_forum_team";
-const ADDED_KEY = "sp_forum_added";
 const HW_POINTS = 5; // נקודות על כל שיעורי בית שהושלמו
 const DAY_BONUS = 15; // בונוס על סיום כל שיעורי הבית של יום (לפחות שניים)
 
@@ -76,21 +77,6 @@ const viewIsOpen = () => {
   const v = $("forumView");
   return Boolean(v) && !v.classList.contains("hidden");
 };
-const addedSet = () => {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(ADDED_KEY)) || []);
-  } catch (_) {
-    return new Set();
-  }
-};
-const rememberAdded = (id) => {
-  const s = addedSet();
-  s.add(id);
-  try {
-    localStorage.setItem(ADDED_KEY, JSON.stringify([...s].slice(-300)));
-  } catch (_) {}
-};
-
 function defaultDay() {
   const d = new Date();
   if (d.getDay() === 6) d.setDate(d.getDate() + 1);
@@ -112,8 +98,9 @@ function dayTitle(k) {
 }
 const dayDate = (k) => {
   const d = parseKey(k);
-  return `${d.getDate()} ב${MONTHS[d.getMonth()]}`;
+  return `${d.getDate()} ב${MONTHS[d.getMonth()]} · ${formatHebrew(d, { year: false })}`;
 };
+const shortDate = (k) => dayDate(k).split(" · ")[0];
 function daySubjects(id = teamId, k = dayKey) {
   const list = schedule[id]?.days?.[String(parseKey(k).getDay())];
   return Array.isArray(list) ? list.map(normSubject).filter(Boolean) : [];
@@ -152,6 +139,70 @@ function watchSchedule() {
     },
   );
 }
+/* ==================== שיעורי הבית של כל הכיתות שלי ← המשימות שלי ====================
+   רץ גם כשהפורום סגור. ההמרה עצמה ושמירת המצב ב-renderer.js (syncHomework). */
+const ASSIGN_BACK_DAYS = 7;
+const assigned = {}; // teamId -> { unsub, from, items, complete }
+function assignFrom() {
+  const d = new Date();
+  d.setDate(d.getDate() - ASSIGN_BACK_DAYS);
+  return keyOf(d);
+}
+function stopAssigned(id) {
+  assigned[id]?.unsub();
+  delete assigned[id];
+}
+function watchAssigned() {
+  const ids = user ? myClasses() : [];
+  const from = assignFrom();
+  Object.keys(assigned).forEach((id) => (!ids.includes(id) || assigned[id].from !== from) && stopAssigned(id));
+  ids.forEach((id) => {
+    if (assigned[id]) return;
+    const a = (assigned[id] = { unsub: () => {}, from, items: null, complete: false });
+    a.unsub = onSnapshot(
+      query(collection(db, "teams", id, "homework"), where("date", ">=", from)),
+      (snap) => {
+        a.items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        a.complete = !snap.metadata.fromCache; // תשובה חלקית מהמטמון לא מוחקת כלום
+        applyAssigned(id);
+      },
+      (err) => console.warn("Homework sync listener failed:", err),
+    );
+  });
+}
+function applyAssigned(id) {
+  const a = assigned[id];
+  const api = sp()?.homework;
+  if (!a?.items || !user || !api?.ready(user.uid)) return;
+  api.sync(id, T()?.name?.(id) || "", a.items, user.uid, a.from, a.complete).forEach((p) => setDone(id, p.id, p.done));
+  lastSig = "";
+  render();
+}
+async function setDone(team, id, done) {
+  try {
+    await updateDoc(doc(db, "teams", team, "homework", id), {
+      doneBy: done ? arrayUnion(user.uid) : arrayRemove(user.uid),
+    });
+    if (done) reward(team, id);
+    return true;
+  } catch (err) {
+    console.warn("Homework update failed:", err);
+    return false;
+  }
+}
+window.addEventListener("sp-data-ready", () => {
+  watchAssigned();
+  Object.keys(assigned).forEach(applyAssigned);
+});
+window.addEventListener("sp-teams-changed", watchAssigned);
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && watchAssigned());
+// סומן במשימות של היום ← מעדכנים את הפורום
+window.addEventListener("sp-hw-changed", async (e) => {
+  const { team, id, done } = e.detail;
+  if (!user) return;
+  if (!(await setDone(team, id, done))) toast("הסימון נשמר אצלך, ויעודכן בפורום כשהחיבור יחזור", "i-clock");
+});
+
 function watchHomework() {
   const [from, to] = dayKey ? weekRange(dayKey) : ["", ""];
   const key = `${user?.uid || ""}|${teamId}|${from}`;
@@ -276,22 +327,25 @@ async function addHomework(subject, text) {
   }
 }
 
-// תגמול: נקודות על כל שיעורי בית (פעם אחת לכל פריט, גם אם מסמנים ומבטלים) ובונוס על סיום כל ש"ב של יום
-function reward(item) {
+// תגמול: 5 נקודות על כל שיעורי בית ניתנות דרך המשימה המקושרת. אם אין משימה כזו (הוסרה), הן ניתנות כאן.
+// בנוסף, בונוס על סיום כל שיעורי הבית של אותו יום. כל דבר פעם אחת בלבד, גם אם מסמנים ומבטלים.
+function reward(team, id) {
   const api = sp();
-  if (!api?.getData || !api?.addPoints) return;
+  const list = (team === teamId && hw.find((h) => h.id === id) ? hw : assigned[team]?.items) || [];
+  const item = list.find((h) => h.id === id);
+  if (!item || !api?.addPoints) return;
   const data = api.getData();
-  const got = Array.isArray(data.forumAwarded) ? data.forumAwarded : [];
+  const got = data.forumAwarded || [];
   let total = 0;
   let bonus = false;
-  const k1 = `hw:${item.id}`;
+  const k1 = `hw:${id}`;
   if (!got.includes(k1)) {
     got.push(k1);
-    total += HW_POINTS;
+    if (api.homework.state(id) !== "in") total += HW_POINTS;
   }
-  const dayItems = hw.filter((x) => x.date === item.date);
-  const allDone = dayItems.length >= 2 && dayItems.every((x) => x.id === item.id || (x.doneBy || []).includes(user.uid));
-  const k2 = `day:${teamId}:${item.date}`;
+  const dayItems = list.filter((x) => x.date === item.date);
+  const allDone = dayItems.length >= 2 && dayItems.every((x) => x.id === id || (x.doneBy || []).includes(user.uid));
+  const k2 = `day:${team}:${item.date}`;
   if (allDone && !got.includes(k2)) {
     got.push(k2);
     total += DAY_BONUS;
@@ -299,21 +353,14 @@ function reward(item) {
   }
   data.forumAwarded = got.slice(-600);
   if (total) api.addPoints(total, bonus ? "סיימת את כל שיעורי הבית של היום" : "שיעורי בית בכיתה", "i-check");
+  else api.persist();
 }
 
 async function toggleDone(id) {
   const item = hw.find((h) => h.id === id);
   if (!item || !user) return;
-  const mine = (item.doneBy || []).includes(user.uid);
-  try {
-    await updateDoc(doc(db, "teams", teamId, "homework", id), {
-      doneBy: mine ? arrayRemove(user.uid) : arrayUnion(user.uid),
-    });
-    if (!mine) reward(item);
-  } catch (err) {
-    console.warn("Toggle done failed:", err);
-    toast("לא הצלחנו לעדכן. נסי שוב", "i-lock");
-  }
+  const ok = await setDone(teamId, id, !(item.doneBy || []).includes(user.uid));
+  if (!ok) toast("לא הצלחנו לעדכן. נסי שוב", "i-lock");
 }
 
 async function removeHomework(id) {
@@ -328,15 +375,11 @@ async function removeHomework(id) {
 
 function addToMyTasks(id) {
   const item = hw.find((h) => h.id === id);
-  const api = sp();
-  if (!item || !api?.planner?.addTask) return;
-  api.planner.addTask(api.formatDateKey(new Date()), `${item.subject}: ${item.text}`.slice(0, 120), "study");
-  api.persist();
-  api.renderAll();
-  rememberAdded(id);
+  if (!item || !sp()?.homework) return;
+  sp().homework.add(teamId, T()?.name?.(teamId) || "", item, user.uid);
   lastSig = "";
   render();
-  toast("נוסף למשימות של היום", "i-check");
+  toast("נוסף למשימות שלך", "i-check");
 }
 
 async function copy(text, okMsg) {
@@ -350,13 +393,13 @@ async function copy(text, okMsg) {
 const inviteLink = () => `${location.origin}${location.pathname}?join=${T()?.code?.(teamId) || ""}`;
 
 /* ==================== תצוגה ==================== */
-function hwItemHtml(h, total, added) {
+function hwItemHtml(h, total) {
   const done = (h.doneBy || []).length;
   const denom = Math.max(total, done, 1);
   const pct = Math.min(100, Math.round((done / denom) * 100));
   const mine = (h.doneBy || []).includes(user.uid);
   const canDelete = h.uid === user.uid || isOwner();
-  const wasAdded = added.has(h.id);
+  const inTasks = sp()?.homework?.state(h.id) === "in";
   return `<li class="forum-hw ${mine ? "is-mine-done" : ""}">
     <div class="forum-hw-main">
       <p class="forum-hw-text">${esc(h.text)}</p>
@@ -368,13 +411,13 @@ function hwItemHtml(h, total, added) {
     </div>
     <div class="forum-hw-actions">
       <button type="button" class="btn btn-sm ${mine ? "btn-dark" : "btn-ghost"}" data-act="done" data-id="${esc(h.id)}" aria-pressed="${mine}">${icon("i-check")} ${mine ? "סיימתי" : `סימון שסיימתי (+${HW_POINTS})`}</button>
-      <button type="button" class="btn btn-sm btn-ghost" data-act="mytask" data-id="${esc(h.id)}" ${wasAdded ? "disabled" : ""}>${wasAdded ? "נוסף למשימות שלי" : "+ למשימות שלי"}</button>
+      ${inTasks ? `<span class="forum-intasks">${icon("i-check")} במשימות שלך</span>` : `<button type="button" class="btn btn-sm btn-ghost" data-act="mytask" data-id="${esc(h.id)}">+ למשימות שלי</button>`}
       ${canDelete ? `<button type="button" class="icon-btn danger" data-act="del" data-id="${esc(h.id)}" title="מחיקה" aria-label="מחיקת שיעורי הבית">${icon("i-x")}</button>` : ""}
     </div>
   </li>`;
 }
 
-function subjectPanel(subject, items, total, added, lessons) {
+function subjectPanel(subject, items, total, lessons) {
   return `<section class="panel forum-subject">
     <div class="forum-subject-head">
       <h3>${esc(subject)}</h3>
@@ -382,7 +425,7 @@ function subjectPanel(subject, items, total, added, lessons) {
     </div>
     ${
       items.length
-        ? `<ul class="forum-hw-list">${items.map((h) => hwItemHtml(h, total, added)).join("")}</ul>`
+        ? `<ul class="forum-hw-list">${items.map((h) => hwItemHtml(h, total)).join("")}</ul>`
         : `<p class="subtitle">עוד לא נוספו שיעורי בית ב${esc(subject)}.</p>`
     }
     <form class="forum-add" data-form="hw" data-subject="${esc(subject)}">
@@ -459,7 +502,6 @@ function homeworkView(dayHw) {
   const subjects = daySubjects();
   const unique = [...new Set(subjects)];
   const total = memberTotal();
-  const added = addedSet();
   const bySubject = new Map();
   dayHw.forEach((h) => {
     const k = normSubject(h.subject);
@@ -468,7 +510,7 @@ function homeworkView(dayHw) {
   });
   const extras = [...bySubject.keys()].filter((k) => !unique.includes(k));
   const panels = [...unique, ...extras].map((s) =>
-    subjectPanel(s, bySubject.get(s) || [], total, added, subjects.filter((x) => x === s).length),
+    subjectPanel(s, bySubject.get(s) || [], total, subjects.filter((x) => x === s).length),
   );
   const other = `<section class="panel forum-subject forum-other">
     <div class="forum-subject-head"><h3>מקצוע אחר</h3></div>
@@ -513,7 +555,7 @@ function membersView() {
   return `<section class="panel forum-members">
     <div class="forum-subject-head">
       <h3>החברות בכיתה (${rows.length})</h3>
-      <span class="subtitle">שיעורי בית שהושלמו בשבוע של ${esc(dayDate(from))} עד ${esc(dayDate(to))}</span>
+      <span class="subtitle">שיעורי בית שהושלמו בשבוע של ${esc(shortDate(from))} עד ${esc(shortDate(to))}</span>
     </div>
     ${
       rows.length
@@ -588,7 +630,7 @@ function signature() {
     editing,
     busy,
     msg,
-    [...addedSet()].length,
+    hw.map((h) => sp()?.homework?.state(h.id)),
   ]);
 }
 
@@ -618,9 +660,9 @@ function render(force = false) {
   const focus = captureFocus();
 
   const head = `<header class="teams-hero">
-    <span class="kicker">${icon("i-users")} פורום</span>
+    <span class="kicker">${icon("i-forum")} פורום</span>
     <h2>${teamId ? esc(T()?.name?.(teamId) || "הכיתה") : "הכיתה שלי"}</h2>
-    <p class="subtitle">המערכת של היום, שיעורי הבית של כולן, ומי כבר סיימה.</p>
+    <p class="subtitle">שיעורי הבית נכנסים לבד למשימות שלך, וסימון באחד המקומות מתעדכן גם בשני.</p>
   </header>`;
 
   let body;
@@ -750,6 +792,7 @@ onAuthStateChanged(auth, (u) => {
   user = u;
   if (changed) {
     stopAll();
+    Object.keys(assigned).forEach(stopAssigned);
     teamId = null;
     if (viewIsOpen()) start();
   }

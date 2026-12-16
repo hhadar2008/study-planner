@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>לוח בקרה למנהלת - מתכנן לימודים</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -58,7 +58,16 @@
         --danger: #ff7b7b;
         --focus: #8ab4ff;
       }
+      /* מצב כהה כמו באתר: מסך כהה כולו, ומסגרות זוהרות בצבע של כל כרטיס */
+      html.dark { --bg: #06070a; --surface: #0b0d12; --surface-2: #11141b; --glow: #cdbff5; background: #06070a; }
       html.dark body { background: var(--bg); }
+      html.dark :is(.card, .stat-card, .panel, .chip) {
+        background: var(--surface); border-color: color-mix(in srgb, var(--glow) 75%, transparent);
+        box-shadow: 0 0 18px -3px color-mix(in srgb, var(--glow) 42%, transparent);
+      }
+      html.dark .t-blue { --glow: #9cc8f7; }
+      html.dark .t-green { --glow: #8fe0bb; }
+      html.dark .t-amber { --glow: #f6c88a; }
       html.dark button:not(.secondary):not(.tab):not(.nav-btn) { color: #12162a; }
       html.dark .stat-icon, html.dark .login-mark { background: #262e3b; color: var(--text); }
       html.dark .chip span, html.dark .subs li { color: var(--text); }
@@ -76,6 +85,23 @@
       .quick-list { list-style: none; margin: 0; padding: 0; }
       .quick-list li { padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
       .quick-list li:last-child { border-bottom: 0; }
+      @media (max-width: 720px) {
+        body { padding: calc(16px + env(safe-area-inset-top)) 10px 24px; background-attachment: scroll; }
+        .card, .panel { padding: 16px 14px; border-radius: 18px; }
+        .overlay { padding: 10px; }
+        .nav { max-width: 100%; }
+        .nav-btn { flex: none; }
+      }
+      @media (pointer: coarse) {
+        input:not([type="checkbox"]), textarea, select { font-size: 16px !important; }
+        button.small { min-height: 40px; }
+      }
+      .fb-item.is-read { opacity: 0.78; }
+      .fb-reply { margin: 8px 0; padding: 10px 14px; border-inline-start: 3px solid var(--success); border-radius: 8px; background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.92rem; }
+      .badge-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-bottom: 16px; }
+      button.badge-opt, html.dark button.badge-opt { justify-content: center; min-height: 44px; padding: 0; font-size: 1.35rem; background: var(--surface-2); border: 2px solid transparent; box-shadow: none; }
+      button.badge-opt.on { border-color: var(--focus); background: var(--amber-soft); }
+      @media (max-width: 480px) { .badge-grid { grid-template-columns: repeat(4, 1fr); } }
       .fb-item { padding: 14px 0; border-bottom: 1px solid var(--border); }
       /* ---- עוזר AI ---- */
       .ai-admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 14px; }
@@ -157,7 +183,7 @@
         background: var(--surface-2); color: var(--text); font-size: 0.98rem; margin-bottom: 14px;
         outline: none; transition: border-color 0.16s, box-shadow 0.16s, background 0.16s;
       }
-      input:focus, textarea:focus, select:focus { background: #fff; border-color: rgba(21, 24, 29, 0.2); box-shadow: 0 0 0 4px #eceef2; }
+      input:focus, textarea:focus, select:focus { background: var(--surface); border-color: color-mix(in srgb, var(--focus) 60%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 18%, transparent); }
       button {
         background: var(--dark); color: #fff; border: none; padding: 11px 18px; border-radius: 12px;
         font-size: 0.95rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
@@ -357,6 +383,7 @@
         <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
         <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
         <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+        <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></symbol>
         <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></symbol>
         <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
         <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
@@ -409,6 +436,7 @@
           <button class="nav-btn" role="tab" id="tab-messages" aria-controls="page-messages" aria-selected="false" tabindex="-1" data-nav="messages">הודעות</button>
           <button class="nav-btn" role="tab" id="tab-feedback" aria-controls="page-feedback" aria-selected="false" tabindex="-1" data-nav="feedback">פניות <span class="badge" id="nav-fb-count" aria-label="פניות חדשות">0</span></button>
           <button class="nav-btn" role="tab" id="tab-log" aria-controls="page-log" aria-selected="false" tabindex="-1" data-nav="log">יומן פעילות</button>
+          <button class="nav-btn" role="tab" id="tab-credits" aria-controls="page-credits" aria-selected="false" tabindex="-1" data-nav="credits">קרדיטים</button>
           <button class="nav-btn" role="tab" id="tab-ai" aria-controls="page-ai" aria-selected="false" tabindex="-1" data-nav="ai">עוזר AI <span class="badge" id="nav-ai-state">כבוי</span></button>
         </nav>
 
@@ -582,6 +610,22 @@
 
         </section>
 
+        <!-- קרדיטים -->
+        <section data-page="credits" id="page-credits" role="tabpanel" aria-labelledby="tab-credits" class="hidden">
+        <div class="card">
+          <h3>קרדיטים</h3>
+          <p class="sub">הטקסט מוצג באותיות קטנות בתחתית האתר, אצל כולן.</p>
+          <div class="toggle-row">
+            <input type="checkbox" id="cr-active" checked />
+            <label for="cr-active" style="margin: 0; color: var(--text)">להציג באתר</label>
+          </div>
+          <label for="cr-text">מה לכתוב (עד 300 תווים)</label>
+          <textarea id="cr-text" rows="3" maxlength="300" placeholder="לדוגמה: פיתוח ועיצוב: … · תודה ל…"></textarea>
+          <button id="cr-save">שמירה</button>
+          <div id="cr-status" class="status-msg" role="status"></div>
+        </div>
+        </section>
+
         <!-- עוזר AI -->
         <section data-page="ai" id="page-ai" role="tabpanel" aria-labelledby="tab-ai" class="hidden">
           <div class="card">
@@ -636,6 +680,7 @@
               <select id="fb-filter">
                 <option value="all">כל הפניות</option>
                 <option value="new">רק חדשות</option>
+                <option value="read">נקראו ונענו</option>
               </select>
             </div>
           </div>
@@ -733,6 +778,12 @@
         <div id="compose-msg-fields" class="hidden">
           <label for="msg-text">תוכן ההודעה האישית</label>
           <textarea id="msg-text" rows="4" maxlength="500" placeholder="ההודעה תגיע לתיבת ההודעות שלה באתר בפעם הבאה שהיא פותחת אותו."></textarea>
+        </div>
+        <div id="compose-badge-fields" class="hidden">
+          <div id="badge-label" style="color: var(--muted); font-size: 0.92rem; font-weight: 600; margin-bottom: 6px">איזה אייקון יופיע בפרופיל שלה?</div>
+          <div class="badge-grid" id="badge-grid" role="radiogroup" aria-labelledby="badge-label"></div>
+          <label for="badge-text">הודעה קצרה (לא חובה)</label>
+          <input type="text" id="badge-text" maxlength="80" placeholder="לדוגמה: אלופת ההתמדה של השבוע" />
         </div>
         <div style="display: flex; gap: 8px">
           <button id="compose-send">שליחה</button>
@@ -1187,8 +1238,33 @@
         }
       });
 
+      /* ==================== קרדיטים ==================== */
+      async function loadCredits() {
+        try {
+          const s = await getDoc(doc(db, "settings", "credits"));
+          const d = s.exists() ? s.data() : {};
+          $("cr-active").checked = d.active !== false;
+          $("cr-text").value = d.text || "";
+        } catch (e) {
+          console.warn("Credits load:", e);
+        }
+      }
+      $("cr-save").addEventListener("click", async () => {
+        const st = $("cr-status");
+        const active = $("cr-active").checked;
+        const text = $("cr-text").value.trim().slice(0, 300);
+        if (active && !text) return setStatus(st, "כתבי את הטקסט, או בטלי את הסימון \"להציג באתר\".", "error");
+        try {
+          await setDoc(doc(db, "settings", "credits"), { text, active, updatedAt: serverTimestamp() });
+          setStatus(st, active ? "נשמר. הקרדיטים מוצגים עכשיו בתחתית האתר." : "נשמר. הקרדיטים מוסתרים.", "ok");
+        } catch (e) {
+          setStatus(st, "השמירה נכשלה. בדקי את החיבור ונסי שוב.", "error");
+        }
+      });
+
       async function loadDashboardData() {
         loadAiSettings();
+        loadCredits();
         await Promise.all([loadAnnouncement(), loadUsers(), loadEvents()]);
         watchFeedback();
         renderStats();
@@ -1200,23 +1276,27 @@
       let fbUnsub = null;
       let fbDocs = [];
       function renderFeedback() {
-        const onlyNew = $("fb-filter").value === "new";
-        const list = fbDocs.filter((d) => !onlyNew || d.data().status === "new");
+        const show = $("fb-filter").value;
+        const onlyNew = show === "new";
+        const list = fbDocs.filter((d) => show === "all" || (d.data().status === "new") === onlyNew);
         $("fb-list").innerHTML = list.map((d) => {
           const m = d.data();
           const when = m.createdAt?.toDate().toLocaleString("he-IL") || "";
           const who = escapeHtml(m.name || m.email || "משתמשת");
-          return `<article class="fb-item" aria-label="פנייה מ${who}">
-            <strong>${who}</strong> ${m.status === "new" ? '<span class="pill blue">חדשה</span>' : ""}
+          const isNew = m.status === "new";
+          const replied = parseDate(m.repliedAt);
+          return `<article class="fb-item ${isNew ? "" : "is-read"}" aria-label="פנייה מ${who}">
+            <strong>${who}</strong> ${isNew ? '<span class="pill blue">חדשה</span>' : m.reply ? '<span class="pill green">נקראה ונענתה</span>' : '<span class="pill">נקראה</span>'}
             <div style="color:var(--muted);font-size:.85rem">${escapeHtml(m.email || "")} · ${escapeHtml(when)}</div>
             <p style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0">${escapeHtml(m.text || "")}</p>
+            ${m.reply ? `<p class="fb-reply"><b>התשובה שלך</b>${replied ? ` · ${escapeHtml(replied.toLocaleString("he-IL"))}` : ""}<br>${escapeHtml(m.reply)}</p>` : ""}
             <div class="fb-actions">
-              <button class="small" data-fb="reply" data-id="${d.id}" data-uid="${escapeHtml(m.uid || "")}" ${userMap.has(m.uid) ? "" : "disabled title='המשתמשת לא נמצאה'"}>תשובה אישית</button>
-              ${m.status === "new" ? `<button class="small secondary" data-fb="read" data-id="${d.id}">סימון כנקראה</button>` : ""}
+              <button class="small" data-fb="reply" data-id="${d.id}" data-uid="${escapeHtml(m.uid || "")}" ${userMap.has(m.uid) ? "" : "disabled title='המשתמשת לא נמצאה'"}>${m.reply ? "תשובה נוספת" : "תשובה וסגירה"}</button>
+              ${isNew ? `<button class="small secondary" data-fb="read" data-id="${d.id}">סגירה בלי תשובה</button>` : `<button class="small secondary" data-fb="new" data-id="${d.id}">החזרה לחדשות</button>`}
               <button class="small danger secondary" data-fb="delete" data-id="${d.id}" aria-label="מחיקת הפנייה של ${who}">מחיקה</button>
             </div>
           </article>`;
-        }).join("") || `<div class="empty">${onlyNew ? "אין פניות חדשות." : "אין פניות כרגע."}</div>`;
+        }).join("") || `<div class="empty">${onlyNew ? "אין פניות חדשות." : show === "read" ? "אין עדיין פניות שנקראו." : "אין פניות כרגע."}</div>`;
       }
       $("fb-filter").addEventListener("change", renderFeedback);
       function watchFeedback() {
@@ -1241,8 +1321,8 @@
         if (!b) return;
         const ref = doc(db, "feedback", b.dataset.id);
         try {
-          if (b.dataset.fb === "reply") openCompose("message", b.dataset.uid);
-          else if (b.dataset.fb === "read") await updateDoc(ref, { status: "read" });
+          if (b.dataset.fb === "reply") openCompose("message", b.dataset.uid, b.dataset.id);
+          else if (b.dataset.fb === "read" || b.dataset.fb === "new") await updateDoc(ref, { status: b.dataset.fb });
           else if (b.dataset.confirm) await deleteDoc(ref);
           else { b.dataset.confirm = "1"; b.textContent = "לחצי שוב למחיקה"; }
         } catch (err) {
@@ -1426,6 +1506,7 @@
               <td style="white-space: nowrap">
                 <button class="secondary small" data-open="${escapeHtml(u.id)}" aria-label="פרטים על ${escapeHtml(u.name || u.email || "")}">${icon("i-eye")} פרטים</button>
                 <button class="secondary small" data-bonus="${escapeHtml(u.id)}" title="הענקת נקודות בונוס" aria-label="בונוס ל${escapeHtml(u.name || u.email || "")}">${icon("i-gift")}</button>
+                <button class="secondary small" data-badge-user="${escapeHtml(u.id)}" title="אייקון לפרופיל" aria-label="אייקון לפרופיל של ${escapeHtml(u.name || u.email || "")}">${icon("i-star")}</button>
                 <button class="secondary small" data-msg="${escapeHtml(u.id)}" title="שליחת הודעה אישית" aria-label="הודעה ל${escapeHtml(u.name || u.email || "")}">${icon("i-msg")}</button>
               </td>
             </tr>`;
@@ -1470,6 +1551,7 @@
         if (open) openUser(open.dataset.open);
         else if (bonus) openCompose("bonus", bonus.dataset.bonus);
         else if (msg) openCompose("message", msg.dataset.msg);
+        else if (e.target.closest("[data-badge-user]")) openCompose("badge", e.target.closest("[data-badge-user]").dataset.badgeUser);
       });
 
       /* ==================== חלון פרטי משתמשת ==================== */
@@ -1533,6 +1615,7 @@
           </div>
           <div class="panel-actions">
             <button class="small" data-compose="bonus">${icon("i-gift")} הענקת בונוס</button>
+            <button class="small" data-compose="badge">${icon("i-star")} אייקון לפרופיל</button>
             <button class="small" data-compose="message">${icon("i-msg")} הודעה אישית</button>
             <button class="secondary small" data-export-user>${icon("i-download")} ייצוא לאקסל</button>
           </div>
@@ -1567,7 +1650,7 @@
         if (comp) return openCompose(comp.dataset.compose, openUserId);
         if (e.target.closest("[data-export-user]")) return exportUser(openUserId);
         const delMsg = e.target.closest("[data-del-inbox]");
-        if (delMsg && confirm("לבטל את הפריט הזה? המשתמשת עדיין לא קיבלה אותו או קראה אותו.")) {
+        if (delMsg && confirm("לבטל את הפריט הזה? הוא יימחק מתיבת ההודעות שלה, ואייקון יירד מהפרופיל.")) {
           await deleteDoc(doc(db, "users", openUserId, "inbox", delMsg.dataset.delInbox));
           renderUserPanel();
         }
@@ -1688,9 +1771,10 @@
               const [sl, sc] = i.type === "bonus" && i.status === "pending" ? ["ממתין להענקה", "amber"] : statusLabel[i.status] || [i.status, ""];
               const content = i.type === "bonus"
                 ? `<span class="${i.amount >= 0 ? "amt-plus" : "amt-minus"}">${i.amount > 0 ? "+" : ""}${i.amount}</span> נקודות${i.reason ? ` · ${escapeHtml(i.reason)}` : ""}`
+                : i.type === "badge" ? `<span style="font-size:1.3em">${escapeHtml(i.icon || "")}</span> ${escapeHtml(i.text || "")}`
                 : escapeHtml(i.text);
-              return `<tr><td>${fmtDT(parseDate(i.createdAt))}</td><td>${i.type === "bonus" ? "בונוס" : i.type === "announcement" ? "הודעה גלובלית" : i.type === "weekly" ? "סיכום שבועי" : "הודעה אישית"}</td><td>${content}</td><td><span class="pill ${sc}">${sl}</span>${i.appliedAt ? `<div class="count-line" style="margin:2px 0 0">${fmtDT(parseDate(i.appliedAt))}</div>` : ""}</td>
-              <td>${i.status === "pending" ? `<button class="secondary small danger" data-del-inbox="${escapeHtml(i.id)}" title="ביטול">${icon("i-trash")}</button>` : ""}</td></tr>`;
+              return `<tr><td>${fmtDT(parseDate(i.createdAt))}</td><td>${i.type === "bonus" ? "בונוס" : i.type === "badge" ? "אייקון לפרופיל" : i.type === "announcement" ? "הודעה גלובלית" : i.type === "weekly" ? "סיכום שבועי" : "הודעה אישית"}</td><td>${content}</td><td><span class="pill ${sc}">${sl}</span>${i.appliedAt ? `<div class="count-line" style="margin:2px 0 0">${fmtDT(parseDate(i.appliedAt))}</div>` : ""}</td>
+              <td>${i.status === "pending" || i.type === "badge" ? `<button class="secondary small danger" data-del-inbox="${escapeHtml(i.id)}" title="ביטול">${icon("i-trash")}</button>` : ""}</td></tr>`;
             })
             .join("")}
           </tbody></table></div>`;
@@ -1699,13 +1783,30 @@
       /* ==================== בונוס והודעה אישית ==================== */
       let composeMode = "bonus";
       let composeUid = null;
+      let composeFeedback = null; // הפנייה שעונים עליה, כדי לסגור אותה אחרי השליחה
+      const BADGES = [["⭐", "כוכב"], ["🏆", "גביע"], ["👑", "כתר"], ["💎", "יהלום"], ["🎯", "מטרה"], ["📚", "ספרים"], ["💪", "כוח"], ["🚀", "טיל"], ["🌸", "פרח"], ["🌷", "צבעוני"], ["🍀", "תלתן"], ["☀️", "שמש"], ["🦋", "פרפר"], ["💜", "לב"], ["🎉", "חגיגה"], ["🍎", "תפוח"]];
+      let badge = BADGES[0][0];
+      function renderBadges() {
+        $("badge-grid").innerHTML = BADGES.map(([e, l]) => `<button type="button" role="radio" aria-checked="${e === badge}" aria-label="${l}" title="${l}" class="badge-opt ${e === badge ? "on" : ""}" data-badge="${e}">${e}</button>`).join("");
+      }
+      $("badge-grid").addEventListener("click", (e) => {
+        const b = e.target.closest("[data-badge]");
+        if (!b) return;
+        badge = b.dataset.badge;
+        renderBadges();
+        $("badge-grid").querySelector(".on").focus();
+      });
 
-      function openCompose(mode, uid) {
+      function openCompose(mode, uid, feedbackId = null) {
         const u = userMap.get(uid);
         if (!u) return;
         composeMode = mode;
         composeUid = uid;
-        $("compose-title").textContent = mode === "bonus" ? "הענקת נקודות בונוס" : "הודעה אישית";
+        composeFeedback = feedbackId;
+        $("compose-title").textContent = feedbackId ? "תשובה לפנייה" : { bonus: "הענקת נקודות בונוס", badge: "אייקון לפרופיל", message: "הודעה אישית" }[mode];
+        $("compose-badge-fields").classList.toggle("hidden", mode !== "badge");
+        $("badge-text").value = "";
+        renderBadges();
         $("compose-sub").textContent = `ל: ${u.name || u.email || ""}`;
         $("compose-bonus-fields").classList.toggle("hidden", mode !== "bonus");
         $("compose-msg-fields").classList.toggle("hidden", mode !== "message");
@@ -1733,6 +1834,8 @@
           if (!amount) return setStatus(status, "הזיני כמות נקודות שונה מאפס.", "error");
           if (Math.abs(amount) > 5000) return setStatus(status, "כמות גדולה מדי (עד 5000).", "error");
           payload = { type: "bonus", amount, reason: $("bonus-reason").value.trim() };
+        } else if (composeMode === "badge") {
+          payload = { type: "badge", icon: badge, text: $("badge-text").value.trim().slice(0, 80) };
         } else {
           const text = $("msg-text").value.trim();
           if (!text) return setStatus(status, "כתבי את תוכן ההודעה.", "error");
@@ -1746,7 +1849,11 @@
             status: "pending",
             createdAt: serverTimestamp(),
           });
-          setStatus(status, composeMode === "bonus" ? "הבונוס נשלח. הוא יתווסף לנקודות שלה בפעם הבאה שתפתח את האתר." : "ההודעה נשלחה. היא תופיע בתיבת ההודעות שלה בפעם הבאה שתפתח את האתר.", "ok");
+          if (composeFeedback) {
+            // ענית: הפנייה נסגרת ומוצגת כנקראה
+            await updateDoc(doc(db, "feedback", composeFeedback), { status: "read", reply: payload.text, repliedAt: serverTimestamp() });
+          }
+          setStatus(status, composeFeedback ? "התשובה נשלחה, והפנייה סומנה כנקראה." : composeMode === "badge" ? "האייקון נשלח. הוא יופיע בפרופיל שלה ויחליף את הקודם." : composeMode === "bonus" ? "הבונוס נשלח. הוא יתווסף לנקודות שלה בפעם הבאה שתפתח את האתר." : "ההודעה נשלחה. היא תופיע בתיבת ההודעות שלה בפעם הבאה שתפתח את האתר.", "ok");
           if (openUserId === composeUid && openTab === "inbox") renderUserPanel();
           setTimeout(closeCompose, 1400);
         } catch (err) {

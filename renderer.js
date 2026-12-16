@@ -23,6 +23,22 @@ import { getPrefs, setPrefs, applyTheme, resolveDark } from "./prefs.js";
 import { renderSections, plainText, splitTitle } from "./msgformat.js";
 import { noteAuthFailure, recentAuthFailures, clearAuthFailures, showLoginTrouble } from "./auth-help.js";
 import { notify, chime, requestNotifPermission, notifPermission } from "./notify.js";
+import { toHebrew, anniversary, formatHebrew } from "./hebdate.js";
+import {
+  calSystem,
+  setCalSystem,
+  bothDates,
+  gregLabel,
+  monthOf,
+  yearOf,
+  shiftAnchor,
+  yearHtml,
+  monthHtml,
+  initDualDate,
+  syncDualDate,
+  dualMode,
+} from "./calendar.js";
+import { splitMaterial, cleanChapters } from "./examplan.js";
 
 const STORAGE_KEY = "study_planner_pwa_v1";
 const VISITOR_KEY = "sp_visitor_id";
@@ -37,7 +53,7 @@ const CATEGORIES = [
 ];
 
 const TONE_COUNT = 8; // מספר הגוונים השונים לכרטיסי משימה
-const POINTS = { task: 10, sub: 3, focus: 15, dayBonus: 20, comeback: 5 };
+const POINTS = { task: 10, homework: 5, sub: 3, focus: 15, dayBonus: 20, comeback: 5 };
 const FOCUS_BLOCK = 25 * 60;
 
 const DEFAULT_REWARDS = [
@@ -161,6 +177,8 @@ let appData = {
   events: [],
   lastCat: "study",
   lastActive: null,
+  hwDismissed: [], // שיעורי בית מהפורום שהוסרו מהמשימות בכוונה
+  forumAwarded: [], // על מה כבר ניתנו נקודות בפורום
 };
 
 // כשמוסיפים צעד קטן מציירים מחדש את הרשימה בלי להפעיל שוב את אנימציית הכניסה של כל הכרטיסים והצעדים.
@@ -169,7 +187,11 @@ let quietRender = false;
 let freshSubId = null;
 
 let selectedDate = new Date();
-let selectedYear = selectedDate.getFullYear();
+// לוח השנה: שנה או חודש, ונקודת העוגן (תאריך כלשהו בתוך התקופה המוצגת)
+let calMode = "year";
+let calAnchor = new Date();
+let calScroll = 0; // המקום בלוח, כדי לחזור בדיוק אליו
+let cameFromCalendar = false;
 let tunnelTaskId = null;
 let editingTaskId = null;
 let editingTaskCat = "study";
@@ -335,6 +357,18 @@ async function loadGlobalAnnouncement(user = auth.currentUser) {
     annCheckBusy = false;
   }
 }
+
+/* ---------- קרדיטים: המנהלת כותבת בלוח הבקרה, ומוצג בקטן בתחתית האתר ---------- */
+onSnapshot(
+  doc(db, "settings", "credits"),
+  (s) => {
+    const d = s.exists() ? s.data() : {};
+    const text = d.active === false ? "" : String(d.text || "").trim();
+    $("siteCredits").textContent = text;
+    $("siteCredits").classList.toggle("hidden", !text);
+  },
+  () => {},
+);
 
 let lastAnnCheck = 0;
 document.addEventListener("visibilitychange", () => {
@@ -611,9 +645,9 @@ async function handleGoogleAuthClick() {
   }
 })();
 
-// מהסרגל: מחוברת = התנתקות; לא מחוברת = מסך ההתחברות המלא (Google, אימייל, עזרה בסינון)
-const sideAuthClick = () =>
-  auth.currentUser ? handleGoogleAuthClick() : window.__authHelp?.openLoginGate();
+// מהסרגל: מחוברת = תפריט הפרופיל (ובו התנתקות); לא מחוברת = מסך ההתחברות המלא (Google, אימייל, עזרה בסינון)
+const sideAuthClick = (e) =>
+  auth.currentUser ? toggleProfile(e.currentTarget) : window.__authHelp?.openLoginGate();
 $("btnGoogleAuth")?.addEventListener("click", sideAuthClick);
 $("btnGoogleAuthTop")?.addEventListener("click", sideAuthClick);
 $("btnGateGoogle")?.addEventListener("click", handleGoogleAuthClick);
@@ -662,6 +696,7 @@ let syncedDays = {};
 let userDocUnsub = null;
 let userDaysUnsub = null;
 let isApplyingRemote = false;
+let dataReadyFor = null;
 
 function scheduleSync(delay = 1500) {
   if (!auth.currentUser || isApplyingRemote) return;
@@ -763,6 +798,13 @@ function mergeParkingList(localList = [], cloudList = []) {
   return Array.from(map.values());
 }
 
+function mergeHwLists(c, union) {
+  ["hwDismissed", "forumAwarded"].forEach((f) => {
+    if (!Array.isArray(c[f])) return;
+    appData[f] = union || f === "forumAwarded" ? [...new Set([...c[f], ...(appData[f] || [])])].slice(-600) : c[f];
+  });
+}
+
 async function pullFromCloud(user) {
   const userRef = doc(db, "users", user.uid);
   const daysCol = collection(db, "users", user.uid, "days");
@@ -835,6 +877,8 @@ async function pullFromCloud(user) {
         ];
       }
 
+      mergeHwLists(c, true);
+
       // ערכת הצבעים נשמרת עכשיו לכל מכשיר בנפרד (בהגדרות)
       if (c.lastCat) {
         appData.lastCat = c.lastCat;
@@ -871,6 +915,9 @@ async function pullFromCloud(user) {
   carryOverUnfinished(false);
   await syncToCloud();
   startCloudListeners(user);
+  // רק עכשיו בטוח להוסיף משימות משיעורי הבית של הכיתה (אחרת היו נוצרות כפילויות)
+  dataReadyFor = user.uid;
+  window.dispatchEvent(new Event("sp-data-ready"));
 }
 
 function startCloudListeners(user) {
@@ -917,6 +964,7 @@ function startCloudListeners(user) {
         if (Array.isArray(c.events)) {
           appData.events = c.events;
         }
+        mergeHwLists(c, false);
 
         if (c.lastCat) {
           appData.lastCat = c.lastCat;
@@ -1038,6 +1086,8 @@ async function syncToCloud() {
           rewards: appData.rewards || [],
           events: appData.events || [],
           parkingLot: appData.parkingLot || [],
+          hwDismissed: appData.hwDismissed || [],
+          forumAwarded: appData.forumAwarded || [],
           darkMode: Boolean(appData.darkMode),
           lastCat: appData.lastCat || "study",
           lastActive: appData.lastActive || formatDateKey(new Date()),
@@ -1128,7 +1178,7 @@ const inboxTime = (it) => {
   return d ? d.getTime() : Date.now();
 };
 const isUnread = (it) =>
-  (it.type === "message" && it.status === "pending") ||
+  ((it.type === "message" || it.type === "badge") && it.status === "pending") ||
   ((it.type === "announcement" || it.type === "weekly") && it.status === "unread");
 const visibleInbox = () =>
   [...inboxItems, ...localInbox]
@@ -1139,6 +1189,55 @@ const visibleInbox = () =>
     )
     .sort((a, b) => inboxTime(b) - inboxTime(a));
 
+/* ---------- פרופיל: שם, האייקון שהמנהלת שלחה, והתנתקות ---------- */
+const badgeIcon = (it) => String(it?.icon || "⭐").slice(0, 8);
+const currentBadge = () => visibleInbox().find((it) => it.type === "badge") || null;
+function renderProfile() {
+  const user = auth.currentUser;
+  const badge = user ? currentBadge() : null;
+  ["profileBadge", "profileBadgeTop"].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = badge ? badgeIcon(badge) : "";
+    el.classList.toggle("hidden", !badge);
+    el.classList.toggle("is-new", Boolean(badge && isUnread(badge)));
+  });
+  if (!user) return;
+  $("profileName").textContent = user.displayName || "החשבון שלי";
+  $("profileMail").textContent = user.email || "";
+  $("profileNote").classList.toggle("hidden", !badge);
+  $("profileNote").innerHTML = badge
+    ? `<span class="badge-emoji">${escapeHtml(badgeIcon(badge))}</span><span><small>מהמנהלת</small>${escapeHtml(badge.text || "כל הכבוד!")}</span>`
+    : "";
+}
+function toggleProfile(anchor) {
+  const menu = $("profileMenu");
+  if (!menu.classList.contains("hidden")) return menu.classList.add("hidden");
+  renderProfile();
+  menu.classList.remove("hidden");
+  const r = anchor.getBoundingClientRect();
+  const w = menu.offsetWidth;
+  const h = menu.offsetHeight;
+  menu.style.left = `${Math.max(10, Math.min(window.innerWidth - w - 10, r.left + r.width / 2 - w / 2))}px`;
+  menu.style.top = `${r.bottom + h + 16 < window.innerHeight ? r.bottom + 8 : Math.max(10, r.top - h - 8)}px`;
+  const badge = currentBadge();
+  if (badge && isUnread(badge) && !badge.local) {
+    updateDoc(badge.ref, { status: "read", appliedAt: serverTimestamp() }).catch(() => {});
+  }
+}
+document.addEventListener("click", (e) => {
+  const menu = $("profileMenu");
+  if (menu && !menu.classList.contains("hidden") && !e.target.closest("#profileMenu, #btnGoogleAuth, #btnGoogleAuthTop")) menu.classList.add("hidden");
+});
+$("btnProfileLogout")?.addEventListener("click", () => {
+  $("profileMenu").classList.add("hidden");
+  handleGoogleAuthClick();
+});
+$("btnProfileSettings")?.addEventListener("click", () => {
+  $("profileMenu").classList.add("hidden");
+  $("btnOpenSettings").click();
+});
+
 function renderInbox() {
   const items = visibleInbox();
   const unread = items.filter(isUnread).length;
@@ -1147,6 +1246,7 @@ function renderInbox() {
     badge.textContent = unread;
     badge.classList.toggle("hidden", !unread);
   }
+  renderProfile();
   const list = $("inboxList");
   if (!list) return;
   if (!items.length) {
@@ -1158,6 +1258,8 @@ function renderInbox() {
       const [ic, label] =
         it.type === "bonus"
           ? ["i-gift", "בונוס נקודות"]
+          : it.type === "badge"
+            ? ["i-star", "אייקון לפרופיל"]
           : it.type === "announcement"
             ? ["i-bell", "הודעת מערכת"]
             : it.type === "weekly"
@@ -1166,6 +1268,8 @@ function renderInbox() {
       const body =
         it.type === "bonus"
           ? `${Number(it.amount) > 0 ? "+" : ""}${Number(it.amount)} נקודות${it.reason ? ` · ${escapeHtml(it.reason)}` : ""}`
+          : it.type === "badge"
+            ? `<span class="badge-emoji">${escapeHtml(badgeIcon(it))}</span> ${escapeHtml(it.text || "")}`
           : it.type === "announcement"
             ? renderSafeMarkdown(it.text || "")
             : escapeHtml(it.text || "").replace(/\r?\n/g, "<br>");
@@ -1293,6 +1397,12 @@ async function handleInboxItem(docSnap) {
     if (!text) return;
     showToast("הודעה חדשה מהניהול", "i-bell");
     sendBrowserNotification("הודעה אישית מהניהול", text, "inbox");
+    return;
+  }
+  if (data.type === "badge") {
+    showToast(`קיבלת מהמנהלת ${badgeIcon(data)} לפרופיל`, "i-star");
+    sendBrowserNotification("אייקון חדש לפרופיל", `${badgeIcon(data)} ${data.text || ""}`.trim(), "inbox");
+    launchConfetti(50);
     return;
   }
   if (data.type === "bonus") {
@@ -1451,6 +1561,7 @@ onAuthStateChanged(auth, (user) => {
   } else {
     syncedUid = null;
     syncedDays = {};
+    dataReadyFor = null;
     stopCloudListeners();
     stopInbox();
   }
@@ -1461,13 +1572,15 @@ onAuthStateChanged(auth, (user) => {
   if (user) {
     const shortName = user.displayName || user.email || "מחוברת";
     if (deskLabel) deskLabel.textContent = shortName;
-    if (deskBtn) deskBtn.title = `מחוברת (${user.email}) - לחצי להתנתקות`;
-    if (topBtn) topBtn.title = `מחוברת (${user.email}) - לחצי להתנתקות`;
+    if (deskBtn) deskBtn.title = `הפרופיל שלי (${user.email || ""})`;
+    if (topBtn) topBtn.title = `הפרופיל שלי (${user.email || ""})`;
   } else {
     if (deskLabel) deskLabel.textContent = "התחברות עם Google";
     if (deskBtn) deskBtn.title = "התחברות עם חשבון Google";
     if (topBtn) topBtn.title = "התחברות עם Google";
   }
+  if (topBtn) topBtn.setAttribute("aria-label", topBtn.title);
+  renderProfile();
 });
 
 /* ==================== התקנת האפליקציה ==================== */
@@ -1508,6 +1621,8 @@ function loadData() {
         events: Array.isArray(p.events) ? p.events : [],
         lastCat: p.lastCat || "study",
         lastActive: p.lastActive || null,
+        hwDismissed: Array.isArray(p.hwDismissed) ? p.hwDismissed : [],
+        forumAwarded: Array.isArray(p.forumAwarded) ? p.forumAwarded : [],
       };
     }
   } catch (err) {
@@ -1593,8 +1708,11 @@ let lastCarryDay = formatDateKey(new Date());
 function carryIfNewDay() {
   const k = formatDateKey(new Date());
   if (k === lastCarryDay) return;
+  // עבר חצות: מי שהייתה על "היום" עוברת ליום החדש, והסימון בלוח מתעדכן
+  if (formatDateKey(selectedDate) === lastCarryDay) selectedDate = new Date();
   lastCarryDay = k;
-  carryOverUnfinished();
+  carryOverUnfinished(false);
+  renderAll();
 }
 setInterval(carryIfNewDay, 60000);
 document.addEventListener("visibilitychange", () => {
@@ -1864,14 +1982,101 @@ function closeRewardModal(claim) {
   if (pendingRewards.length) setTimeout(showNextRewardModal, 400);
 }
 
+// שיעורי בית מהפורום שווים את הנקודות שכתובות בפורום, ולא מקבלים עליהם פעמיים
+const taskPoints = (task) => (task.hw ? POINTS.homework : POINTS.task);
+
+/* ==================== שיעורי בית מהפורום ↔ משימות ====================
+   כל שיעור בית של הכיתה הופך למשימה (מזהה קבוע: hw_{id}), ו"סיימתי" נשמר בשני המקומות.
+   task.hw = { team, id, date, s } כאשר s הוא המצב האחרון שידוע שזהה בשני הצדדים.
+   מי שהשתנה מאז s הוא הצד שקובע, וכך סימון בלי חיבור לא הולך לאיבוד. */
+function findHwTask(id) {
+  for (const [key, rec] of Object.entries(appData.days)) {
+    const task = (rec.tasks || []).find((t) => t.hw?.id === id);
+    if (task) return { key, rec, task };
+  }
+  return null;
+}
+function addHwTask(teamId, className, h, mine) {
+  const today = formatDateKey(new Date());
+  const rec = getDayRecord(h.date < today ? today : h.date);
+  rec.tasks.push({
+    id: `hw_${h.id}`,
+    title: `${h.subject}: ${h.text}`.slice(0, 200),
+    tone: rec.tasks.length % TONE_COUNT,
+    category: "study",
+    done: mine,
+    awarded: mine,
+    isTopPriority: false,
+    subtasks: [],
+    hw: { team: teamId, id: h.id, date: h.date, s: mine, cls: String(className || "").slice(0, 40) },
+    updatedAt: Date.now(),
+  });
+  rec.updatedAt = Date.now();
+}
+/** מיישר את המשימות לפי מצב הפורום. מחזיר מה צריך לעדכן בפורום */
+function syncHomework(teamId, className, items, userId, from, complete) {
+  const today = formatDateKey(new Date());
+  const dismissed = new Set(appData.hwDismissed);
+  const push = [];
+  let changed = false;
+  let added = 0;
+  items.forEach((h) => {
+    const mine = (h.doneBy || []).includes(userId);
+    const hit = findHwTask(h.id);
+    if (!hit) {
+      if (dismissed.has(h.id) || (mine && h.date < today)) return;
+      addHwTask(teamId, className, h, mine);
+      changed = true;
+      if (!mine && h.uid !== userId) added++;
+      return;
+    }
+    const { rec, task } = hit;
+    const done = calculateTaskProgress(task) === 100;
+    if (task.hw.s !== mine) {
+      task.hw.s = mine;
+      if (done !== mine) {
+        task.done = mine;
+        (task.subtasks || []).forEach((x) => (x.done = mine));
+        syncTaskAwards(task, rec);
+      }
+      task.updatedAt = rec.updatedAt = Date.now();
+      changed = true;
+    } else if (done !== mine) push.push({ id: h.id, done });
+  });
+  // נמחק מהפורום: מסירים גם מהמשימות, אלא אם כבר הושלם
+  if (complete) {
+    const ids = new Set(items.map((h) => h.id));
+    Object.values(appData.days).forEach((rec) => {
+      const keep = (rec.tasks || []).filter((t) => !(t.hw?.team === teamId && t.hw.date >= from && !ids.has(t.hw.id) && calculateTaskProgress(t) < 100));
+      if (keep.length === (rec.tasks || []).length) return;
+      rec.tasks = keep;
+      rec.updatedAt = Date.now();
+      changed = true;
+    });
+  }
+  if (changed) {
+    persist();
+    renderAll();
+  }
+  if (added) showToast(added === 1 ? "שיעורי בית חדשים מהכיתה נוספו למשימות" : `${added} שיעורי בית מהכיתה נוספו למשימות`, "i-forum");
+  return push;
+}
+// משימה שנמחקה ביד לא חוזרת בסנכרון הבא
+function forgetHw(task) {
+  if (task?.hw && !appData.hwDismissed.includes(task.hw.id)) appData.hwDismissed = [...appData.hwDismissed, task.hw.id].slice(-600);
+}
+
 function syncTaskAwards(task, dayRecord, origin) {
+  if (task.hw && (calculateTaskProgress(task) === 100) !== task.hw.s) {
+    window.dispatchEvent(new CustomEvent("sp-hw-changed", { detail: { ...task.hw, done: !task.hw.s } }));
+  }
   let delta = 0;
   if (task.done && !task.awarded) {
-    delta += POINTS.task;
+    delta += taskPoints(task);
     task.awarded = true;
   }
   if (!task.done && task.awarded) {
-    delta -= POINTS.task;
+    delta -= taskPoints(task);
     task.awarded = false;
   }
   (task.subtasks || []).forEach((s) => {
@@ -2215,6 +2420,7 @@ function renderAllInner() {
   renderRewardsView();
   renderParkingLot();
   renderTunnelView();
+  renderDaySheet();
   updateTimerUI();
 }
 
@@ -2339,9 +2545,11 @@ function renderDailyView() {
   const dayName = HEBREW_DAYS[selectedDate.getDay()];
   $("currentDateTitle").textContent =
     dateKey === todayKey ? `היום, יום ${dayName}` : `יום ${dayName}`;
-  $("currentDateSub").textContent =
-    `${selectedDate.getDate()} ב${HEBREW_MONTHS[selectedDate.getMonth()]} ${selectedDate.getFullYear()}`;
+  $("currentDateSub").textContent = bothDates(selectedDate);
+  $("tasksTitle").textContent = dateKey === todayKey ? "משימות להיום" : "משימות ליום הזה";
+  $("tasksDate").textContent = `יום ${dayName}, ${formatHebrew(selectedDate)}`;
   $("btnGoToday").classList.toggle("hidden", dateKey === todayKey);
+  $("btnBackToCal").classList.toggle("hidden", !cameFromCalendar);
 
   const tasks = getDayRecord(dateKey).tasks;
   renderStats();
@@ -2383,7 +2591,7 @@ function renderDailyView() {
       const pct = calculateTaskProgress(task);
       const subs = task.subtasks || [];
       const subDone = subs.filter((s) => s.done).length;
-      const potential = POINTS.task + subs.length * POINTS.sub;
+      const potential = taskPoints(task) + subs.length * POINTS.sub;
       const tone = Number.isInteger(task.tone)
         ? task.tone % TONE_COUNT
         : tasks.indexOf(task) % TONE_COUNT;
@@ -2395,12 +2603,13 @@ function renderDailyView() {
             <span class="task-cat-icon">${icon(c.icon)}</span>
             <div class="task-text">
               <span class="task-title ${task.done ? "completed-text" : ""}">${escapeHtml(task.title)}</span>
-              <span class="task-meta"><span class="tag">${c.label}</span>${task.carriedFrom ? '<span class="tag tag-carried" title="עברה אוטומטית מיום קודם">↩ עברה מקודם</span>' : ""}${subs.length ? `<span>${subDone}/${subs.length} צעדים</span>` : ""}<span>${potential} נק׳</span></span>
+              <span class="task-meta"><span class="tag">${c.label}</span>${task.hw ? `<button type="button" class="tag tag-hw" data-action="open-forum" title="פתיחת הפורום">${icon("i-forum")} שיעורי בית${task.hw.cls ? ` · ${escapeHtml(task.hw.cls)}` : ""}</button>` : ""}${task.carriedFrom ? '<span class="tag tag-carried" title="עברה אוטומטית מיום קודם">↩ עברה מקודם</span>' : ""}${subs.length ? `<span>${subDone}/${subs.length} צעדים</span>` : ""}<span>${potential} נק׳</span></span>
             </div>
           </div>
           <div class="task-actions">
             <button class="icon-btn star ${task.isTopPriority ? "active" : ""}" data-action="star" data-id="${task.id}" title="סמני כמשימה המרכזית להיום">${icon("i-star")}</button>
             <button class="icon-btn ai-only" data-action="ai-breakdown" data-id="${task.id}" title="איך הכי קל להתקדם? (עוזר)" aria-label="איך הכי קל להתקדם במשימה, עם העוזר">${icon("i-sparkles")}</button>
+            ${task.examPlanId && (appData.events || []).some((e) => e.id === task.examPlanId) ? `<button class="icon-btn" data-action="edit-plan" data-id="${task.examPlanId}" title="עריכת החומר למבחן וחלוקה מחדש" aria-label="עריכת החומר למבחן וחלוקה מחדש">${icon("i-split")}</button>` : ""}
             <button class="icon-btn" data-action="edit-task" data-id="${task.id}" title="עריכת משימה">${icon("i-pen")}</button>
             <button class="icon-btn" data-action="tunnel" data-id="${task.id}" title="מצב מנהרה">${icon("i-target")}</button>
             <button class="icon-btn danger" data-action="delete-task" data-id="${task.id}" title="מחיקת משימה">${icon("i-trash")}</button>
@@ -2532,6 +2741,7 @@ $("btnDeleteEditTask")?.addEventListener("click", () => {
   if (!editingTaskId) return;
   if (!confirm("למחוק את המשימה הזו וכל הצעדים שלה?")) return;
   const dayRecord = getDayRecord(formatDateKey(selectedDate));
+  forgetHw(dayRecord.tasks.find((t) => t.id === editingTaskId));
   dayRecord.tasks = dayRecord.tasks.filter((t) => t.id !== editingTaskId);
   dayRecord.updatedAt = Date.now();
   closeEditTaskModal();
@@ -2569,6 +2779,7 @@ $("editTaskForm").addEventListener("submit", (e) => {
         ? oldSubMap.get(row.dataset.subId)
         : null;
       return {
+        ...(existing || {}),
         id: existing?.id || uid(),
         title,
         done: Boolean(existing?.done),
@@ -2594,14 +2805,29 @@ $("editTaskForm").addEventListener("submit", (e) => {
 });
 
 /* ==================== אירועים חשובים ==================== */
+// הצבעים מופיעים כעיגולים קטנים בלוח השנה (המקרא נבנה מכאן)
 const EVENT_TYPES = {
-  exam: { label: "מבחן", color: "#f4a9a9" },
-  final: { label: "מבחן מסכם", color: "#f5bd9c" },
-  birthday: { label: "יום הולדת", color: "#f2b5da" },
+  exam: { label: "מבחן", color: "#e5484d", strong: true },
+  mock: { label: "מגן", color: "#f28c28" },
+  final: { label: "מבחן מסכם", color: "#b4232a", strong: true },
+  submit: { label: "הגשת עבודה", color: "#7c5cd6" },
+  prep: { label: "יום הכנה", color: "#86dcae" },
+  off: { label: "חופש", color: "#86dcae" },
+  reminder: { label: "תזכורת", color: "#3f8fd9" },
+  birthday: { label: "יום הולדת", color: "#ec8cc0" },
   wedding: { label: "חתונה", color: "#c9b8f2" },
-  family: { label: "אירוע משפחתי", color: "#a8e0c8" },
-  other: { label: "אחר", color: "#b9d8f5" },
+  family: { label: "אירוע משפחתי", color: "#d9b45b" },
+  other: { label: "אחר", color: "#9fb3c8" },
 };
+const EXAM_TYPES = new Set(["exam", "mock", "final"]);
+const isExam = (ev) => EXAM_TYPES.has(ev?.type);
+const LEGEND = [
+  ["#e5484d", "מבחן"],
+  ["#f28c28", "מגן"],
+  ["#7c5cd6", "הגשה"],
+  ["#86dcae", "הכנה / חופש"],
+  ["#3f8fd9", "תזכורת"],
+];
 const REMIND_OPTIONS = [
   [0, "ביום האירוע בלבד"],
   [1, "גם יום לפני"],
@@ -2623,9 +2849,19 @@ function occurrenceInYear(ev, year) {
   const day = Math.min(d, new Date(year, m, 0).getDate()); // 29.2 -> 28.2 בשנה רגילה
   return new Date(year, m - 1, day);
 }
+// אירוע שחוזר לפי התאריך העברי: מתי הוא חל בשנה העברית y
+const hebOccCache = new Map();
+function hebrewOccurrence(ev, y) {
+  const k = `${ev.date}|${y}`;
+  if (!hebOccCache.has(k)) hebOccCache.set(k, anniversary(toHebrew(parseDateKey(ev.date)), y));
+  return hebOccCache.get(k);
+}
 function eventOccursOn(ev, key) {
   if (!ev || !ev.date) return false;
   if (ev.date === key) return true;
+  if (ev.repeat === "hebrew") {
+    return key > ev.date && formatDateKey(hebrewOccurrence(ev, toHebrew(parseDateKey(key)).y)) === key;
+  }
   if (ev.repeat !== "yearly") return false;
   const y = Number(key.slice(0, 4));
   if (y <= Number(ev.date.slice(0, 4))) return false;
@@ -2636,6 +2872,11 @@ function eventsOnDay(key) {
 }
 function nextOccurrence(ev, from) {
   const start = parseDateKey(ev.date);
+  if (ev.repeat === "hebrew" && start < from) {
+    const y = toHebrew(from).y;
+    const occ = hebrewOccurrence(ev, y);
+    return occ >= from ? occ : hebrewOccurrence(ev, y + 1);
+  }
   if (ev.repeat !== "yearly") return start >= from ? start : null;
   for (let y = Math.max(from.getFullYear(), start.getFullYear()); y <= from.getFullYear() + 1; y++) {
     const occ = y === start.getFullYear() ? start : occurrenceInYear(ev, y);
@@ -2667,7 +2908,7 @@ function renderEvents() {
             return `<button type="button" class="event-row" style="--ev:${t.color}" data-event-id="${escapeHtml(ev.id)}">
               <span class="event-bar"></span>
               <span class="event-main"><b>${escapeHtml(ev.title)}</b>
-                <small>${t.label} · יום ${HEBREW_DAYS[date.getDay()]}, ${date.getDate()} ב${HEBREW_MONTHS[date.getMonth()]} ${date.getFullYear()}${ev.repeat === "yearly" ? " · חוזר כל שנה" : ""}</small>
+                <small>${t.label} · יום ${HEBREW_DAYS[date.getDay()]}, ${bothDates(date)}${ev.repeat === "yearly" ? " · חוזר כל שנה" : ev.repeat === "hebrew" ? " · חוזר כל שנה לפי התאריך העברי" : ""}</small>
                 ${ev.notes ? `<small class="event-notes">${escapeHtml(ev.notes)}</small>` : ""}
               </span>
               <span class="event-when">${daysUntilLabel(date)}</span>
@@ -2740,7 +2981,15 @@ function downloadCalendar() {
     "X-WR-CALNAME:מתכנן הלמידה",
     "X-WR-TIMEZONE:Asia/Jerusalem",
   ];
-  events.forEach((ev) => {
+  // ביומנים אין חזרה לפי תאריך עברי, לכן מייצאים את 10 המועדים הבאים כאירועים נפרדים
+  const rows = events.flatMap((ev) => {
+    if (ev.repeat !== "hebrew") return [ev];
+    const y = toHebrew(parseDateKey(ev.date) > new Date() ? parseDateKey(ev.date) : new Date()).y;
+    return Array.from({ length: 10 }, (_, i) => formatDateKey(hebrewOccurrence(ev, y + i)))
+      .filter((date) => date >= ev.date)
+      .map((date) => ({ ...ev, date, id: `${ev.id}-${date}` }));
+  });
+  rows.forEach((ev) => {
     const typeLabel = (EVENT_TYPES[ev.type] || EVENT_TYPES.other).label;
     lines.push(
       "BEGIN:VEVENT",
@@ -2785,8 +3034,10 @@ function downloadCalendar() {
 $("btnExportCalendar")?.addEventListener("click", downloadCalendar);
 
 function googleCalendarUrl(ev) {
-  const start = icsDate(ev.date);
-  const end = icsDate(addDateKey(ev.date, 1));
+  const next = ev.repeat === "hebrew" ? nextOccurrence(ev, parseDateKey(formatDateKey(new Date()))) : null;
+  const day = next ? formatDateKey(next) : ev.date;
+  const start = icsDate(day);
+  const end = icsDate(addDateKey(day, 1));
   const params = new URLSearchParams({
     action: "TEMPLATE",
     text: ev.title || "אירוע",
@@ -2798,166 +3049,384 @@ function googleCalendarUrl(ev) {
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
-/* ---------- תכנון לקראת מבחן ---------- */
+/* ---------- תכנון לקראת מבחן: יצירה, עריכה וחלוקה מחדש ----------
+   התוכנית נשמרת על האירוע עצמו: ev.plan = { chapters, noSaturday, reviewDays, materials }.
+   המשימות שנוצרו ממנה מסומנות ב-examPlanId. כשעורכים (למשל מוסיפים חומר), מה שכבר נלמד נשאר,
+   וכל השאר מתחלק מחדש בין הימים שנותרו. */
+const MATERIAL_MAX = 12000; // תווים לכל מבחן, כדי שהמסמך בענן לא יתנפח
 let examPlanDraft = null;
+let planEventId = null;
+let planMaterials = [];
+let planLearned = [];
+let planBusy = "";
+
+const examName = (ev) => ev.plan?.name || String(ev.title || "").replace(/^(מבחן מסכם|מבחן|מגן)(:\s*|\s+)/, "");
+const upcomingExams = () => {
+  const today = formatDateKey(new Date());
+  return (appData.events || []).filter((e) => isExam(e) && e.date > today).sort((a, b) => a.date.localeCompare(b.date));
+};
+function planTasks(eventId) {
+  return Object.entries(appData.days).flatMap(([key, rec]) =>
+    (rec.tasks || []).filter((t) => t.examPlanId === eventId).map((task) => ({ key, rec, task })),
+  );
+}
+// אילו פרקים כבר נלמדו ומה נשאר. פרק שמופיע גם במשימה פתוחה נחשב "נשאר"
+function planProgress(ev) {
+  const learned = new Set();
+  const pending = new Set();
+  planTasks(ev.id).forEach(({ task }) => {
+    if (task.review || /^חזרה למבחן /.test(task.title)) return;
+    const legacy = () => task.title.slice(task.title.indexOf(": ") + 2).split(" · ");
+    (task.chapters || legacy()).forEach((c) => {
+      const sub = (task.subtasks || []).find((x) => (x.ch || x.title) === c);
+      ((sub ? sub.done : calculateTaskProgress(task) === 100) ? learned : pending).add(c);
+    });
+  });
+  pending.forEach((c) => learned.delete(c));
+  const all = [...new Set([...(ev.plan?.chapters || []), ...learned, ...pending])];
+  return { learned: [...learned], remaining: all.filter((c) => !learned.has(c)) };
+}
+
 function closeExamPlanModal() {
   $("examPlanModal")?.classList.add("hidden");
-  examPlanDraft = null;
-  $("examPlanPreview")?.classList.add("hidden");
-  $("examPlanPreview").innerHTML = "";
-  $("btnSaveExamPlan").disabled = true;
+  planEventId = null;
+  planBusy = "";
+  invalidateExamPreview();
 }
-function openExamPlanModal() {
+function openExamPlanModal(eventId = null) {
   const today = formatDateKey(new Date());
-  $("examPlanName").value = "";
+  const ev = eventId ? (appData.events || []).find((e) => e.id === eventId) : null;
+  planEventId = ev?.id || null;
+  const exams = upcomingExams();
+  if (ev && !exams.includes(ev)) exams.unshift(ev);
+  $("examPickRow").classList.toggle("hidden", !exams.length);
+  $("examPlanPick").innerHTML =
+    '<option value="">מבחן חדש</option>' +
+    exams.map((e) => `<option value="${escapeHtml(e.id)}">${e.plan || planTasks(e.id).length ? "עריכה: " : "תכנון ל: "}${escapeHtml(examName(e))} (${daysUntilLabel(parseDateKey(e.date))})</option>`).join("");
+  $("examPlanPick").value = planEventId || "";
+  $("examPlanTitle").textContent = ev ? "עריכת תוכנית הלימוד" : "תכנון לקראת מבחן";
+  $("examPlanName").value = ev ? examName(ev) : "";
   $("examPlanDate").min = addDateKey(today, 1);
-  $("examPlanDate").value = addDateKey(today, 7);
-  $("examPlanChapters").value = "";
-  $("examPlanCount").value = "8";
-  $("examNoSaturday").checked = true;
-  $("examReviewDays").value = "2";
-  examPlanDraft = null;
-  $("examPlanPreview").classList.add("hidden");
-  $("examPlanPreview").innerHTML = "";
-  $("btnSaveExamPlan").disabled = true;
+  $("examPlanDate").value = ev?.date || addDateKey(today, 7);
+  syncDualDate("examPlanDate");
+  const progress = ev ? planProgress(ev) : { learned: [], remaining: [] };
+  planLearned = progress.learned;
+  planMaterials = cleanForFirestore(ev?.plan?.materials || []);
+  $("examPlanChapters").value = progress.remaining.join("\n");
+  $("examPlanCount").value = "";
+  $("examNoSaturday").checked = ev?.plan ? ev.plan.noSaturday !== false : true;
+  $("examReviewDays").value = String(ev?.plan?.reviewDays || 2);
+  $("btnSaveExamPlan").textContent = ev ? "שמירה וחלוקה מחדש" : "הוספת התוכנית";
+  planBusy = "";
+  $("examLinkInput").value = "";
+  $("examTextInput").value = "";
+  renderPlanLearned();
+  renderPlanMaterials();
+  invalidateExamPreview();
   $("examPlanModal").classList.remove("hidden");
-  setTimeout(() => $("examPlanName").focus(), 50);
+  $("examPlanModal").scrollTop = 0;
+  setTimeout(() => $(ev ? "examPlanChapters" : "examPlanName").focus(), 50);
 }
 function invalidateExamPreview() {
   examPlanDraft = null;
-  $("btnSaveExamPlan").disabled = true;
-  $("examPlanPreview").classList.add("hidden");
+  $("examPlanPreview")?.classList.add("hidden");
 }
+function renderPlanLearned() {
+  $("examPlanDone").classList.toggle("hidden", !planLearned.length);
+  $("examPlanDone").innerHTML = planLearned.length
+    ? `<span class="edit-label">כבר למדת (${planLearned.length}). לחיצה מחזירה פרק לרשימה:</span>
+       <div class="learned-list">${planLearned.map((c, i) => `<button type="button" class="learned-chip" data-relearn="${i}">${icon("i-check")}${escapeHtml(c)}</button>`).join("")}</div>`
+    : "";
+}
+
+/* ---------- חומר מצורף: קבצים, קישורים וטקסט (גם מ-AI אחר) ---------- */
+const materialChars = () => planMaterials.reduce((n, m) => n + (m.text || "").length, 0);
+/** הטקסט של כל החומר שצורף למבחן, בשביל עוזר הלמידה */
+const materialText = (list) =>
+  (list || [])
+    .filter((m) => m.text)
+    .map((m) => `[${m.name}]\n${m.text}`)
+    .join("\n\n");
+function addMaterial(item) {
+  const room = MATERIAL_MAX - materialChars();
+  const text = String(item.text || "").trim();
+  if (text && room < 200) {
+    showToast("אין מקום לעוד חומר במבחן הזה. אפשר להסיר קובץ קודם", "i-lock");
+    return false;
+  }
+  planMaterials.push({ id: uid(), kind: item.kind, name: String(item.name).slice(0, 80), url: item.url || "", text: text.slice(0, room) });
+  if (text.length > room) showToast("החומר ארוך, ונשמר רק החלק הראשון שלו", "i-book");
+  renderPlanMaterials();
+  return true;
+}
+function renderPlanMaterials() {
+  $("examMaterials").innerHTML = planMaterials
+    .map((m) => {
+      const state = m.text ? `${m.text.length.toLocaleString("he-IL")} תווים, העוזר מכיר את התוכן` : "נשמר הקישור בלבד, העוזר לא מכיר את התוכן";
+      const name = m.url ? `<a href="${escapeHtml(m.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(m.name)}</a>` : `<b>${escapeHtml(m.name)}</b>`;
+      return `<li class="material-item ${m.text ? "" : "is-unread"}">${icon(m.kind === "link" ? "i-link" : "i-file")}
+        <span class="material-main">${name}<small>${state}</small></span>
+        ${m.kind === "link" && !m.text ? `<button type="button" class="btn btn-ghost btn-sm ai-only" data-mat-read="${m.id}">קריאת התוכן</button>` : ""}
+        <button type="button" class="icon-btn danger" data-mat-del="${m.id}" title="הסרה" aria-label="הסרת ${escapeHtml(m.name)}">${icon("i-x")}</button></li>`;
+    })
+    .join("");
+  $("examMaterialStatus").textContent = planBusy;
+  $("btnExamTopics").disabled = Boolean(planBusy) || !materialChars();
+  $("btnSaveExamPlan").disabled = Boolean(planBusy);
+}
+async function withPlanBusy(text, fn) {
+  const target = planEventId;
+  planBusy = text;
+  renderPlanMaterials();
+  try {
+    await fn(() => !$("examPlanModal").classList.contains("hidden") && planEventId === target);
+  } catch (err) {
+    console.warn("Material failed:", err);
+    showToast(err?.userMessage || err?.message || "הקריאה לא הצליחה", "i-lock");
+  } finally {
+    planBusy = "";
+    renderPlanMaterials();
+  }
+}
+async function readMaterialFile(file) {
+  const name = file.name;
+  const ext = (name.split(".").pop() || "").toLowerCase();
+  const fail = (m) => {
+    throw Object.assign(new Error(m), { userMessage: m });
+  };
+  if (["txt", "md", "csv"].includes(ext) || /^text\//.test(file.type)) {
+    if (file.size > 1_000_000) fail(`הקובץ ${name} גדול מדי`);
+    return file.text();
+  }
+  if (ext === "docx") {
+    const { readDocx } = await import("./examplan.js");
+    return readDocx(await file.arrayBuffer()).catch(() => fail(`לא הצלחנו לקרוא את ${name}. אפשר להעתיק את הטקסט ולהדביק`));
+  }
+  if (ext === "pdf" || /^image\/(png|jpe?g|webp)$/.test(file.type)) {
+    if (!window.__ai?.available()) fail("קובצי PDF ותמונות נקראים בעזרת עוזר הלמידה, והוא לא זמין כרגע. אפשר להעתיק את הטקסט ולהדביק");
+    if (file.size > 8_000_000) fail(`הקובץ ${name} גדול מדי (עד 8MB)`);
+    const data = await new Promise((ok, no) => {
+      const r = new FileReader();
+      r.onload = () => ok(String(r.result).split(",")[1]);
+      r.onerror = no;
+      r.readAsDataURL(file);
+    });
+    return (await window.__ai.call("read_material", { mime: ext === "pdf" ? "application/pdf" : file.type, data, name })).text;
+  }
+  fail("אפשר לצרף קבצים מסוג txt, md, docx, pdf או תמונה");
+}
+$("examFileInput")?.addEventListener("change", (e) => {
+  const files = [...e.target.files].slice(0, 5);
+  e.target.value = "";
+  if (!files.length) return;
+  withPlanBusy("קוראת את הקבצים…", async (still) => {
+    for (const f of files) {
+      const text = String((await readMaterialFile(f)) || "").trim();
+      if (!still()) return;
+      if (!text) showToast(`לא נמצא טקסט בקובץ ${f.name}`, "i-lock");
+      else addMaterial({ kind: "file", name: f.name, text });
+    }
+  });
+});
+$("btnExamLink")?.addEventListener("click", () => {
+  let url;
+  try {
+    url = new URL($("examLinkInput").value.trim());
+    if (!/^https?:$/.test(url.protocol)) throw 0;
+  } catch (_) {
+    showToast("הדביקי כתובת מלאה שמתחילה ב-https", "i-lock");
+    return $("examLinkInput").focus();
+  }
+  $("examLinkInput").value = "";
+  const before = planMaterials.length;
+  addMaterial({ kind: "link", name: `${url.hostname.replace(/^www\./, "")}${url.pathname === "/" ? "" : url.pathname}`, url: url.href });
+  if (planMaterials.length > before && window.__ai?.available()) readLink(planMaterials.at(-1).id);
+});
+function readLink(id) {
+  return withPlanBusy("פותחת את הקישור…", async (still) => {
+    const m = planMaterials.find((x) => x.id === id);
+    if (!m) return;
+    const { text } = await window.__ai.call("read_material", { url: m.url });
+    if (still()) m.text = text.slice(0, Math.max(0, MATERIAL_MAX - materialChars()));
+  });
+}
+$("btnExamText")?.addEventListener("click", () => {
+  const text = $("examTextInput").value.trim();
+  if (!text) return $("examTextInput").focus();
+  if (addMaterial({ kind: "text", name: text.split("\n")[0].slice(0, 50), text })) $("examTextInput").value = "";
+});
+$("btnExamTopics")?.addEventListener("click", () =>
+  withPlanBusy("מוציאה רשימת פרקים מהחומר…", async (still) => {
+    const { topics } = await window.__ai.call("topics", { material: materialText(planMaterials), name: $("examPlanName").value.trim() });
+    if (!still()) return;
+    const have = new Set(planLearned);
+    const before = cleanChapters($("examPlanChapters").value);
+    const next = cleanChapters([...before, ...topics].join("\n")).filter((c) => !have.has(c));
+    $("examPlanChapters").value = next.join("\n");
+    invalidateExamPreview();
+    showToast(next.length > before.length ? `נוספו ${next.length - before.length} פרקים לרשימה. אפשר לערוך אותם` : "כל הנושאים כבר ברשימה", "i-sparkles");
+  }),
+);
+$("examPlanModal")?.addEventListener("click", (e) => {
+  const del = e.target.closest("[data-mat-del]");
+  if (del) {
+    planMaterials = planMaterials.filter((m) => m.id !== del.dataset.matDel);
+    return renderPlanMaterials();
+  }
+  const read = e.target.closest("[data-mat-read]");
+  if (read && !planBusy) return readLink(read.dataset.matRead);
+  const again = e.target.closest("[data-relearn]");
+  if (again) {
+    const [c] = planLearned.splice(Number(again.dataset.relearn), 1);
+    $("examPlanChapters").value = `${$("examPlanChapters").value.trim()}\n${c}`.trim();
+    renderPlanLearned();
+    invalidateExamPreview();
+  }
+});
+
 function buildExamPlan() {
   const name = $("examPlanName").value.trim().slice(0, 70);
   const dateKey = $("examPlanDate").value;
-  const rawChapters = $("examPlanChapters").value
-    .split(/\r?\n/)
-    .map((x) => x.trim())
-    .filter(Boolean)
-    .slice(0, 200);
-  const rawCountText = $("examPlanCount").value.trim();
-  const rawCount = Number(rawCountText);
-  const validCount = Number.isInteger(rawCount) && rawCount >= 1 && rawCount <= 200;
-  const chapters = rawChapters.length
-    ? rawChapters
-    : validCount
-      ? Array.from({ length: rawCount }, (_, i) => `פרק ${i + 1}`)
-      : [];
-  const noSaturday = $("examNoSaturday").checked;
-  const wantedReviewDays = Number($("examReviewDays").value) || 2;
   const preview = $("examPlanPreview");
   const todayKey = formatDateKey(new Date());
   const error = (message) => {
     preview.innerHTML = `<p class="exam-plan-error">${escapeHtml(message)}</p>`;
     preview.classList.remove("hidden");
     examPlanDraft = null;
-    $("btnSaveExamPlan").disabled = true;
+    preview.scrollIntoView({ block: "nearest" });
     return null;
   };
   if (!name) return error("כתבי שם למבחן.");
   if (!dateKey) return error("בחרי תאריך למבחן.");
   if (dateKey <= todayKey) return error("תאריך המבחן צריך להיות בעתיד.");
-  if (!rawChapters.length && !validCount) {
-    return error("הזיני רשימת פרקים או מספר שלם בין 1 ל-200.");
-  }
-  const examDate = parseDateKey(dateKey);
-  const available = [];
-  for (let day = parseDateKey(todayKey); day < examDate; day = addDaysTo(day, 1)) {
-    if (noSaturday && day.getDay() === 6) continue;
-    available.push(formatDateKey(day));
-  }
-  if (available.length < 2) return error("אין מספיק ימים עד המבחן כדי לשלב לימוד וחזרה. בחרי תאריך מאוחר יותר.");
-  const reviewCount = Math.min(wantedReviewDays, available.length - 1);
-  const studyDates = available.slice(0, -reviewCount);
-  const reviewDates = available.slice(-reviewCount);
-  const slots = Math.min(chapters.length, studyDates.length);
-  const studyPlan = [];
-  for (let i = 0; i < slots; i++) {
-    const start = Math.floor((i * chapters.length) / slots);
-    const end = Math.floor(((i + 1) * chapters.length) / slots);
-    const assigned = chapters.slice(start, end);
-    const dayIndex = slots === 1
-      ? Math.floor((studyDates.length - 1) / 2)
-      : Math.floor((i * (studyDates.length - 1)) / (slots - 1));
-    studyPlan.push({ key: studyDates[dayIndex], chapters: assigned, review: false });
-  }
-  reviewDates.forEach((key, i) => studyPlan.push({ key, chapters: chapters, review: true, reviewIndex: i + 1 }));
-  studyPlan.sort((a, b) => a.key.localeCompare(b.key));
-  const dateLabel = (key) => {
+  const typed = cleanChapters($("examPlanChapters").value).filter((c) => !planLearned.includes(c));
+  const countText = $("examPlanCount").value.trim();
+  const count = Number(countText);
+  if (countText && !(Number.isInteger(count) && count >= 1 && count <= 200)) return error("מספר הפרקים צריך להיות בין 1 ל-200.");
+  const chapters = typed.length ? typed : countText ? Array.from({ length: count }, (_, i) => `פרק ${i + 1}`) : [];
+  if (!chapters.length && !planLearned.length) return error("הזיני רשימת פרקים, או כמה פרקים יש במבחן.");
+  const noSaturday = $("examNoSaturday").checked;
+  const reviewDays = Number($("examReviewDays").value) || 2;
+  const prep = new Set((appData.events || []).filter((e) => e.type === "prep").map((e) => e.date));
+  const { days, error: problem } = splitMaterial({ chapters, from: todayKey, exam: dateKey, noSaturday, reviewDays, prep });
+  if (problem) return error(problem);
+  const all = [...planLearned, ...chapters];
+  const label = (key) => {
     const d = parseDateKey(key);
-    return `${HEBREW_DAYS[d.getDay()]}, ${d.getDate()}.${String(d.getMonth() + 1).padStart(2, "0")}`;
+    return `${HEBREW_DAYS[d.getDay()]}, ${d.getDate()}.${d.getMonth() + 1} · ${formatHebrew(d, { year: false })}`;
   };
-  const cards = studyPlan.map((day) => {
-    const detail = day.review
-      ? `חזרה על כל ${chapters.length} הפרקים`
-      : day.chapters.join(" · ");
-    return `<div class="exam-plan-day ${day.review ? "is-review" : ""}"><b>${dateLabel(day.key)}${day.review ? " · יום חזרה" : ""}</b><span>${escapeHtml(detail)}</span></div>`;
-  }).join("");
-  preview.innerHTML = `<h3>כך תתחלק התוכנית</h3><p>${chapters.length} פרקים · ${studyPlan.filter((x) => !x.review).length} ימי לימוד · ${reviewDates.length} ימי חזרה${noSaturday ? " · ללא שבת" : ""}</p>${cards}<p>המבחן יתווסף אוטומטית לאירועים עם תזכורת 3 ימים מראש.</p>`;
+  const study = days.filter((d) => !d.review);
+  preview.innerHTML = `<h3>כך תתחלק התוכנית</h3>
+    <p>${chapters.length} פרקים ב-${study.length} ימי לימוד, ועוד ${days.length - study.length} ימי חזרה${noSaturday ? ", ללא שבת" : ""}.${planLearned.length ? ` ${planLearned.length} פרקים שכבר למדת לא נספרים.` : ""}${days.some((d) => d.prep && !d.review) ? " ימי הכנה קיבלו יותר חומר." : ""}</p>
+    ${days
+      .map(
+        (d) =>
+          `<div class="exam-plan-day ${d.review ? "is-review" : ""}"><b>${label(d.key)}${d.review ? " · יום חזרה" : d.prep ? " · יום הכנה" : ""}</b><span>${escapeHtml(d.review ? `חזרה על כל ${all.length} הפרקים` : d.chapters.join(" · "))}</span></div>`,
+      )
+      .join("")}`;
   preview.classList.remove("hidden");
-  examPlanDraft = { name, date: dateKey, chapters, studyPlan, noSaturday };
-  $("btnSaveExamPlan").disabled = false;
+  examPlanDraft = { name, date: dateKey, chapters: all, noSaturday, reviewDays, days };
   return examPlanDraft;
 }
-function saveExamPlan() {
-  if (!examPlanDraft) return;
-  const plan = examPlanDraft;
-  const examId = uid();
-  plan.studyPlan.forEach((day) => {
+
+// מפנה את המשימות הפתוחות של התוכנית. משימה שנעשתה חלקית נשארת עם מה שהושלם בה
+function clearOpenPlanTasks(eventId) {
+  planTasks(eventId).forEach(({ rec, task }) => {
+    if (calculateTaskProgress(task) === 100) return;
+    const doneSubs = (task.subtasks || []).filter((x) => x.done);
+    if (doneSubs.length && !task.review) {
+      task.subtasks = doneSubs;
+      task.chapters = doneSubs.map((x) => x.ch || x.title);
+      task.done = true;
+      task.updatedAt = Date.now();
+      syncTaskAwards(task, rec);
+    } else {
+      rec.tasks = rec.tasks.filter((t) => t !== task);
+    }
+    rec.updatedAt = Date.now();
+  });
+}
+/** שומר אירוע מבחן + תוכנית + משימות. משמש גם את הטופס כאן וגם את עוזר הלמידה.
+    days: [{ key, title, chapters, review, subtasks:[{title, ch}] }] */
+function storeStudyPlan({ eventId, name, date, plan, days }) {
+  if (!Array.isArray(appData.events)) appData.events = [];
+  let ev = eventId ? appData.events.find((e) => e.id === eventId) : null;
+  if (!ev) {
+    ev = { id: uid(), title: `מבחן: ${name}`, type: "exam", date, repeat: "none", remind: 3, notes: "" };
+    appData.events.push(ev);
+  } else {
+    if (name !== examName(ev)) ev.title = `${(EVENT_TYPES[ev.type] || EVENT_TYPES.exam).label}: ${name}`;
+    ev.date = date;
+    clearOpenPlanTasks(ev.id);
+  }
+  ev.plan = cleanForFirestore({ ...(ev.plan || {}), ...plan, name });
+  days.forEach((day) => {
     const rec = getDayRecord(day.key);
-    const titles = day.review
-      ? [`חזרה למבחן ${plan.name}: כל ${plan.chapters.length} הפרקים`]
-      : [`לימוד למבחן ${plan.name}: ${day.chapters.join(" · ")}`];
-    titles.forEach((title) => {
-      const prev = rec.tasks[rec.tasks.length - 1];
-      const prevTone = prev ? (Number.isInteger(prev.tone) ? prev.tone : rec.tasks.length - 1) : -1;
-      rec.tasks.push({
-        id: uid(),
-        title: title.slice(0, 120),
-        tone: (prevTone + 1) % TONE_COUNT,
-        category: day.review ? "practice" : "study",
-        done: false,
-        isTopPriority: rec.tasks.length === 0,
-        subtasks: [],
-        examPlanId: examId,
-        updatedAt: Date.now(),
-      });
+    const prev = rec.tasks[rec.tasks.length - 1];
+    const prevTone = prev ? (Number.isInteger(prev.tone) ? prev.tone : rec.tasks.length - 1) : -1;
+    rec.tasks.push({
+      id: uid(),
+      title: day.title.slice(0, 120),
+      tone: (prevTone + 1) % TONE_COUNT,
+      category: day.review ? "practice" : "study",
+      done: false,
+      isTopPriority: rec.tasks.length === 0,
+      subtasks: (day.subtasks || []).map((x) => ({ id: uid(), title: x.title.slice(0, 120), ch: x.ch, done: false })),
+      examPlanId: ev.id,
+      review: Boolean(day.review),
+      chapters: day.chapters,
+      updatedAt: Date.now(),
     });
     rec.updatedAt = Date.now();
   });
-  if (!Array.isArray(appData.events)) appData.events = [];
-  appData.events.push({
-    id: examId,
-    title: `מבחן: ${plan.name}`,
-    type: "exam",
-    date: plan.date,
-    repeat: "none",
-    remind: 3,
-    notes: `תוכנית לימוד שנוצרה במתכנן: ${plan.chapters.length} פרקים, ${plan.studyPlan.filter((x) => x.review).length} ימי חזרה${plan.noSaturday ? ", ללא לימוד בשבת" : ""}.`,
-  });
   persist();
   renderAll();
-  closeExamPlanModal();
   checkEventReminders();
-  showToast("תוכנית הלימוד נשמרה והמבחן נוסף לאירועים", "i-check");
+  return ev;
+}
+function saveExamPlan() {
+  const d = examPlanDraft;
+  if (!d) return;
+  const editing = planEventId;
+  storeStudyPlan({
+    eventId: editing,
+    name: d.name,
+    date: d.date,
+    plan: { chapters: d.chapters, noSaturday: d.noSaturday, reviewDays: d.reviewDays, materials: planMaterials },
+    days: d.days.map((day) => ({
+      key: day.key,
+      review: day.review,
+      chapters: day.chapters,
+      title: day.review ? `חזרה למבחן ${d.name}: כל ${d.chapters.length} הפרקים` : `לימוד למבחן ${d.name}: ${day.chapters.join(" · ")}`,
+      subtasks: day.chapters.length > 1 ? day.chapters.map((c) => ({ title: c, ch: c })) : [],
+    })),
+  });
+  closeExamPlanModal();
+  showToast(editing ? "החומר עודכן והחלוקה חושבה מחדש" : "תוכנית הלימוד נשמרה והמבחן נוסף ללוח", "i-check");
 }
 
-$("btnExamPlan")?.addEventListener("click", openExamPlanModal);
+$("btnExamPlan")?.addEventListener("click", () => openExamPlanModal());
 $("btnCloseExamPlan")?.addEventListener("click", closeExamPlanModal);
 $("btnCancelExamPlan")?.addEventListener("click", closeExamPlanModal);
 $("examPlanModal")?.addEventListener("mousedown", (e) => {
   if (e.target === $("examPlanModal")) closeExamPlanModal();
 });
+$("examPlanPick")?.addEventListener("change", (e) => openExamPlanModal(e.target.value || null));
 $("btnBuildExamPreview")?.addEventListener("click", buildExamPlan);
 $("examPlanForm")?.addEventListener("submit", (e) => {
   e.preventDefault();
+  if (planBusy) return;
   if (!examPlanDraft) buildExamPlan();
   if (examPlanDraft) saveExamPlan();
 });
 ["examPlanName", "examPlanDate", "examPlanChapters", "examPlanCount", "examNoSaturday", "examReviewDays"].forEach((id) => {
   $(id)?.addEventListener("input", invalidateExamPreview);
   $(id)?.addEventListener("change", invalidateExamPreview);
+});
+$("btnEventPlan")?.addEventListener("click", () => {
+  const id = editingEventId;
+  closeEventModal();
+  openExamPlanModal(id);
 });
 
 function openEventModal(id = null, presetKey = null) {
@@ -2970,7 +3439,8 @@ function openEventModal(id = null, presetKey = null) {
     .join("");
   $("eventType").value = ev?.type || "exam";
   $("eventDate").value = ev?.date || presetKey || formatDateKey(selectedDate);
-  $("eventRepeat").checked = ev ? ev.repeat === "yearly" : false;
+  syncDualDate("eventDate");
+  $("eventRepeat").value = ["yearly", "hebrew"].includes(ev?.repeat) ? ev.repeat : "none";
   $("eventRemind").innerHTML = REMIND_OPTIONS.map(
     ([v, l]) => `<option value="${v}">${l}</option>`,
   ).join("");
@@ -2978,6 +3448,7 @@ function openEventModal(id = null, presetKey = null) {
   $("eventNotes").value = ev?.notes || "";
   $("btnDeleteEvent").classList.toggle("hidden", !ev);
   $("btnEventGoogle").classList.toggle("hidden", !ev);
+  $("btnEventPlan").classList.toggle("hidden", !isExam(ev));
   $("eventModal").classList.remove("hidden");
   setTimeout(() => $("eventTitle").focus(), 50);
 }
@@ -2988,10 +3459,15 @@ function closeEventModal() {
 
 $("eventType").addEventListener("change", () => {
   if (!editingEventId && $("eventType").value === "birthday") {
-    $("eventRepeat").checked = true;
+    $("eventRepeat").value = dualMode("eventDate") === "heb" ? "hebrew" : "yearly";
   }
 });
-$("btnAddEvent")?.addEventListener("click", () => openEventModal());
+$("btnAddEvent")?.addEventListener("click", () => {
+  // ברירת המחדל: היום, אם הוא בתוך התקופה שמוצגת בלוח. אחרת היום הראשון בה
+  const sys = calSystem();
+  const p = calMode === "month" ? monthOf(calAnchor, sys) : yearOf(calAnchor, sys).months[0];
+  openDaySheet(formatDateKey(todayInView() ? new Date() : p.first));
+});
 $("btnAddEventDaily")?.addEventListener("click", () =>
   openEventModal(null, formatDateKey(selectedDate)),
 );
@@ -3016,7 +3492,7 @@ $("eventForm").addEventListener("submit", (e) => {
     title,
     type: $("eventType").value,
     date,
-    repeat: $("eventRepeat").checked ? "yearly" : "none",
+    repeat: $("eventRepeat").value,
     remind: Number($("eventRemind").value) || 0,
     notes: $("eventNotes").value.trim().slice(0, 140),
   };
@@ -3043,12 +3519,23 @@ $("btnEventGoogle")?.addEventListener("click", () => {
   window.open(googleCalendarUrl(ev), "_blank", "noopener,noreferrer");
 });
 
-$("btnDeleteEvent").addEventListener("click", () => {
-  if (!editingEventId || !confirm("למחוק את האירוע?")) return;
-  appData.events = appData.events.filter((ev) => ev.id !== editingEventId);
+function deleteEvent(id) {
+  const ev = (appData.events || []).find((x) => x.id === id);
+  if (!ev) return false;
+  const open = planTasks(id).filter(({ task }) => calculateTaskProgress(task) < 100);
+  const ask = `למחוק את "${ev.title}"${ev.repeat && ev.repeat !== "none" ? " מכל השנים" : ""}?${open.length ? ` גם ${open.length} משימות הלימוד שעוד לא הושלמו יימחקו.` : ""}`;
+  if (!confirm(ask)) return false;
+  open.forEach(({ rec, task }) => {
+    rec.tasks = rec.tasks.filter((t) => t !== task);
+    rec.updatedAt = Date.now();
+  });
+  appData.events = appData.events.filter((x) => x.id !== id);
   persist();
-  closeEventModal();
   renderAll();
+  return true;
+}
+$("btnDeleteEvent").addEventListener("click", () => {
+  if (editingEventId && deleteEvent(editingEventId)) closeEventModal();
 });
 
 /* תזכורות: מופיעות כשהאפליקציה פתוחה (הודעה בתוך האפליקציה + התראת דפדפן אם אושרה) */
@@ -3100,43 +3587,172 @@ document.addEventListener("visibilitychange", () => {
 });
 setTimeout(checkEventReminders, 3000);
 
-function renderYearlyView() {
-  $("yearTitle").textContent = selectedYear;
-  const now = new Date();
-  const todayKey = formatDateKey(now);
-
-  $("monthsGrid").innerHTML = HEBREW_MONTHS.map((monthName, monthIdx) => {
-    const firstDay = new Date(selectedYear, monthIdx, 1).getDay();
-    const daysInMonth = new Date(selectedYear, monthIdx + 1, 0).getDate();
-    let cells = ["א", "ב", "ג", "ד", "ה", "ו", "ש"]
-      .map((w) => `<div class="weekday-label">${w}</div>`)
-      .join("");
-    for (let i = 0; i < firstDay; i++) cells += `<div></div>`;
-    for (let day = 1; day <= daysInMonth; day++) {
-      const key = formatDateKey(new Date(selectedYear, monthIdx, day));
-      const tasks = appData.days[key]?.tasks || [];
-      let cls = "";
-      let dot = '<span class="day-dot"></span>';
-      if (tasks.length) {
-        const allDone = tasks.every((t) => calculateTaskProgress(t) === 100);
-        cls = allDone ? "has-done" : "has-active";
-        dot = `<span class="day-dot ${allDone ? "dot-done" : "dot-active"}"></span>`;
-      }
-      const evs = eventsOnDay(key);
-      const evAttr = evs.length
-        ? ` style="--ev:${EVENT_TYPES[evs[0].type]?.color || "#b9d8f5"}" title="${escapeHtml(evs.map((e) => e.title).join(" · "))}"`
-        : "";
-      cells += `<button class="day-cell ${cls} ${evs.length ? "has-event" : ""} ${key === todayKey ? "today" : ""}" data-date="${key}"${evAttr}><span>${day}</span>${dot}</button>`;
-    }
-    const isCurrent =
-      selectedYear === now.getFullYear() && monthIdx === now.getMonth();
-    return `
-      <div class="month-card ${isCurrent ? "current" : ""}" style="animation-delay:${monthIdx * 0.03}s">
-        <div class="month-name">${monthName}</div>
-        <div class="days-grid">${cells}</div>
-      </div>`;
-  }).join("");
+/* ==================== לוח שנה: שנה / חודש, לועזי / עברי ==================== */
+function calendarDayInfo(key) {
+  const tasks = appData.days[key]?.tasks || [];
+  return {
+    marks: eventsOnDay(key)
+      .map((ev) => ({ ...(EVENT_TYPES[ev.type] || EVENT_TYPES.other), title: ev.title }))
+      .sort((a, b) => Number(Boolean(b.strong)) - Number(Boolean(a.strong))),
+    tasks: tasks.length,
+    done: tasks.filter((t) => calculateTaskProgress(t) === 100).length,
+  };
 }
+let lastCalHtml = "";
+function renderYearlyView() {
+  if (currentView !== "yearly") return; // נבנה מחדש בכל כניסה ללוח
+  const sys = calSystem();
+  const period = calMode === "month" ? monthOf(calAnchor, sys) : yearOf(calAnchor, sys);
+  $("yearTitle").textContent = calMode === "month" ? period.full : period.title;
+  $("yearSub").textContent = period.other;
+  const unit = calMode === "month" ? "חודש" : "שנה";
+  $("btnPrevYear").title = `${unit} ${calMode === "month" ? "קודם" : "קודמת"}`;
+  $("btnNextYear").title = `${unit} ${calMode === "month" ? "הבא" : "הבאה"}`;
+  [$("btnPrevYear"), $("btnNextYear")].forEach((b) => b.setAttribute("aria-label", b.title));
+  document.querySelectorAll("#yearlyView [data-cal-mode], #yearlyView [data-cal-sys]").forEach((b) => {
+    const on = b.dataset.calMode ? b.dataset.calMode === calMode : b.dataset.calSys === sys;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-checked", String(on));
+  });
+  const ctx = {
+    sys,
+    info: calendarDayInfo,
+    todayKey: formatDateKey(new Date()),
+    visitedKey: formatDateKey(selectedDate),
+  };
+  const html = calMode === "month" ? monthHtml(calAnchor, ctx) : yearHtml(calAnchor, ctx);
+  const box = $("monthsGrid");
+  box.classList.toggle("is-month", calMode === "month");
+  if (html !== lastCalHtml || !box.childElementCount) {
+    lastCalHtml = html;
+    box.innerHTML = html;
+  }
+}
+if ($("calLegend")) {
+  $("calLegend").innerHTML =
+    LEGEND.map(([c, l]) => `<span><i class="dot" style="background:${c}"></i>${l}</span>`).join("") +
+    '<span><i class="legend-bar"></i>יש משימות</span><span><i class="legend-bar is-done"></i>הושלמו</span>';
+}
+
+/* ---------- חלונית יום: מה יש ביום הזה, הוספה מהירה, ומעבר למשימות ---------- */
+const QUICK_TYPES = ["reminder", "exam", "mock", "submit", "prep", "off", "other"];
+const QUICK_HINT = {
+  reminder: "תזכורת קצרה, למשל: להביא מחשבון",
+  exam: "באיזה מקצוע?",
+  mock: "מגן באיזה מקצוע?",
+  submit: "מה מגישים?",
+  prep: "הכנה למה? (לא חובה)",
+  off: "סיבה (לא חובה)",
+  other: "מה קורה ביום הזה?",
+};
+let sheetKey = null;
+let sheetType = "reminder";
+function renderDaySheet() {
+  if (!sheetKey) return;
+  const date = parseDateKey(sheetKey);
+  $("daySheetTitle").textContent = `יום ${HEBREW_DAYS[date.getDay()]}`;
+  $("daySheetDates").textContent = bothDates(date);
+  const evs = eventsOnDay(sheetKey);
+  $("daySheetList").innerHTML = evs.length
+    ? evs
+        .map((ev) => {
+          const t = EVENT_TYPES[ev.type] || EVENT_TYPES.other;
+          return `<li class="sheet-ev" style="--ev:${t.color}"><i></i>
+            <button type="button" class="sheet-ev-main" data-event-id="${escapeHtml(ev.id)}" title="עריכה"><b>${escapeHtml(ev.title)}</b>${ev.title === t.label ? "" : `<small>${t.label}</small>`}</button>
+            <button type="button" class="icon-btn danger" data-sheet-del="${escapeHtml(ev.id)}" title="מחיקה" aria-label="מחיקת ${escapeHtml(ev.title)}">${icon("i-trash")}</button></li>`;
+        })
+        .join("")
+    : '<li class="subtitle">עוד לא סומן כלום ביום הזה.</li>';
+  $("daySheetTypes").innerHTML = QUICK_TYPES.map((k) => {
+    const t = EVENT_TYPES[k];
+    return `<button type="button" role="radio" class="type-chip ${k === sheetType ? "active" : ""}" aria-checked="${k === sheetType}" data-sheet-type="${k}" style="--ev:${t.color}"><i></i>${t.label}</button>`;
+  }).join("");
+  $("daySheetText").placeholder = QUICK_HINT[sheetType];
+  const { tasks, done } = calendarDayInfo(sheetKey);
+  $("btnSheetGo").textContent = tasks ? `למשימות של היום הזה (${done}/${tasks})` : "למשימות של היום הזה";
+}
+function openDaySheet(key) {
+  sheetKey = key;
+  sheetType = "reminder";
+  $("daySheetText").value = "";
+  renderDaySheet();
+  $("daySheet").classList.remove("hidden");
+  $("btnCloseSheet").focus({ preventScroll: true });
+}
+function closeDaySheet() {
+  sheetKey = null;
+  $("daySheet").classList.add("hidden");
+}
+function goToDay(key, fromCalendar = false) {
+  if (fromCalendar) {
+    calScroll = window.scrollY;
+    cameFromCalendar = true;
+  }
+  selectedDate = parseDateKey(key);
+  activeFilter = "all";
+  switchView("daily");
+  renderDailyView();
+  renderEvents();
+}
+$("daySheetTypes")?.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-sheet-type]");
+  if (!b) return;
+  sheetType = b.dataset.sheetType;
+  renderDaySheet();
+  $("daySheetText").focus();
+});
+$("daySheetForm")?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!sheetKey) return;
+  const text = $("daySheetText").value.trim().slice(0, 80);
+  const label = EVENT_TYPES[sheetType].label;
+  // יום הכנה וחופש לא צריכים טקסט. לשאר חייבים לדעת במה מדובר
+  if (!text && !["prep", "off"].includes(sheetType)) return $("daySheetText").focus();
+  const named = { exam: `מבחן: ${text}`, mock: `מגן: ${text}`, submit: `הגשה: ${text}`, prep: text ? `${label}: ${text}` : label, off: text ? `${label}: ${text}` : label };
+  appData.events.push({
+    id: uid(),
+    title: (named[sheetType] || text).slice(0, 80),
+    type: sheetType,
+    date: sheetKey,
+    repeat: "none",
+    remind: ["exam", "mock", "submit"].includes(sheetType) ? 3 : 0,
+    notes: "",
+  });
+  $("daySheetText").value = "";
+  persist();
+  renderAll();
+  checkEventReminders();
+});
+$("daySheetList")?.addEventListener("click", (e) => {
+  const del = e.target.closest("[data-sheet-del]");
+  if (del) {
+    deleteEvent(del.dataset.sheetDel);
+    return;
+  }
+  const ev = e.target.closest("[data-event-id]");
+  if (ev) {
+    closeDaySheet();
+    openEventModal(ev.dataset.eventId);
+  }
+});
+$("btnSheetGo")?.addEventListener("click", () => {
+  const key = sheetKey;
+  closeDaySheet();
+  goToDay(key, true);
+});
+$("btnSheetFull")?.addEventListener("click", () => {
+  const key = sheetKey;
+  const type = sheetType;
+  const text = $("daySheetText").value.trim();
+  closeDaySheet();
+  openEventModal(null, key);
+  $("eventType").value = type;
+  $("eventTitle").value = text;
+});
+$("btnCloseSheet")?.addEventListener("click", closeDaySheet);
+$("daySheet")?.addEventListener("mousedown", (e) => {
+  if (e.target === $("daySheet")) closeDaySheet();
+});
 
 /* ==================== סיכום שבועי ==================== */
 function startOfWeek(date) {
@@ -3382,28 +3998,52 @@ function renderTunnelView() {
 
 function renderParkingLot() {
   const list = $("parkingList");
-  if (!appData.parkingLot.length) {
-    list.innerHTML = `<li class="subtitle">אין מחשבות ממתינות כרגע.</li>`;
+  const items = appData.parkingLot;
+  $("parkingCount").textContent = items.length ? (items.length === 1 ? "מחשבה אחת מחכה" : `${items.length} מחשבות מחכות`) : "";
+  if (!items.length) {
+    list.innerHTML = `<li class="parking-empty">${icon("i-parking")}<span>הראש פנוי. כשתקפוץ מחשבה, רשמי אותה כאן והיא תחכה לך.</span></li>`;
     return;
   }
-  list.innerHTML = appData.parkingLot
+  const isToday = formatDateKey(selectedDate) === formatDateKey(new Date());
+  list.innerHTML = items
     .map(
       (item) => `
-      <li class="parking-item" draggable="true" data-drag-park="${item.id}" title="אפשר לגרור למשימה כדי להפוך לצעד קטן שלה">
-        <span>${escapeHtml(item.text)}</span>
+      <li class="parking-item" draggable="true" data-drag-park="${item.id}">
+        <div class="parking-text">
+          <p>${escapeHtml(item.text)}</p>
+          <button class="icon-btn danger" data-action="delete-parking" data-id="${item.id}" title="מחיקה" aria-label="מחיקת המחשבה">${icon("i-x")}</button>
+        </div>
         <div class="parking-item-actions">
-          <button class="btn btn-sm btn-ghost" data-action="park-to-sub" data-id="${item.id}" title="הוספה כצעד קטן במשימה">${icon("i-plus")} לצעד קטן</button>
-          <button class="btn btn-sm btn-ghost" data-action="promote-parking" data-id="${item.id}" title="העברה למשימות היום">${icon("i-plus")} להיום</button>
-          <button class="icon-btn danger" data-action="delete-parking" data-id="${item.id}">${icon("i-x")}</button>
+          <button class="park-btn" data-action="promote-parking" data-id="${item.id}">${icon("i-check")} ${isToday ? "למשימות היום" : "למשימות היום שבחרת"}</button>
+          <button class="park-btn" data-action="park-to-sub" data-id="${item.id}">${icon("i-plus")} לצעד קטן</button>
         </div>
       </li>`,
     )
     .join("");
 }
 
-/* ==================== ניווט ==================== */
-function switchView(view) {
+/* ==================== ניווט ====================
+   כל מעבר מסך נרשם בהיסטוריה, כך שכפתור "חזרה" של הטלפון או הדפדפן חוזר למסך הקודם
+   ולא סוגר את האפליקציה. */
+const navState = () => ({ sp: 1, view: currentView, day: formatDateKey(selectedDate), mode: calMode, anchor: formatDateKey(calAnchor), scroll: calScroll, cal: cameFromCalendar });
+window.addEventListener("popstate", (e) => {
+  const st = e.state;
+  if (!st?.sp) return;
+  closeDaySheet();
+  selectedDate = parseDateKey(st.day);
+  calMode = st.mode;
+  calAnchor = parseDateKey(st.anchor);
+  cameFromCalendar = st.cal;
+  switchView(st.view, { push: false, scroll: st.view === "yearly" ? calScroll : 0 });
+  renderDailyView();
+  renderEvents();
+});
+function switchView(view, { push = true, scroll = 0 } = {}) {
+  const moved = view !== currentView;
+  if (moved && push) history.replaceState(navState(), "");
   currentView = view;
+  if (view !== "daily") cameFromCalendar = false;
+  if (moved && push) history.pushState(navState(), "");
   $("dailyView").classList.toggle("hidden", view !== "daily");
   $("yearlyView").classList.toggle("hidden", view !== "yearly");
   $("weeklyView").classList.toggle("hidden", view !== "weekly");
@@ -3420,16 +4060,39 @@ function switchView(view) {
   if (view === "teams") window.dispatchEvent(new Event("sp-view-teams"));
   if (view === "forum") window.dispatchEvent(new Event("sp-view-forum"));
   if (view === "cards") window.dispatchEvent(new Event("sp-view-cards"));
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.dispatchEvent(new CustomEvent("sp-view", { detail: view }));
+  window.scrollTo({ top: scroll, behavior: scroll ? "auto" : "smooth" });
 }
 
-$("btnViewDaily").addEventListener("click", () => switchView("daily"));
+// "היום שלי" בתפריט מביא תמיד להיום, גם אם קודם צפו ביום אחר
+$("btnViewDaily").addEventListener("click", () => {
+  cameFromCalendar = false;
+  goToDay(formatDateKey(new Date()));
+});
+$("btnBackToCal").addEventListener("click", () => switchView("yearly", { scroll: calScroll }));
+/* ---------- טלפון וטאבלט: סרגל תחתון קצר, וכל השאר בתפריט "עוד" ---------- */
+const setMore = (open) => {
+  $("sidebar").classList.toggle("more-open", open);
+  $("btnNavMore").setAttribute("aria-expanded", String(open));
+};
+$("btnNavMore")?.addEventListener("click", () => setMore(!$("sidebar").classList.contains("more-open")));
+document.addEventListener("click", (e) => {
+  if (!$("sidebar").classList.contains("more-open")) return;
+  if (e.target.closest("#btnNavMore")) return;
+  if (!e.target.closest("#sidebar") || e.target.closest(".nav-item")) setMore(false);
+});
+window.addEventListener("sp-view", (e) => {
+  const hidden = document.querySelector(`.nav-item[data-view="${e.detail}"]`)?.classList.contains("in-more");
+  $("btnNavMore")?.classList.toggle("active", Boolean(hidden));
+});
+
 $("btnViewTeams")?.addEventListener("click", () => switchView("teams"));
 $("btnViewForum")?.addEventListener("click", () => switchView("forum"));
 $("btnViewCards")?.addEventListener("click", () => switchView("cards"));
 $("btnViewYearly").addEventListener("click", () => {
-  selectedYear = selectedDate.getFullYear();
+  calAnchor = new Date();
   switchView("yearly");
+  scrollToCurrentMonth();
 });
 $("btnViewWeekly").addEventListener("click", () => {
   selectedWeekStart = startOfWeek(selectedDate);
@@ -3450,11 +4113,8 @@ $("btnThisWeek").addEventListener("click", () => {
 $("weekMap").addEventListener("click", (e) => {
   const cell = e.target.closest(".wm-day");
   if (!cell) return;
-  const [y, m, d] = cell.dataset.date.split("-").map(Number);
-  selectedDate = new Date(y, m - 1, d);
-  activeFilter = "all";
-  switchView("daily");
-  renderDailyView();
+  cameFromCalendar = false;
+  goToDay(cell.dataset.date);
 });
 $("btnViewRewards").addEventListener("click", () => switchView("rewards"));
 $("pointsMini").addEventListener("click", () => switchView("rewards"));
@@ -3463,32 +4123,64 @@ $("nextRewardCard").addEventListener("click", () => switchView("rewards"));
 $("btnPrevDay").addEventListener("click", () => {
   selectedDate.setDate(selectedDate.getDate() - 1);
   renderDailyView();
+  renderEvents();
 });
 $("btnNextDay").addEventListener("click", () => {
   selectedDate.setDate(selectedDate.getDate() + 1);
   renderDailyView();
+  renderEvents();
 });
 $("btnGoToday").addEventListener("click", () => {
   selectedDate = new Date();
   renderDailyView();
+  renderEvents();
 });
-$("btnPrevYear").addEventListener("click", () => {
-  selectedYear -= 1;
+// בכניסה ללוח השנתי קופצים לחודש הנוכחי ולא לתחילת השנה
+function scrollToCurrentMonth() {
+  if (calMode !== "year") return;
+  const card = document.querySelector("#monthsGrid .month-card.current");
+  if (card && card.offsetTop > window.innerHeight * 0.6) card.scrollIntoView({ block: "center" });
+}
+function todayInView() {
+  const sys = calSystem();
+  const span = calMode === "month" ? monthOf : yearOf;
+  const id = (p) => p.full || p.title;
+  return id(span(new Date(), sys)) === id(span(calAnchor, sys));
+}
+const shiftCalendar = (n) => {
+  calAnchor = shiftAnchor(calAnchor, calMode, calSystem(), n);
+  renderYearlyView();
+};
+$("btnPrevYear").addEventListener("click", () => shiftCalendar(-1));
+$("btnNextYear").addEventListener("click", () => shiftCalendar(1));
+$("btnCalToday").addEventListener("click", () => {
+  calAnchor = new Date();
+  renderYearlyView();
+  scrollToCurrentMonth();
+});
+document.querySelector("#yearlyView .cal-bar")?.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-cal-mode], [data-cal-sys]");
+  if (!b) return;
+  if (todayInView()) calAnchor = new Date(); // שהמעבר ישאיר אותנו על התקופה הנוכחית
+  if (b.dataset.calMode) calMode = b.dataset.calMode;
+  else {
+    setCalSystem(b.dataset.calSys);
+    renderDailyView();
+    renderEvents();
+  }
   renderYearlyView();
 });
-$("btnNextYear").addEventListener("click", () => {
-  selectedYear += 1;
-  renderYearlyView();
-});
-
 $("monthsGrid").addEventListener("click", (e) => {
+  const open = e.target.closest("[data-open-month]");
+  if (open) {
+    calMode = "month";
+    calAnchor = parseDateKey(open.dataset.openMonth);
+    renderYearlyView();
+    window.scrollTo({ top: 0 });
+    return;
+  }
   const cell = e.target.closest(".day-cell");
-  if (!cell) return;
-  const [y, m, d] = cell.dataset.date.split("-").map(Number);
-  selectedDate = new Date(y, m - 1, d);
-  activeFilter = "all";
-  switchView("daily");
-  renderDailyView();
+  if (cell) openDaySheet(cell.dataset.date);
 });
 
 ["btnToggleTheme", "btnToggleThemeTop"].forEach((id) =>
@@ -3506,7 +4198,9 @@ window.addEventListener("sp-prefs-changed", () => {
 
 $("btnToggleParking").addEventListener("click", () => {
   if (inboxDrawerOpen()) closeInbox();
-  $("parkingDrawer").classList.toggle("hidden");
+  const open = !$("parkingDrawer").classList.toggle("hidden");
+  // במחשב אפשר להתחיל לכתוב מיד. בטלפון המקלדת הייתה מסתירה את הרשימה
+  if (open && matchMedia("(hover: hover)").matches) $("parkingInput").focus();
 });
 $("btnCloseParking").addEventListener("click", () =>
   $("parkingDrawer").classList.add("hidden"),
@@ -3770,6 +4464,14 @@ document.addEventListener("click", (e) => {
   const action = target.dataset.action;
   const dayRecord = getDayRecord(formatDateKey(selectedDate));
 
+  if (action === "open-forum") {
+    switchView("forum");
+    return;
+  }
+  if (action === "edit-plan") {
+    openExamPlanModal(target.dataset.id);
+    return;
+  }
   if (action === "star") {
     const id = target.dataset.id;
     dayRecord.tasks.forEach((t) => {
@@ -3795,6 +4497,7 @@ document.addEventListener("click", (e) => {
     const card = target.closest(".task-card");
     const id = target.dataset.id;
     const finish = () => {
+      forgetHw(dayRecord.tasks.find((t) => t.id === id));
       dayRecord.tasks = dayRecord.tasks.filter((t) => t.id !== id);
       dayRecord.updatedAt = Date.now();
       persist();
@@ -3928,6 +4631,9 @@ $("addRewardForm").addEventListener("submit", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   closeEditTaskModal();
+  closeDaySheet();
+  closeEventModal();
+  closeExamPlanModal();
   $("settingsModal").classList.add("hidden");
   $("parkingDrawer").classList.add("hidden");
   if (inboxDrawerOpen()) closeInbox();
@@ -3936,6 +4642,8 @@ document.addEventListener("keydown", (e) => {
 
 /* ==================== אתחול ==================== */
 initAuthGuardUI();
+initDualDate($("eventDate"));
+initDualDate($("examPlanDate"));
 loadData();
 
 (function welcomeBack() {
@@ -3965,6 +4673,17 @@ renderAll();
 // גישה לקריאה בלבד עבור מודול הקבוצות (teams.js)
 window.__sp = {
   getData: () => appData,
+  homework: {
+    ready: (userId) => dataReadyFor === userId,
+    sync: syncHomework,
+    state: (id) => (findHwTask(id) ? "in" : appData.hwDismissed.includes(id) ? "removed" : "none"),
+    add: (teamId, className, h, userId) => {
+      appData.hwDismissed = appData.hwDismissed.filter((x) => x !== h.id);
+      if (!findHwTask(h.id)) addHwTask(teamId, className, h, (h.doneBy || []).includes(userId));
+      persist();
+      renderAll();
+    },
+  },
   calcStreak,
   calculateTaskProgress,
   formatDateKey,
@@ -4013,6 +4732,16 @@ window.__sp = {
       });
       rec.updatedAt = Date.now();
     },
+    storeStudyPlan,
+    planProgress: (id) => {
+      const ev = (appData.events || []).find((e) => e.id === id);
+      return ev ? planProgress(ev) : { learned: [], remaining: [] };
+    },
+    // החומר שצורף למבחן, כטקסט אחד
+    examMaterial: (id) => materialText((appData.events || []).find((e) => e.id === id)?.plan?.materials),
+    examName,
+    isExam,
+    openPlan: openExamPlanModal,
     addEvent: (ev) => {
       if (!Array.isArray(appData.events)) appData.events = [];
       appData.events.push({ id: uid(), repeat: "none", remind: 1, notes: "", ...ev });
@@ -4057,6 +4786,7 @@ window.__sp = {
         steps: (t.subtasks || []).length,
         stepsDone: (t.subtasks || []).filter((s) => s.done).length,
         subtasks: (t.subtasks || []).map((s) => s.title),
+        examPlanId: t.examPlanId || "",
       })),
     selectedKey: () => formatDateKey(selectedDate),
     commit: () => {
@@ -4131,6 +4861,7 @@ window.__sp = {
         (t.subtasks || []).some((s) => s.done || s.awarded)
       )
         return false;
+      forgetHw(t);
       rec.tasks = rec.tasks.filter((x) => x.id !== id);
       rec.updatedAt = Date.now();
       persist();

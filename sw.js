@@ -1,10 +1,13 @@
-const CACHE_NAME = "study-planner-v31-2026-12";
+const CACHE_NAME = "study-planner-v32-2026-12";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
   "./style.css",
   "./firebase-config.js",
   "./prefs.js",
+  "./hebdate.js",
+  "./calendar.js",
+  "./examplan.js",
   "./notify.js",
   "./renderer.js",
   "./settings.js",

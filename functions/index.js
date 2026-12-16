@@ -63,9 +63,27 @@ function addDaysKey(key, n) {
   const t = new Date(Date.UTC(y, m - 1, d + n));
   return t.toISOString().slice(0, 10);
 }
+// תאריך עברי של YYYY-MM-DD, דרך הלוח המובנה של Node
+const hebFmt = new Intl.DateTimeFormat("en-u-ca-hebrew", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+function hebParts(key) {
+  const p = Object.fromEntries(hebFmt.formatToParts(new Date(`${key}T12:00:00Z`)).map((x) => [x.type, x.value]));
+  return { d: Number(p.day), m: p.month, leap: (7 * Number(p.year) + 1) % 19 < 7 };
+}
+// אותם כללים כמו anniversary ב-hebdate.js
+function occursHebrew(date, key) {
+  const a = hebParts(date);
+  const b = hebParts(key);
+  let m = a.m;
+  if (/^Adar/.test(m)) m = !b.leap ? "Adar" : !a.leap ? "Adar II" : m;
+  if (a.d === b.d && m === b.m) return true;
+  if (a.d !== 30 || b.d !== 1) return false; // ל׳ בחודש חסר: חל בא׳ בחודש הבא
+  const y = hebParts(addDaysKey(key, -1));
+  return y.d === 29 && y.m === m;
+}
 function occursOn(ev, key) {
   if (!ev || !ev.date) return false;
   if (ev.date === key) return true;
+  if (ev.repeat === "hebrew") return key > ev.date && occursHebrew(ev.date, key);
   if (ev.repeat !== "yearly") return false;
   return ev.date.slice(5) === key.slice(5) && key > ev.date;
 }
@@ -103,6 +121,8 @@ exports.onInboxItem = onDocumentCreated("users/{uid}/inbox/{itemId}", async (eve
       body: `${amt > 0 ? "+" : ""}${amt} נקודות${d.reason ? ` · ${d.reason}` : ""}`,
       tag: "inbox",
     });
+  } else if (d.type === "badge") {
+    await sendToUser(uid, "inbox", { title: "אייקון חדש לפרופיל", body: `${d.icon || "⭐"} ${d.text || ""}`.trim(), tag: "inbox" });
   } else if (d.type === "message") {
     await sendToUser(uid, "inbox", { title: "הודעה אישית מהניהול", body: plainTextForNotification(d.text || ""), tag: "inbox" });
   }

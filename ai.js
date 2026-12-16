@@ -123,7 +123,10 @@ function setTab(id) {
   });
   const body = $("aiBody");
   if (id === "plan") body.innerHTML = planIntro();
-  if (id === "exam") body.innerHTML = examForm();
+  if (id === "exam") {
+    body.innerHTML = examForm();
+    fillExam();
+  }
   if (id === "ask") renderAsk();
   if (id === "cards") body.innerHTML = cardsForm();
   body.querySelector("textarea, button")?.focus();
@@ -217,8 +220,33 @@ const LEVELS = { high: "מוקד", medium: "בינוני", low: "קל" };
 function upcomingExams() {
   const today = keyOf(new Date());
   return (sp().getData().events || [])
-    .filter((e) => (e.type === "exam" || e.type === "final") && e.date && e.date > today)
+    .filter((e) => sp().planner.isExam(e) && e.date && e.date > today)
     .sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+/* ---------- חומר שצורף למבחן (תכנון מבחן ← על מה החומר?) ---------- */
+const examsWithMaterial = () => (sp().getData().events || []).filter((e) => sp().planner.isExam(e) && sp().planner.examMaterial(e.id));
+function materialPicker(target) {
+  const exams = examsWithMaterial();
+  if (!exams.length) return "";
+  return `<div class="ai-mat-pick"><span class="subtitle">חומר שצירפת:</span>
+    ${exams.map((e) => `<button type="button" class="ai-chip" data-ai-mat="${esc(e.id)}" data-target="${target}">${esc(sp().planner.examName(e))}</button>`).join("")}</div>`;
+}
+// ממלא את הנושאים שנשארו ללמוד ומציין אם יש חומר מצורף
+function fillExam() {
+  const ev = upcomingExams()[Number($("aiExamPick")?.value)];
+  const info = $("aiExamInfo");
+  if (!info) return;
+  info.textContent = "";
+  if (!ev) return;
+  const { learned, remaining } = sp().planner.planProgress(ev.id);
+  const box = $("aiExamTopics");
+  if (!box.value.trim() || box.dataset.auto === "1") {
+    box.value = remaining.join("\n").slice(0, 6000);
+    box.dataset.auto = "1";
+  }
+  const n = sp().planner.examMaterial(ev.id).length;
+  info.textContent = [learned.length ? `${learned.length} נושאים שכבר למדת לא ברשימה.` : "", n ? "העוזר ישתמש גם בחומר שצירפת למבחן הזה." : ""].filter(Boolean).join(" ");
 }
 
 function examForm() {
@@ -236,6 +264,7 @@ function examForm() {
       <input type="text" id="aiExamName" class="event-field" maxlength="80" placeholder="שם המבחן" aria-label="שם המבחן" />
       <input type="date" id="aiExamDate" class="event-field" min="${keyOf(new Date(Date.now() + 86400000))}" aria-label="תאריך המבחן" />
     </div>
+    <p class="subtitle" id="aiExamInfo"></p>
     <label class="ai-label" for="aiExamTopics">רשימת הנושאים ללמידה</label>
     <textarea id="aiExamTopics" class="feedback-box" rows="7" maxlength="6000" placeholder="הדביקי כאן את הנושאים או הפרקים, אחד בכל שורה (אפשר גם להעתיק מהמורה)"></textarea>
     <label class="ai-label" for="aiExamFile">או לטעון קובץ טקסט (txt)</label>
@@ -259,12 +288,15 @@ async function runExam() {
   const pick = $("aiExamPick").value;
   let name;
   let date;
+  let eventId = null;
   if (pick === "other") {
     name = $("aiExamName").value.trim();
     date = $("aiExamDate").value;
   } else {
-    name = exams[Number(pick)]?.title || "";
-    date = exams[Number(pick)]?.date || "";
+    const ev = exams[Number(pick)];
+    name = ev ? sp().planner.examName(ev) : "";
+    date = ev?.date || "";
+    eventId = ev?.id || null;
   }
   const topics = $("aiExamTopics").value.trim();
   const perDay = Math.max(15, Math.min(480, Number($("aiExamMin").value) || 60));
@@ -281,8 +313,8 @@ async function runExam() {
   if (!days.length) return (out.innerHTML = errorBox("אין ימי לימוד עד המבחן. בחרי תאריך מאוחר יותר או בטלי את \"בלי שבת\"."));
   out.innerHTML = loading("בונה תוכנית לימוד, זה לוקח כחצי דקה…");
   try {
-    const r = await call("exam_plan", { examName: name, examDate: date, topics, days, notes: $("aiExamNotes").value.trim() });
-    examDraft = { name, date, plan: r.days };
+    const r = await call("exam_plan", { examName: name, examDate: date, topics, days, notes: $("aiExamNotes").value.trim(), material: eventId ? sp().planner.examMaterial(eventId) : "" });
+    examDraft = { name, date, plan: r.days, eventId, noSat, topics };
     out.innerHTML = `<div class="ai-card ai-result">
       <h3 tabindex="-1">התוכנית למבחן ${esc(name)}</h3>
       ${r.summary ? `<p class="ai-note" dir="auto">${esc(r.summary)}</p>` : ""}
@@ -314,18 +346,23 @@ async function runExam() {
 
 function saveExam() {
   if (!examDraft) return;
-  const { name, plan } = examDraft;
-  plan.forEach((d) => {
-    const total = d.sessions.reduce((n, s) => n + s.minutes, 0);
-    const title = `${d.review ? "חזרה" : "לימוד"} למבחן ${name} (${total} דק׳)`;
-    sp().planner.addTask(
-      d.date,
-      title,
-      "study",
-      d.sessions.map((s) => `${s.minutes} דק׳ · ${s.topic}${s.how ? `: ${s.how}` : ""}`),
-    );
+  const { name, plan, date, eventId, noSat, topics } = examDraft;
+  // אותה תוכנית כמו בטופס "תכנון מבחן", כך שאפשר לערוך אותה אחר כך ולחלק מחדש
+  const learned = eventId ? sp().planner.planProgress(eventId).learned : [];
+  const lines = topics.split(/\r?\n/).map((t) => t.trim().replace(/\s+/g, " ").slice(0, 120)).filter(Boolean);
+  sp().planner.storeStudyPlan({
+    eventId,
+    name,
+    date,
+    plan: { chapters: [...new Set([...learned, ...lines])], noSaturday: noSat },
+    days: plan.map((d) => ({
+      key: d.date,
+      review: d.review,
+      chapters: d.review ? [] : [...new Set(d.sessions.map((s) => s.topic))],
+      title: `${d.review ? "חזרה" : "לימוד"} למבחן ${name} (${d.sessions.reduce((n, s) => n + s.minutes, 0)} דק׳)`,
+      subtasks: d.sessions.map((s) => ({ title: `${s.minutes} דק׳ · ${s.topic}${s.how ? `: ${s.how}` : ""}`, ch: s.topic })),
+    })),
   });
-  sp().planner.commit();
   examDraft = null;
   toast(`נוספו ${plan.length} ימי לימוד למשימות`, "i-check");
   closeDrawer();
@@ -363,7 +400,12 @@ async function runBreakdown(taskId) {
   $("aiModal").classList.remove("hidden");
   body.innerHTML = `<p class="ai-task-name" dir="auto">${esc(task.title)}</p>${loading("חושבת איך הכי קל להתקדם…")}`;
   try {
-    const r = await call("breakdown", { title: task.title, category: task.category, existing: task.subtasks });
+    const r = await call("breakdown", {
+      title: task.title,
+      category: task.category,
+      existing: task.subtasks,
+      material: task.examPlanId ? sp().planner.examMaterial(task.examPlanId) : "",
+    });
     body.innerHTML = `<p class="ai-task-name" dir="auto">${esc(task.title)}</p>
       <fieldset class="ai-steps"><legend class="sr-only">צעדים מוצעים</legend>
         ${r.steps
@@ -420,8 +462,9 @@ function renderAsk() {
           </div>`
     }</div>
     <details class="ai-material" ${$("aiMaterial")?.value ? "open" : ""}>
-      <summary>הדבקת חומר לימוד (לא חובה)</summary>
-      <textarea id="aiMaterial" class="feedback-box" rows="5" maxlength="8000" placeholder="הדביקי כאן קטע מהסיכום או מהספר, והעוזר יענה לפיו"></textarea>
+      <summary>על איזה חומר? (לא חובה)</summary>
+      ${materialPicker("aiMaterial")}
+      <textarea id="aiMaterial" class="feedback-box" rows="5" maxlength="12000" placeholder="הדביקי כאן קטע מהסיכום או מהספר, והעוזר יענה לפיו"></textarea>
     </details>
     <form class="ai-ask-form" id="aiAskForm">
       <textarea id="aiQuestion" class="chat-input" rows="1" maxlength="1500" placeholder="מה רצית לשאול?" aria-label="השאלה שלך"></textarea>
@@ -465,7 +508,8 @@ function cardsForm() {
     <h3>כרטיסיות חזרה מחומר</h3>
     <p class="subtitle">מדביקים סיכום או קטע, והעוזר מכין ממנו שאלות ותשובות קצרות לחזרה.</p>
     <label class="ai-label" for="aiCardsMat">החומר</label>
-    <textarea id="aiCardsMat" class="feedback-box" rows="6" maxlength="8000" placeholder="הדביקי כאן את החומר"></textarea>
+    ${materialPicker("aiCardsMat")}
+    <textarea id="aiCardsMat" class="feedback-box" rows="6" maxlength="12000" placeholder="הדביקי כאן את החומר"></textarea>
     <div class="ai-row">
       <label class="ai-label" for="aiCardsCount">כמה כרטיסים?</label>
       <input type="number" id="aiCardsCount" class="ai-input-num" min="3" max="20" value="8" />
@@ -520,7 +564,7 @@ function saveCards() {
 
 /* ---------- אירועים ---------- */
 document.addEventListener("click", (e) => {
-  const t = e.target.closest?.("[data-ai], [data-ai-tab], [data-ai-q], [data-action='ai-breakdown'], #btnOpenAi, #btnAiPlanDay, #btnCloseAi");
+  const t = e.target.closest?.("[data-ai], [data-ai-tab], [data-ai-q], [data-ai-mat], [data-action='ai-breakdown'], #btnOpenAi, #btnAiPlanDay, #btnCloseAi");
   if (!t) return;
   if (t.id === "btnOpenAi") return openDrawer();
   if (t.id === "btnAiPlanDay") return openDrawer("plan");
@@ -528,6 +572,10 @@ document.addEventListener("click", (e) => {
   if (t.dataset.action === "ai-breakdown") return runBreakdown(t.dataset.id);
   if (t.dataset.aiTab) return setTab(t.dataset.aiTab);
   if (t.dataset.aiQ) return ask(t.dataset.aiQ);
+  if (t.dataset.aiMat) {
+    $(t.dataset.target).value = sp().planner.examMaterial(t.dataset.aiMat);
+    return toast("החומר נטען. אפשר לשאול עליו", "i-book");
+  }
   const a = t.dataset.ai;
   if (a === "plan") runPlan();
   else if (a === "apply-plan") applyPlan();
@@ -547,7 +595,10 @@ document.addEventListener("click", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
-  if (e.target?.id === "aiExamPick") $("aiExamOther").hidden = e.target.value !== "other";
+  if (e.target?.id === "aiExamPick") {
+    $("aiExamOther").hidden = e.target.value !== "other";
+    fillExam();
+  }
   if (e.target?.id === "aiExamFile" && e.target.files?.[0]) {
     const f = e.target.files[0];
     if (f.size > 200000) return toast("הקובץ גדול מדי (עד 200KB)", "i-lock");
@@ -570,10 +621,11 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     $("aiAskForm").requestSubmit();
   }
+  if (e.target?.id === "aiExamTopics") e.target.dataset.auto = "0";
   if (e.key === "Escape") {
     if ($("aiModal") && !$("aiModal").classList.contains("hidden")) closeModal();
     else closeDrawer();
   }
 });
 
-window.__ai = { open: openDrawer, breakdown: runBreakdown };
+window.__ai = { open: openDrawer, breakdown: runBreakdown, call, available: () => enabled && Boolean(user) };
