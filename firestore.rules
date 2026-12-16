@@ -92,7 +92,16 @@ service cloud.firestore {
     }
 
     match /events/{eventId} {
-      allow create: if true;
+      // רק משתמשת מחוברת יכולה לדווח על פעילות, ורק בשם החשבון שלה.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['type', 'details', 'userId', 'timestamp'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.type is string
+        && request.resource.data.type.size() > 0
+        && request.resource.data.type.size() <= 80
+        && request.resource.data.details is string
+        && request.resource.data.details.size() <= 300
+        && request.resource.data.timestamp == request.time;
       allow read, delete: if isAdmin();
     }
 
