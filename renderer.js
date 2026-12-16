@@ -665,7 +665,7 @@ async function registerUser(user) {
     const ref = doc(db, "users", user.uid);
     const snap = await getDoc(ref);
     const existing = snap.exists() ? snap.data() : {};
-    const resolvedName = (pendingName || user.displayName || existing.name || "").trim();
+    const resolvedName = (pendingName || user.displayName || existing.name || (user.email || "").split("@")[0] || "").trim();
     const data = {
       name: resolvedName,
       email: user.email || existing.email || "",
