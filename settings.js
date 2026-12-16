@@ -83,7 +83,7 @@ function pushHtml(p) {
     return `<div class="set-note">כרגע התראות מגיעות כשהאפליקציה פתוחה (גם ממוזערת או בלשונית אחרת). התראות כשהיא סגורה לגמרי עוד לא הופעלו באתר הזה.</div>`;
   }
   if (!auth.currentUser) return `<div class="set-note">צריך להתחבר עם Google כדי לקבל התראות כשהאפליקציה סגורה.</div>`;
-  return `<div class="set-group">${sw("pPush", "התראות גם כשהאפליקציה סגורה", p.push, "הודעות מהניהול, צ'אט, חדר לימוד ותזכורת בוקר לאירועים")}</div>
+  return `<div class="set-group">${sw("pPush", "התראות גם כשהאפליקציה סגורה", p.push, "הודעות מהניהול, צ'אט, חדר לימוד, שיעורי בית למחר ותזכורות לאירועים")}</div>
     ${isIOS() && !isStandalone() ? '<div class="set-note warn">באייפון זה עובד רק אחרי "הוספה למסך הבית" ופתיחה משם.</div>' : ""}`;
 }
 

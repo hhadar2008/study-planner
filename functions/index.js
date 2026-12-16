@@ -229,6 +229,64 @@ exports.morningReminders = onSchedule({ schedule: "every day 07:30", timeZone: T
   }
 });
 
+
+/* ---------- 6. תזכורת בערב לשיעורי בית של מחר ---------- */
+exports.homeworkTomorrowReminders = onSchedule({ schedule: "every day 19:00", timeZone: TZ }, async () => {
+  const tomorrow = addDaysKey(dateKeyIL(), 1);
+  const daysSnap = await db.collectionGroup("days").get();
+  const byUser = new Map();
+
+  daysSnap.forEach((dayDoc) => {
+    const userDoc = dayDoc.ref.parent.parent;
+    if (!userDoc) return;
+    const uid = userDoc.id;
+    (dayDoc.data().tasks || []).forEach((task) => {
+      const hw = task?.hw;
+      if (!hw?.id || !hw?.team || hw.date !== tomorrow) return;
+      const subtasks = Array.isArray(task.subtasks) ? task.subtasks : [];
+      const progress = subtasks.length
+        ? Math.round((subtasks.filter((s) => s.done).length / subtasks.length) * 100)
+        : task.done ? 100 : 0;
+      if (progress >= 100) return;
+
+      if (!byUser.has(uid)) byUser.set(uid, new Map());
+      const key = `${hw.team}/${hw.id}`;
+      if (!byUser.get(uid).has(key)) {
+        byUser.get(uid).set(key, {
+          team: hw.team,
+          id: hw.id,
+          title: String(task.title || "שיעורי בית").slice(0, 100),
+        });
+      }
+    });
+  });
+
+  for (const [uid, homework] of byUser) {
+    try {
+      // מאמתים מול הפורום עצמו כדי לא להזכיר משימה שכבר הושלמה/נמחקה במכשיר אחר.
+      const liveItems = await Promise.all([...homework.values()].map(async (item) => {
+        const ref = db.collection("teams").doc(item.team).collection("homework").doc(item.id);
+        const snap = await ref.get();
+        if (!snap.exists) return null;
+        if ((snap.data().doneBy || []).includes(uid)) return null;
+        return item.title;
+      }));
+      const titles = [...new Set(liveItems.filter(Boolean))];
+      if (!titles.length) continue;
+
+      const shown = titles.slice(0, 3);
+      const more = titles.length > shown.length ? ` ועוד ${titles.length - shown.length}` : "";
+      await sendToUser(uid, "events", {
+        title: "תזכורת לשיעורי הבית למחר 📚",
+        body: `מחר צריך להכין את שיעורי הבית: ${shown.join(" · ")}${more}`,
+        tag: `homework-${tomorrow}`,
+      });
+    } catch (e) {
+      logger.warn("homework reminder failed", uid, e.message);
+    }
+  }
+});
+
 /* ---------- עוזר AI (ראו functions/ai.js) ---------- */
 exports.aiAssist = require("./ai").aiAssist;
 exports.aiKeysAdmin = require("./ai").aiKeysAdmin; // ניהול מפתחות Gemini (לוח הבקרה)
@@ -242,42 +300,74 @@ exports.syncUsersFromAuth = onCall({ region: "europe-west1", timeoutSeconds: 180
   if (!req.auth || !SYNC_ADMIN_UIDS.includes(req.auth.uid)) {
     throw new HttpsError("permission-denied", "פעולה למנהלת בלבד");
   }
-  const db = admin.firestore();
-  let created = 0, filled = 0, total = 0, pageToken;
+
+  let created = 0;
+  let filled = 0;
+  let total = 0;
+  let pageToken;
+
   do {
     const page = await admin.auth().listUsers(1000, pageToken);
     pageToken = page.pageToken;
-    const refs = page.users.map((u) => db.collection("users").doc(u.uid));
-    const snaps = refs.length ? await db.getAll(...refs) : [];
-    let batch = db.batch(), n = 0;
-    page.users.forEach((u, i) => {
-      total++;
-      const snap = snaps[i];
-      const provider = u.providerData?.[0]?.providerId || "";
-      const authProvider = provider === "password" ? "password" : provider;
-      if (!snap.exists) {
-        batch.set(refs[i], {
-          name: u.displayName || "",
-          email: u.email || "",
-          photoURL: u.photoURL || "",
-          authProvider,
-          createdAt: u.metadata?.creationTime ? new Date(u.metadata.creationTime) : admin.firestore.FieldValue.serverTimestamp(),
-          lastSeen: u.metadata?.lastSignInTime ? new Date(u.metadata.lastSignInTime) : admin.firestore.FieldValue.serverTimestamp(),
-          source: "auth-sync",
-        });
-        created++; n++;
-      } else {
-        const d = snap.data() || {};
+
+    // כל batch נשאר מתחת למגבלת Firestore, וכל commit ממתין לסיום לפני המעבר לבא.
+    for (let start = 0; start < page.users.length; start += 400) {
+      const group = page.users.slice(start, start + 400);
+      const refs = group.map((u) => db.collection("users").doc(u.uid));
+      const snaps = refs.length ? await db.getAll(...refs) : [];
+      const batch = db.batch();
+      let writes = 0;
+
+      for (let i = 0; i < group.length; i++) {
+        const authUser = group[i];
+        const ref = refs[i];
+        const snap = snaps[i];
+        total++;
+
+        const providerIds = (authUser.providerData || []).map((p) => p.providerId);
+        const authProvider = providerIds.includes("password")
+          ? "password"
+          : providerIds[0] || "";
+
+        if (!snap.exists) {
+          batch.set(ref, {
+            name: authUser.displayName || "",
+            email: authUser.email || "",
+            photoURL: authUser.photoURL || "",
+            authProvider,
+            createdAt: authUser.metadata?.creationTime
+              ? new Date(authUser.metadata.creationTime)
+              : admin.firestore.FieldValue.serverTimestamp(),
+            lastSeen: authUser.metadata?.lastSignInTime
+              ? new Date(authUser.metadata.lastSignInTime)
+              : admin.firestore.FieldValue.serverTimestamp(),
+            source: "auth-sync",
+          });
+          created++;
+          writes++;
+          continue;
+        }
+
+        const old = snap.data() || {};
         const patch = {};
-        if (!d.email && u.email) patch.email = u.email;
-        if (!d.name && u.displayName) patch.name = u.displayName;
-        if (!d.authProvider && authProvider) patch.authProvider = authProvider;
-        if (!d.lastSeen && u.metadata?.lastSignInTime) patch.lastSeen = new Date(u.metadata.lastSignInTime);
-        if (Object.keys(patch).length) { batch.set(refs[i], patch, { merge: true }); filled++; n++; }
+        if (authUser.email && old.email !== authUser.email) patch.email = authUser.email;
+        if (!old.name && authUser.displayName) patch.name = authUser.displayName;
+        if (!old.photoURL && authUser.photoURL) patch.photoURL = authUser.photoURL;
+        if (authProvider && old.authProvider !== authProvider) patch.authProvider = authProvider;
+        if (authUser.metadata?.lastSignInTime) {
+          patch.lastSeen = new Date(authUser.metadata.lastSignInTime);
+        }
+
+        if (Object.keys(patch).length) {
+          batch.set(ref, patch, { merge: true });
+          filled++;
+          writes++;
+        }
       }
-      if (n >= 400) { batch.commit(); batch = db.batch(); n = 0; }
-    });
-    if (n) await batch.commit();
+
+      if (writes) await batch.commit();
+    }
   } while (pageToken);
+
   return { ok: true, total, created, filled };
 });
