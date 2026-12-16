@@ -5,7 +5,14 @@ import {
   sendPasswordResetEmail,
   updateProfile,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
-import { doc, setDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import {
+  collection,
+  addDoc,
+  doc,
+  getDoc,
+  setDoc,
+  serverTimestamp,
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
 /* ==================== עזרה בהתחברות (נטפרי ומסננים) ====================
    למה זה נתקע אצל משתמשות נטפרי:
@@ -160,6 +167,51 @@ const ERRORS = {
     "התחברות באימייל עוד לא הופעלה באתר. (למנהלת: Firebase Console ← Authentication ← Sign-in method ← Email/Password)",
 };
 
+function getDirectorySaveError(err) {
+  const code = String(err?.code || "");
+  if (code.includes("permission-denied")) {
+    return "התחברת בהצלחה, אבל Firebase חסם את שמירת המשתמשת ברשימת הניהול. צריך לפרסם את firestore.rules המעודכן ולוודא שכללי users מאפשרים למשתמשת לשמור את המסמך של עצמה.";
+  }
+  if (code.includes("unavailable") || code.includes("network")) {
+    return "התחברת בהצלחה, אבל לא הצלחנו לשמור את החשבון בענן בגלל בעיית חיבור. רענני את האתר או התחברי שוב כדי לנסות לשמור מחדש.";
+  }
+  return `התחברת בהצלחה, אבל שמירת החשבון ברשימת הניהול נכשלה (${code || err?.message || "שגיאה"}). נסי להתחבר שוב; אם התקלה חוזרת, יש לבדוק את הרשאות Firestore.`;
+}
+
+async function saveEmailUserToDirectory(user, preferredName = "") {
+  const userRef = doc(db, "users", user.uid);
+  const userSnap = await getDoc(userRef);
+  const existing = userSnap.exists() ? userSnap.data() : {};
+  const fallbackName = (user.email || "").split("@")[0];
+  const resolvedName = (preferredName || user.displayName || existing.name || fallbackName || "").trim().slice(0, 60);
+
+  const userData = {
+    email: user.email || existing.email || "",
+    authProvider: "password",
+    lastSeen: serverTimestamp(),
+  };
+  if (resolvedName) userData.name = resolvedName;
+  if (user.photoURL || existing.photoURL) userData.photoURL = user.photoURL || existing.photoURL;
+  if (!userSnap.exists()) userData.createdAt = serverTimestamp();
+
+  // אין לבלוע שגיאה כאן: בלי המסמך הזה המשתמשת לא תופיע בלוח הניהול.
+  await setDoc(userRef, userData, { merge: true });
+}
+
+async function logEmailAuthEvent(type, email, uid) {
+  try {
+    await addDoc(collection(db, "events"), {
+      type,
+      details: email || "",
+      userId: uid,
+      timestamp: serverTimestamp(),
+    });
+  } catch (err) {
+    // יומן הפעילות אינו תנאי ליצירת החשבון או לשמירתו.
+    console.warn("Email auth event was not saved:", err);
+  }
+}
+
 async function submitEmail(e) {
   e.preventDefault();
   const mode = $("emailAuthForm").dataset.mode || "login";
@@ -168,28 +220,58 @@ async function submitEmail(e) {
   const name = $("emailName").value.trim().slice(0, 60);
   const msg = $("emailMsg");
   const btn = $("emailSubmit");
+  let authenticatedUser = null;
   msg.className = "email-msg";
   if (!email) return (msg.textContent = "צריך להקליד אימייל.");
   if (mode === "signup" && !name) return (msg.textContent = "איך לקרוא לך? כתבי שם פרטי.");
   btn.disabled = true;
   msg.textContent = "רגע…";
+
   try {
     if (mode === "reset") {
       await sendPasswordResetEmail(auth, email);
       msg.className = "email-msg ok";
       msg.textContent = "נשלח אימייל עם קישור לאיפוס. אם הקישור חסום בסינון, בקשי לפתוח את הכתובת שמופיעה בו.";
-    } else if (mode === "signup") {
-      const res = await createUserWithEmailAndPassword(auth, email, pass);
-      await updateProfile(res.user, { displayName: name }).catch(() => {});
-      await setDoc(doc(db, "users", res.user.uid), { name, email }, { merge: true }).catch(() => {});
-      clearAuthFailures();
-    } else {
-      await signInWithEmailAndPassword(auth, email, pass);
-      clearAuthFailures();
+      return;
     }
+
+    if (mode === "signup") {
+      try {
+        localStorage.setItem("sp_pending_signup_name", name);
+      } catch (_) {}
+      const result = await createUserWithEmailAndPassword(auth, email, pass);
+      authenticatedUser = result.user;
+      try {
+        localStorage.setItem("sp_pending_name_" + result.user.uid, name);
+        localStorage.removeItem("sp_pending_signup_name");
+      } catch (_) {}
+      await updateProfile(result.user, { displayName: name }).catch((err) => {
+        console.warn("Could not update the Firebase display name; Firestore profile will still be saved:", err);
+      });
+      await saveEmailUserToDirectory(result.user, name);
+      await logEmailAuthEvent("הרשמה באימייל", result.user.email || email, result.user.uid);
+    } else {
+      const result = await signInWithEmailAndPassword(auth, email, pass);
+      authenticatedUser = result.user;
+      // גם משתמשת ותיקה נכנסת לרשימת הניהול אם מסמך Firestore שלה חסר.
+      await saveEmailUserToDirectory(result.user);
+      await logEmailAuthEvent("התחברות באימייל", result.user.email || email, result.user.uid);
+    }
+
+    clearAuthFailures();
+    msg.className = "email-msg ok";
+    msg.textContent = mode === "signup" ? "החשבון נוצר ונשמר בהצלחה." : "התחברת והחשבון עודכן בהצלחה.";
   } catch (err) {
+    if (mode === "signup" && !authenticatedUser) {
+      try {
+        localStorage.removeItem("sp_pending_signup_name");
+      } catch (_) {}
+    }
     msg.className = "email-msg error";
-    msg.textContent = ERRORS[err?.code] || `ההתחברות לא הצליחה (${err?.code || "שגיאה"}).`;
+    msg.textContent = authenticatedUser
+      ? getDirectorySaveError(err)
+      : (ERRORS[err?.code] || `ההתחברות לא הצליחה (${err?.code || "שגיאה"}).`);
+    console.error("Email authentication / profile save failed:", err);
   } finally {
     btn.disabled = false;
   }
