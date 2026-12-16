@@ -665,12 +665,12 @@ async function registerUser(user) {
     const ref = doc(db, "users", user.uid);
     const snap = await getDoc(ref);
     const existing = snap.exists() ? snap.data() : {};
-    const resolvedName = (pendingName || user.displayName || existing.name || "").trim();
+    const resolvedName = (pendingName || user.displayName || existing.name || (user.email || "").split("@")[0] || "").trim();
     const data = {
       name: resolvedName,
       email: user.email || existing.email || "",
       photoURL: user.photoURL || existing.photoURL || "",
-      authProvider: user.providerData?.[0]?.providerId || existing.authProvider || "",
+      authProvider: (user.providerData || []).some((p) => p.providerId === "password") ? "password" : user.providerData?.[0]?.providerId || existing.authProvider || "",
       lastSeen: serverTimestamp(),
     };
     if (!snap.exists()) data.createdAt = serverTimestamp();
