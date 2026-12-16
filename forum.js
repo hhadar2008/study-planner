@@ -527,7 +527,7 @@ function avatar(m) {
   const initial = esc((m.name || "?").trim().charAt(0) || "?");
   return m.photoURL
     ? `<img class="forum-avatar" src="${esc(m.photoURL)}" alt="" referrerpolicy="no-referrer" />`
-    : `<span class="forum-avatar forum-avatar-letter" aria-hidden="true">${initial}</span>`;
+    : `<span class="forum-avatar forum-avatar-letter" aria-hidden="true">${m.icon ? esc(m.icon) : initial}</span>`;
 }
 
 function membersView() {
@@ -623,7 +623,7 @@ function signature() {
     user?.uid || null,
     myClasses(),
     teamId,
-    membersList().map((m) => [m.uid, m.name, m.photoURL]),
+    membersList().map((m) => [m.uid, m.name, m.photoURL, m.icon]),
     schedule[teamId] ? [schedule[teamId].days, schedule[teamId].byName] : scheduleLoaded[teamId] ? 0 : null,
     hw.map((h) => [h.id, h.text, h.subject, h.doneBy, h.name, h.date]),
     dayKey,

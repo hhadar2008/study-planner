@@ -253,6 +253,8 @@
       .count-line { color: var(--muted); font-size: 0.85rem; margin: 2px 0 10px; }
 
       /* תגיות */
+      .u-avatar { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; display: inline-grid; place-items: center; background: var(--violet-soft); font-weight: 700; vertical-align: middle; margin-inline-end: 8px; flex: none; overflow: hidden; }
+      .u-status { display: block; color: var(--muted); font-size: 0.82rem; font-weight: 500; }
       .pill {
         display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px;
         font-size: 0.78rem; font-weight: 700; background: var(--surface-2); border: 1px solid var(--border);
@@ -1432,7 +1434,7 @@
         const q = e.target.value.trim().toLowerCase();
         if (!q) return;
         const u = users.find((x) => (x.email || "").toLowerCase() === q) ||
-          users.find((x) => `${x.name || ""} ${x.email || ""}`.toLowerCase().includes(q));
+          users.find((x) => `${x.name || ""} ${x.nickname || ""} ${x.email || ""}`.toLowerCase().includes(q));
         if (u) openUser(u.id);
         else { $("user-search").value = e.target.value; showPage("users", true); renderUsers(); }
       });
@@ -1460,7 +1462,7 @@
         const now = Date.now();
         const day = 86400000;
         let list = users.filter((u) => {
-          if (q && !`${u.name || ""} ${u.email || ""}`.toLowerCase().includes(q)) return false;
+          if (q && !`${u.name || ""} ${u.nickname || ""} ${u.email || ""}`.toLowerCase().includes(q)) return false;
           const seen = userSeen(u)?.getTime() || 0;
           if (f === "daily" || f === "monthly" || f === "inactive") return activityStatus(u).id === f;
           if (f === "active7") return now - seen <= 7 * day && seen > 0;
@@ -1496,7 +1498,7 @@
             const hasData = userHasData(u);
             const streak = u.streak || 0;
             return `<tr>
-              <td class="name">${escapeHtml(u.name || "-")}<small>${escapeHtml(u.email || "-")}${u.authProvider === "password" ? " · נכנסה באימייל" : u.authProvider === "google.com" ? " · Google" : ""}</small></td>
+              <td class="name">${avatarHtml(u)}${escapeHtml(shownName(u) || "-")}${u.nickname && u.name && u.nickname !== u.name ? ` <small>(${escapeHtml(u.name)})</small>` : ""}${u.status ? `<span class="u-status">${escapeHtml(u.status)}</span>` : ""}<small>${escapeHtml(u.email || "-")}${u.authProvider === "password" ? " · נכנסה באימייל" : u.authProvider === "google.com" ? " · Google" : ""}</small></td>
               <td class="num" data-label="נקודות">${hasData ? (u.points || 0).toLocaleString("he-IL") : "-"}</td>
               <td class="num" data-label="מיקוד">${hasData ? fmtMinutes(u.focusMinutes) : "-"}</td>
               <td class="num" data-label="רצף">${hasData ? (streak ? `<span class="pill amber">${streak} ימים</span>` : "0") : "-"}</td>
@@ -1507,11 +1509,36 @@
                 <button class="secondary small" data-open="${escapeHtml(u.id)}" aria-label="פרטים על ${escapeHtml(u.name || u.email || "")}">${icon("i-eye")} פרטים</button>
                 <button class="secondary small" data-bonus="${escapeHtml(u.id)}" title="הענקת נקודות בונוס" aria-label="בונוס ל${escapeHtml(u.name || u.email || "")}">${icon("i-gift")}</button>
                 <button class="secondary small" data-badge-user="${escapeHtml(u.id)}" title="אייקון לפרופיל" aria-label="אייקון לפרופיל של ${escapeHtml(u.name || u.email || "")}">${icon("i-star")}</button>
+                ${hasProfile(u) ? `<button class="secondary small" data-reset-profile="${escapeHtml(u.id)}" title="איפוס הפרופיל שהמשתמשת בחרה" aria-label="איפוס פרופיל של ${escapeHtml(shownName(u) || u.email || "")}">${icon("i-x")}</button>` : ""}
                 <button class="secondary small" data-msg="${escapeHtml(u.id)}" title="שליחת הודעה אישית" aria-label="הודעה ל${escapeHtml(u.name || u.email || "")}">${icon("i-msg")}</button>
               </td>
             </tr>`;
           })
           .join("");
+      }
+
+      // פרופיל שהמשתמשת בחרה: שם, סטטוס, תמונה או אייקון
+      const shownName = (u) => u.nickname || u.name || "";
+      function avatarHtml(u) {
+        if (typeof u.avatar === "string" && u.avatar.startsWith("data:image/")) return `<img class="u-avatar" src="${escapeHtml(u.avatar)}" alt="" />`;
+        if (u.avatarIcon) return `<span class="u-avatar" aria-hidden="true">${escapeHtml(u.avatarIcon)}</span>`;
+        if (u.photoURL) return `<img class="u-avatar" src="${escapeHtml(u.photoURL)}" alt="" referrerpolicy="no-referrer" />`;
+        return `<span class="u-avatar" aria-hidden="true">${escapeHtml((shownName(u) || "?").trim().charAt(0))}</span>`;
+      }
+      const hasProfile = (u) => Boolean(u.nickname || u.status || u.avatar || u.avatarIcon);
+      async function resetProfile(uid) {
+        const u = userMap.get(uid);
+        if (!u || !hasProfile(u)) return;
+        if (!confirm(`לאפס את הפרופיל של ${shownName(u) || u.email || "המשתמשת"}? השם, הסטטוס והתמונה שבחרה יימחקו.`)) return;
+        try {
+          await setDoc(doc(db, "users", uid), { nickname: "", status: "", avatar: "", avatarIcon: "", profileResetAt: serverTimestamp() }, { merge: true });
+          Object.assign(u, { nickname: "", status: "", avatar: "", avatarIcon: "" });
+          renderUsers();
+          if (openUserId === uid) renderUserPanel();
+        } catch (err) {
+          console.warn("Profile reset failed:", err);
+          alert("האיפוס נכשל: " + (err?.message || err));
+        }
       }
 
       $("sync-auth-btn").addEventListener("click", async () => {
@@ -1551,6 +1578,7 @@
         if (open) openUser(open.dataset.open);
         else if (bonus) openCompose("bonus", bonus.dataset.bonus);
         else if (msg) openCompose("message", msg.dataset.msg);
+        else if (e.target.closest("[data-reset-profile]")) resetProfile(e.target.closest("[data-reset-profile]").dataset.resetProfile);
         else if (e.target.closest("[data-badge-user]")) openCompose("badge", e.target.closest("[data-badge-user]").dataset.badgeUser);
       });
 
@@ -1599,8 +1627,9 @@
         const head = `
           <div class="panel-head">
             <div>
-              <h2>${escapeHtml(u.name || "ללא שם")} <span class="pill ${activityStatus(u).cls}" style="vertical-align: middle">${activityStatus(u).label}</span></h2>
-              <div class="mail">${escapeHtml(u.email || "")}</div>
+              <h2>${avatarHtml(u)}${escapeHtml(shownName(u) || "ללא שם")} <span class="pill ${activityStatus(u).cls}" style="vertical-align: middle">${activityStatus(u).label}</span></h2>
+              <div class="mail">${escapeHtml(u.email || "")}${u.nickname && u.name && u.nickname !== u.name ? ` · שם בחשבון: ${escapeHtml(u.name)}` : ""}</div>
+              ${u.status ? `<div class="count-line" style="margin: 6px 0 0">סטטוס: ${escapeHtml(u.status)}</div>` : ""}
               <div class="count-line" style="margin: 6px 0 0">נרשמה: ${fmtDT(parseDate(u.createdAt))} · כניסה אחרונה: ${fmtDT(userSeen(u))}${hasData && u.lastSync ? ` · סנכרון אחרון: ${fmtDT(parseDate(u.lastSync))}` : ""}</div>
               ${u.syncError ? `<div class="count-line" style="margin: 6px 0 0; color: #c0392b">שגיאת סנכרון אחרונה: ${escapeHtml(u.syncError)}</div>` : ""}
               ${!hasData ? `<div class="count-line" style="margin: 6px 0 0">עדיין לא התקבל סנכרון נתונים ממכשיר המשתמשת. הנתונים יופיעו אחרי שתפתח את האפליקציה המעודכנת כשהיא מחוברת.</div>` : ""}
@@ -2232,6 +2261,8 @@
       function usersSheetRows(list) {
         return list.map((u) => ({
           שם: u.name || "",
+          "שם שבחרה": u.nickname || "",
+          "סטטוס שכתבה": u.status || "",
           אימייל: u.email || "",
           נקודות: u.points ?? "",
           "דקות מיקוד (סה״כ)": u.focusMinutes ?? "",

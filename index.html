@@ -842,8 +842,10 @@
     <!-- תפריט הפרופיל -->
     <div class="profile-menu hidden" id="profileMenu" role="dialog" aria-label="הפרופיל שלי">
       <strong id="profileName"></strong>
+      <small id="profileStatusLine" class="profile-status-line hidden"></small>
       <small id="profileMail" dir="ltr"></small>
       <div class="profile-note hidden" id="profileNote"></div>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnProfileEdit">עריכת הפרופיל</button>
       <button type="button" class="btn btn-ghost btn-sm" id="btnProfileSettings">הגדרות</button>
       <button type="button" class="btn btn-ghost btn-sm" id="btnProfileLogout">התנתקות</button>
     </div>
@@ -1034,6 +1036,17 @@
                 <option value="3">שלושה ימי חזרה</option>
               </select>
             </label>
+            <label class="exam-review-select">
+              <span class="edit-label">זמן לימוד ביום</span>
+              <select id="examDailyMode" class="event-field">
+                <option value="auto" selected>אוטומטי: האתר קובע לפי העומס</option>
+                <option value="manual">אני קובעת</option>
+              </select>
+            </label>
+            <label class="exam-review-select hidden" id="examDailyMinutesWrap">
+              <span class="edit-label">מקסימום דקות ביום</span>
+              <input type="number" id="examDailyMinutes" class="event-field" min="30" max="480" step="15" value="120" />
+            </label>
           </div>
           <div class="exam-plan-preview hidden" id="examPlanPreview" aria-live="polite"></div>
           <div class="setting-footer">
@@ -1170,6 +1183,7 @@
     <script type="module" src="auth-help.js"></script>
     <script type="module" src="renderer.js"></script>
     <script type="module" src="settings.js"></script>
+    <script type="module" src="profile.js"></script>
     <script type="module" src="teams.js"></script>
     <script type="module" src="forum.js"></script>
     <script type="module" src="chat.js"></script>

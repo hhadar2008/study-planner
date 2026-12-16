@@ -81,6 +81,8 @@ function viewIsOpen() {
 }
 
 function firstName() {
+  const chosen = window.__profile?.nickname; // השם שהיא בחרה בפרופיל
+  if (chosen) return chosen.slice(0, 20);
   const n = (user?.displayName || user?.email || "משתמשת").trim();
   return n.split(/[\s@]/)[0].slice(0, 20);
 }
@@ -132,8 +134,14 @@ function fmtMin(m) {
 /* ==================== כרטיס ההישגים שלי ==================== */
 // כרטיס חבר/ה בכיתה: רק שם ותמונה (בלי משימות ובלי נקודות, כדי לשמור על הפרטיות בקבוצה גדולה)
 function statsFor(kind) {
-  if (kind === "class") return { uid: user.uid, name: firstName(), photoURL: user.photoURL || "" };
+  if (kind === "class") return { uid: user.uid, name: firstName(), ...profileFields() };
   return buildStats();
+}
+
+// תמונה/אייקון/סטטוס מהפרופיל, ובלעדיהם התמונה של החשבון
+function profileFields() {
+  const p = window.__profile || {};
+  return { photoURL: p.avatar || user?.photoURL || "", icon: p.icon || "", status: p.status || "" };
 }
 
 function buildStats() {
@@ -147,7 +155,8 @@ function buildStats() {
     const dt = new Date(today);
     dt.setDate(today.getDate() - i);
     const k = s?.formatDateKey ? s.formatDateKey(dt) : dt.toISOString().slice(0, 10);
-    const tasks = d.days?.[k]?.tasks || [];
+    // שיעורי בית מפורום הכיתה (t.hw) שייכים לכיתה ולא נחשפים בקבוצות שלי
+    const tasks = (d.days?.[k]?.tasks || []).filter((t) => !t.hw);
     const done = tasks.filter((t) => prog(t) === 100);
     days.push({
       k,
@@ -156,6 +165,7 @@ function buildStats() {
       // כל המשימות של היום עם סטטוס וצבע (t=כותרת, d=הושלמה, p=אחוז, c=גוון)
       tasks: share
         ? tasks.slice(0, 25).map((t, idx) => ({
+            id: String(t.id || "").slice(0, 60),
             t: String(t.title || "").slice(0, 60),
             d: prog(t) === 100,
             p: prog(t),
@@ -175,7 +185,7 @@ function buildStats() {
   return {
     uid: user.uid,
     name: firstName(),
-    photoURL: user.photoURL || "",
+    ...profileFields(),
     points: d.points || 0,
     pointsWeek,
     streak: s?.calcStreak ? s.calcStreak() : 0,
@@ -212,7 +222,7 @@ let lastClassSig = "";
 async function publishClassCards() {
   if (!user || !classIds.length) return;
   const card = statsFor("class");
-  const sig = JSON.stringify([card.name, card.photoURL, classIds]);
+  const sig = JSON.stringify([card.name, card.photoURL, card.icon, card.status, classIds]);
   if (sig === lastClassSig) return;
   lastClassSig = sig;
   for (const id of [...classIds]) {
@@ -258,6 +268,12 @@ function schedulePublish(delay = 30000) {
 }
 
 window.addEventListener("sp-synced", () => schedulePublish(8000));
+// שינוי בפרופיל (שם, תמונה, סטטוס) מתפרסם מחדש לכל הקבוצות והכיתות
+window.addEventListener("sp-profile-changed", () => {
+  lastPublishedSig = "";
+  lastClassSig = "";
+  schedulePublish(1500);
+});
 // כל שינוי במשימות (סימון, הוספה, מחיקה) מתפרסם לקבוצה תוך שניות ספורות
 window.addEventListener("sp-data-changed", () => schedulePublish(1500));
 document.addEventListener("visibilitychange", () => {
@@ -944,12 +960,14 @@ function avatar(m) {
   if (m.photoURL) {
     return `<img class="member-avatar" src="${esc(m.photoURL)}" alt="" referrerpolicy="no-referrer" />`;
   }
+  if (m.icon) return `<span class="member-avatar member-avatar-letter member-avatar-icon" aria-hidden="true">${esc(m.icon)}</span>`;
   return `<span class="member-avatar member-avatar-letter">${esc((m.name || "?").slice(0, 1))}</span>`;
 }
 
 function memberCard(teamId, m, rank, isOwnerView) {
   const me = m.uid === user.uid;
-  const days = Array.isArray(m.days) ? m.days : [];
+  // בכרטיס שלי משתמשים בנתונים החיים, כדי שסימון יתעדכן מיד
+  const days = me && m.shareTasks !== false ? buildStats().days : Array.isArray(m.days) ? m.days : [];
   const today = days[0] || { done: 0, total: 0 };
   const weekDone = days.reduce((a, x) => a + (x.done || 0), 0);
   const key = `${teamId}:${m.uid}`;
@@ -967,7 +985,7 @@ function memberCard(teamId, m, rank, isOwnerView) {
       ? `<ul class="mt-list">${list
           .map(
             (x) => `<li class="mt tone-${Number(x.c) || 0} ${x.d ? "is-done" : x.p > 0 ? "is-part" : ""}">
-              <span class="mt-dot" role="img" aria-label="${x.d ? "הושלמה" : x.p > 0 ? "בתהליך" : "עדיין לא"}"></span>
+              ${me && x.id ? `<button type="button" class="mt-dot mt-toggle" data-mt-id="${esc(x.id)}" data-mt-day="${esc(dayKey)}" role="checkbox" aria-checked="${x.d}" aria-label="סימון המשימה כהושלמה"></button>` : `<span class="mt-dot" role="img" aria-label="${x.d ? "הושלמה" : x.p > 0 ? "בתהליך" : "עדיין לא"}"></span>`}
               <span class="mt-title">${esc(x.t)}</span>
               ${!x.d && x.p > 0 ? `<span class="mt-pct">${x.p}%</span>` : ""}
             </li>`,
@@ -988,7 +1006,7 @@ function memberCard(teamId, m, rank, isOwnerView) {
     <div class="member-top">
       <span class="member-rank">${rank}</span>
       ${avatar(m)}
-      <div class="member-name"><strong>${esc(m.name || "חברה")}</strong>${me ? ' <span class="subtitle">(את)</span>' : ""}${live ? ' <span class="live-badge">● שידור חי</span>' : ""}${studyingBadge}</div>
+      <div class="member-name"><strong>${esc(m.name || "חברה")}</strong>${me ? ' <span class="subtitle">(את)</span>' : ""}${m.status ? `<small class="member-status">${esc(m.status)}</small>` : ""}${live ? ' <span class="live-badge">● שידור חי</span>' : ""}${studyingBadge}</div>
       ${watchBtn}${removeBtn}
     </div>
     <div class="member-stats">
@@ -1158,6 +1176,12 @@ document.addEventListener("click", (e) => {
   if (!root || !root.contains(e.target)) return;
   const el = e.target.closest("button");
   if (!el) return;
+  if (el.dataset.mtId) {
+    // סימון משימה שלי מכרטיס הקבוצה: מתעדכן ישירות ברשימת המשימות שלי
+    sp()?.setTaskDone?.(el.dataset.mtDay, el.dataset.mtId, el.getAttribute("aria-checked") !== "true");
+    lastRenderSig = "";
+    return render();
+  }
   if (el.dataset.spaceDay) {
     spaceDay = el.dataset.spaceDay;
     lastRenderSig = "";
@@ -1289,7 +1313,7 @@ window.__teams = {
   myName: () => (user ? firstName() : ""),
   memberCount: (id) => (members[id] || []).length,
   classIds: () => [...classIds],
-  members: (id) => (members[id] || []).map((m) => ({ uid: m.uid, name: m.name || "", photoURL: m.photoURL || "" })),
+  members: (id) => (members[id] || []).map((m) => ({ uid: m.uid, name: m.name || "", photoURL: m.photoURL || "", icon: m.icon || "", status: m.status || "" })),
   code: (id) => teams[id]?.inviteCode || "",
   uid: () => user?.uid || null,
   createClass: (name) => createTeam(name, "class"),

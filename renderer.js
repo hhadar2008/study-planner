@@ -917,6 +917,7 @@ async function pullFromCloud(user) {
   startCloudListeners(user);
   // רק עכשיו בטוח להוסיף משימות משיעורי הבית של הכיתה (אחרת היו נוצרות כפילויות)
   dataReadyFor = user.uid;
+  rebalanceStudyPlans({ quiet: true });
   window.dispatchEvent(new Event("sp-data-ready"));
 }
 
@@ -1203,7 +1204,10 @@ function renderProfile() {
     el.classList.toggle("is-new", Boolean(badge && isUnread(badge)));
   });
   if (!user) return;
-  $("profileName").textContent = user.displayName || "החשבון שלי";
+  const prof = window.__profile;
+  $("profileName").textContent = prof?.nickname || user.displayName || "החשבון שלי";
+  $("profileStatusLine").textContent = prof?.status || "";
+  $("profileStatusLine").classList.toggle("hidden", !prof?.status);
   $("profileMail").textContent = user.email || "";
   $("profileNote").classList.toggle("hidden", !badge);
   $("profileNote").innerHTML = badge
@@ -1229,6 +1233,7 @@ document.addEventListener("click", (e) => {
   const menu = $("profileMenu");
   if (menu && !menu.classList.contains("hidden") && !e.target.closest("#profileMenu, #btnGoogleAuth, #btnGoogleAuthTop")) menu.classList.add("hidden");
 });
+window.addEventListener("sp-profile-changed", () => renderProfile());
 $("btnProfileLogout")?.addEventListener("click", () => {
   $("profileMenu").classList.add("hidden");
   handleGoogleAuthClick();
@@ -3116,6 +3121,7 @@ function openExamPlanModal(eventId = null) {
   $("examPlanCount").value = "";
   $("examNoSaturday").checked = ev?.plan ? ev.plan.noSaturday !== false : true;
   $("examReviewDays").value = String(ev?.plan?.reviewDays || 2);
+  writeStudyTimeFields(studyTimePrefs());
   $("btnSaveExamPlan").textContent = ev ? "שמירה וחלוקה מחדש" : "הוספת התוכנית";
   planBusy = "";
   $("examLinkInput").value = "";
@@ -3308,7 +3314,10 @@ function buildExamPlan() {
   const noSaturday = $("examNoSaturday").checked;
   const reviewDays = Number($("examReviewDays").value) || 2;
   const prep = new Set((appData.events || []).filter((e) => e.type === "prep").map((e) => e.date));
-  const { days, error: problem } = splitMaterial({ chapters, from: todayKey, exam: dateKey, noSaturday, reviewDays, prep });
+  const timePrefs = readStudyTimeFields();
+  saveStudyTimePrefs(timePrefs);
+  const cap = timePrefs.mode === "manual" ? timePrefs.minutes : AUTO_DEFAULT_CAP;
+  const { days, error: problem } = splitMaterial({ chapters, from: todayKey, exam: dateKey, noSaturday, reviewDays, prep, blocked: blockedStudyDays(planEventId), load: dayLoads(planEventId), cap });
   if (problem) return error(problem);
   const all = [...planLearned, ...chapters];
   const label = (key) => {
@@ -3321,7 +3330,7 @@ function buildExamPlan() {
     ${days
       .map(
         (d) =>
-          `<div class="exam-plan-day ${d.review ? "is-review" : ""}"><b>${label(d.key)}${d.review ? " · יום חזרה" : d.prep ? " · יום הכנה" : ""}</b><span>${escapeHtml(d.review ? `חזרה על כל ${all.length} הפרקים` : d.chapters.join(" · "))}</span></div>`,
+          `<div class="exam-plan-day ${d.review ? "is-review" : ""}"><b>${label(d.key)}${d.review ? " · יום חזרה" : d.prep ? " · יום הכנה" : ""} · כ-${d.review ? REVIEW_MIN : d.chapters.length * CHAPTER_MIN} דק׳</b><span>${escapeHtml(d.review ? `חזרה על כל ${all.length} הפרקים` : d.chapters.join(" · "))}</span></div>`,
       )
       .join("")}`;
   preview.classList.remove("hidden");
@@ -3375,6 +3384,7 @@ function storeStudyPlan({ eventId, name, date, plan, days }) {
       examPlanId: ev.id,
       review: Boolean(day.review),
       chapters: day.chapters,
+      ...(Number.isFinite(day.minutes) ? { minutes: Math.round(day.minutes) } : {}),
       updatedAt: Date.now(),
     });
     rec.updatedAt = Date.now();
@@ -3382,6 +3392,8 @@ function storeStudyPlan({ eventId, name, date, plan, days }) {
   persist();
   renderAll();
   checkEventReminders();
+  // תוכנית חדשה או ערוכה: בודקים שאין התנגשות או עומס מול תוכניות אחרות, ומסדרים לבד
+  rebalanceStudyPlans();
   return ev;
 }
 function saveExamPlan() {
@@ -3397,12 +3409,183 @@ function saveExamPlan() {
       key: day.key,
       review: day.review,
       chapters: day.chapters,
+      minutes: day.review ? REVIEW_MIN : day.chapters.length * CHAPTER_MIN,
       title: day.review ? `חזרה למבחן ${d.name}: כל ${d.chapters.length} הפרקים` : `לימוד למבחן ${d.name}: ${day.chapters.join(" · ")}`,
       subtasks: day.chapters.length > 1 ? day.chapters.map((c) => ({ title: c, ch: c })) : [],
     })),
   });
   closeExamPlanModal();
   showToast(editing ? "החומר עודכן והחלוקה חושבה מחדש" : "תוכנית הלימוד נשמרה והמבחן נוסף ללוח", "i-check");
+}
+
+/* ---------- סידור אוטומטי של חלוקת החומר ----------
+   עוזר הלימוד בודק את כל תוכניות המבחנים יחד. אם יש יום עמוס מדי, יום לימוד שנופל על מבחן אחר
+   או על יום חופש, משימות שנשארו בימים שעברו, או מבחן שהתאריך שלו השתנה, הוא מחלק מחדש את כל מה
+   שעוד לא נלמד, בלי לשאול. מה שכבר נלמד לא משתנה. */
+const STUDY_TIME_KEY = "sp-study-time";
+const CHAPTER_MIN = 40; // הערכה: כמה דקות לומדים פרק אחד
+const REVIEW_MIN = 40; // יום חזרה
+const AUTO_DEFAULT_CAP = 120;
+let rebalancing = false;
+
+function studyTimePrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem(STUDY_TIME_KEY) || "{}");
+    return { mode: p.mode === "manual" ? "manual" : "auto", minutes: Math.min(480, Math.max(30, Math.round(Number(p.minutes)) || 120)) };
+  } catch {
+    return { mode: "auto", minutes: 120 };
+  }
+}
+function saveStudyTimePrefs(p) {
+  try {
+    localStorage.setItem(STUDY_TIME_KEY, JSON.stringify(p));
+  } catch {
+    /* אין אחסון מקומי */
+  }
+}
+function readStudyTimeFields() {
+  const mode = $("examDailyMode")?.value === "manual" ? "manual" : "auto";
+  const minutes = Math.min(480, Math.max(30, Math.round(Number($("examDailyMinutes")?.value)) || 120));
+  return { mode, minutes };
+}
+function writeStudyTimeFields(p) {
+  if ($("examDailyMode")) $("examDailyMode").value = p.mode;
+  if ($("examDailyMinutes")) $("examDailyMinutes").value = String(p.minutes);
+  $("examDailyMinutesWrap")?.classList.toggle("hidden", p.mode !== "manual");
+}
+$("examDailyMode")?.addEventListener("change", () => $("examDailyMinutesWrap")?.classList.toggle("hidden", $("examDailyMode").value !== "manual"));
+
+const taskMinutes = (t) => (Number.isFinite(t.minutes) ? t.minutes : t.review ? REVIEW_MIN : Math.max(1, (t.chapters || []).length) * CHAPTER_MIN);
+
+/** ימים שאי אפשר ללמוד בהם: יום של מבחן ויום חופש */
+function blockedStudyDays(exceptEventId = null) {
+  return new Set((appData.events || []).filter((e) => e.id !== exceptEventId && (isExam(e) || e.type === "off")).map((e) => e.date));
+}
+/** כמה דקות לימוד מתוכננות בכל יום (משימות פתוחות של תוכניות מבחן) */
+function dayLoads(exceptEventId = null) {
+  const load = new Map();
+  upcomingExams().forEach((ev) => {
+    if (ev.id === exceptEventId) return;
+    planTasks(ev.id).forEach(({ key, task }) => {
+      if (calculateTaskProgress(task) === 100) return;
+      load.set(key, (load.get(key) || 0) + taskMinutes(task));
+    });
+  });
+  return load;
+}
+/** כמה דקות ביום מתאים: מחלקים את כל מה שנשאר בימים הפנויים, עם קצת מרווח */
+function autoDailyMinutes(chapters, usableDays, reviewDays = 2) {
+  const need = chapters * CHAPTER_MIN + reviewDays * REVIEW_MIN;
+  const per = (need / Math.max(1, usableDays)) * 1.3;
+  return Math.min(180, Math.max(60, Math.ceil(per / 15) * 15));
+}
+function activePlans() {
+  return upcomingExams().filter((ev) => ev.plan?.chapters?.length && planTasks(ev.id).length);
+}
+function autoCap(plans) {
+  const today = formatDateKey(new Date());
+  const blocked = blockedStudyDays();
+  const last = plans.reduce((m, ev) => (ev.date > m ? ev.date : m), today);
+  let usable = 0;
+  for (let d = parseDateKey(today); formatDateKey(d) < last; d.setDate(d.getDate() + 1)) {
+    const k = formatDateKey(d);
+    if (!blocked.has(k) && !(d.getDay() === 6 && plans.every((ev) => ev.plan.noSaturday !== false))) usable++;
+  }
+  const chapters = plans.reduce((n, ev) => n + planProgress(ev).remaining.length, 0);
+  return autoDailyMinutes(chapters, usable);
+}
+/** מה לא בסדר עכשיו בתוכניות. רשימה ריקה = הכול תקין */
+function planProblems(plans, cap) {
+  const today = formatDateKey(new Date());
+  const blocked = blockedStudyDays();
+  const problems = [];
+  const load = dayLoads();
+  const heavy = [...load.entries()].filter(([, m]) => m > cap * 1.05).sort((a, b) => b[1] - a[1]);
+  if (heavy.length) problems.push(`יום עמוס מדי (${Math.round(heavy[0][1])} דק׳ במקום עד ${cap})`);
+  plans.forEach((ev) => {
+    planTasks(ev.id).forEach(({ key, task }) => {
+      if (calculateTaskProgress(task) === 100) return;
+      if (blocked.has(key) && !problems.includes("לימוד שנפל על יום מבחן או חופש")) problems.push("לימוד שנפל על יום מבחן או חופש");
+      else if (key < today && !problems.includes("משימות שנשארו מימים שעברו")) problems.push("משימות שנשארו מימים שעברו");
+      else if (key >= ev.date && !problems.includes("תאריך מבחן שהשתנה")) problems.push("תאריך מבחן שהשתנה");
+    });
+  });
+  return problems;
+}
+
+/** בודק את כל התוכניות ומסדר מחדש אם צריך. force=true מסדר גם כשהכול נראה תקין */
+function rebalanceStudyPlans({ force = false, quiet = false } = {}) {
+  if (rebalancing) return null;
+  const plans = activePlans();
+  if (!plans.length) return null;
+  const prefs = studyTimePrefs();
+  const cap = prefs.mode === "manual" ? prefs.minutes : autoCap(plans);
+  const problems = planProblems(plans, cap);
+  if (!problems.length && !force) return null;
+  rebalancing = true;
+  try {
+    const today = formatDateKey(new Date());
+    const blocked = blockedStudyDays();
+    const prep = new Set((appData.events || []).filter((e) => e.type === "prep").map((e) => e.date));
+    // קודם מחשבים הכול, ורק אם הצליח משנים משימות. מה שנלמד כבר נשמר לפני שמפנים משימות
+    const load = new Map();
+    const work = [];
+    const failed = [];
+    plans
+      .map((ev) => ({ ev, ...planProgress(ev) }))
+      .sort((a, b) => a.ev.date.localeCompare(b.ev.date))
+      .forEach(({ ev, learned, remaining }) => {
+        const split = splitMaterial({
+          chapters: remaining,
+          from: today,
+          exam: ev.date,
+          noSaturday: ev.plan.noSaturday !== false,
+          reviewDays: ev.plan.reviewDays || 2,
+          prep,
+          blocked,
+          load,
+          cap,
+        });
+        if (split.error) return failed.push(examName(ev));
+        split.days.forEach((d) => load.set(d.key, (load.get(d.key) || 0) + (d.review ? REVIEW_MIN : d.chapters.length * CHAPTER_MIN)));
+        work.push({ ev, learned, remaining, days: split.days });
+      });
+    // אם הבעיה היחידה היא עומס שהחלוקה החדשה לא מקלה עליו, לא נוגעים במשימות (אחרת היו מתחלפות בכל טעינה)
+    const peak = (m) => Math.max(0, ...m.values());
+    if (!force && (!work.length || (problems.every((x) => x.startsWith("יום עמוס")) && peak(load) >= peak(dayLoads()) - 10))) {
+      if (!quiet && problems.length) showToast(`העומס גבוה (עד ${Math.round(peak(dayLoads()))} דק׳ ביום) ואין דרך להקל עליו עם הימים שנשארו. כדאי להוסיף ימים או להקטין חומר`, "i-split");
+      return { problems, cap, changed: 0, failed };
+    }
+    work.forEach(({ ev, learned, remaining, days }) => {
+      const name = examName(ev);
+      const all = [...new Set([...learned, ...remaining])];
+      storeStudyPlan({
+        eventId: ev.id,
+        name,
+        date: ev.date,
+        plan: { chapters: all },
+        days: days.map((d) => ({
+          key: d.key,
+          review: d.review,
+          chapters: d.chapters,
+          minutes: d.review ? REVIEW_MIN : d.chapters.length * CHAPTER_MIN,
+          title: d.review ? `חזרה למבחן ${name}: כל ${all.length} הפרקים` : `לימוד למבחן ${name}: ${d.chapters.join(" · ")}`,
+          subtasks: d.chapters.length > 1 ? d.chapters.map((c) => ({ title: c, ch: c })) : [],
+        })),
+      });
+    });
+    const still = Math.max(0, ...load.values());
+    if (!quiet) {
+      const why = problems[0] || "חלוקה מחדש";
+      let msg = `עוזר הלימוד סידר מחדש את חלוקת החומר (${why})`;
+      if (failed.length) msg += `. אין מספיק ימים עד ${failed.join(", ")}`;
+      else if (still > cap * 1.05) msg += `. העומס עדיין גבוה (עד ${Math.round(still)} דק׳ ביום), כדאי להוסיף ימים או להקטין חומר`;
+      showToast(msg, "i-split");
+    }
+    return { problems, cap, changed: work.length, failed };
+  } finally {
+    rebalancing = false;
+  }
 }
 
 $("btnExamPlan")?.addEventListener("click", () => openExamPlanModal());
@@ -3419,7 +3602,7 @@ $("examPlanForm")?.addEventListener("submit", (e) => {
   if (!examPlanDraft) buildExamPlan();
   if (examPlanDraft) saveExamPlan();
 });
-["examPlanName", "examPlanDate", "examPlanChapters", "examPlanCount", "examNoSaturday", "examReviewDays"].forEach((id) => {
+["examPlanName", "examPlanDate", "examPlanChapters", "examPlanCount", "examNoSaturday", "examReviewDays", "examDailyMode", "examDailyMinutes"].forEach((id) => {
   $(id)?.addEventListener("input", invalidateExamPreview);
   $(id)?.addEventListener("change", invalidateExamPreview);
 });
@@ -3508,6 +3691,7 @@ $("eventForm").addEventListener("submit", (e) => {
   closeEventModal();
   renderAll();
   showToast("האירוע נשמר", "i-check");
+  rebalanceStudyPlans(); // אירוע חדש (מבחן, חופש) יכול להתנגש בתוכנית קיימת
   if (notifPermission() === "default") requestNotifPermission();
   checkEventReminders();
 });
@@ -3532,6 +3716,7 @@ function deleteEvent(id) {
   appData.events = appData.events.filter((x) => x.id !== id);
   persist();
   renderAll();
+  rebalanceStudyPlans();
   return true;
 }
 $("btnDeleteEvent").addEventListener("click", () => {
@@ -4667,6 +4852,7 @@ loadData();
 })();
 
 carryOverUnfinished(false);
+rebalanceStudyPlans({ quiet: true });
 
 renderAll();
 
@@ -4683,6 +4869,19 @@ window.__sp = {
       persist();
       renderAll();
     },
+  },
+  // סימון/ביטול משימה לפי יום ומזהה (משמש את כרטיס הקבוצה)
+  setTaskDone: (dayKey, taskId, done) => {
+    const rec = appData.days[dayKey];
+    const task = rec?.tasks?.find((t) => t.id === taskId);
+    if (!task) return false;
+    task.done = !!done;
+    (task.subtasks || []).forEach((s) => (s.done = task.done));
+    task.updatedAt = rec.updatedAt = Date.now();
+    syncTaskAwards(task, rec);
+    persist();
+    renderAll();
+    return true;
   },
   calcStreak,
   calculateTaskProgress,
@@ -4733,6 +4932,8 @@ window.__sp = {
       rec.updatedAt = Date.now();
     },
     storeStudyPlan,
+    autoDailyMinutes,
+    rebalanceStudyPlans,
     planProgress: (id) => {
       const ev = (appData.events || []).find((e) => e.id === id);
       return ev ? planProgress(ev) : { learned: [], remaining: [] };

@@ -14,23 +14,30 @@ const parse = (k) => {
  * @param prep      Set של ימי הכנה: מקבלים חלק כפול מהחומר
  * @returns {error} או {days:[{key, chapters, review, prep}]}
  */
-export function splitMaterial({ chapters, from, exam, noSaturday = true, reviewDays = 2, prep = new Set() }) {
+export function splitMaterial({ chapters, from, exam, noSaturday = true, reviewDays = 2, prep = new Set(), blocked = new Set(), load = new Map(), cap = 0 }) {
   const available = [];
   for (let d = parse(from); keyOf(d) < exam; d.setDate(d.getDate() + 1)) {
     if (noSaturday && d.getDay() === 6) continue;
+    if (blocked.has(keyOf(d))) continue; // יום מבחן אחר או יום חופש
     available.push(keyOf(d));
   }
   if (!available.length) return { error: "אין ימי לימוד עד המבחן. בחרי תאריך מאוחר יותר." };
 
   // אם כל הפרקים כבר נלמדו, נשארו רק ימי חזרה
   const reviews = chapters.length ? Math.min(reviewDays, available.length - 1) : Math.min(reviewDays, available.length);
-  const study = reviews ? available.slice(0, -reviews) : available;
+  let study = reviews ? available.slice(0, -reviews) : available;
+  // ימים שכבר עמוסים (ממבחנים אחרים) מקבלים פחות חומר. cap = כמה דקות ביום אפשר ללמוד
+  const room = (k) => (cap ? Math.min(1, Math.max(0.15, (cap - (load.get(k) || 0)) / cap)) : 1);
+  if (cap && chapters.length && chapters.length <= study.length) {
+    const free = study.filter((k) => (load.get(k) || 0) < cap);
+    if (free.length >= chapters.length) study = free;
+  }
   const review = reviews ? available.slice(-reviews) : [];
   const days = [];
 
   if (chapters.length > study.length) {
     // יותר פרקים מימים: מחלקים ברצף, ויום הכנה מקבל בערך כפול
-    const weights = study.map((k) => (prep.has(k) ? 2 : 1));
+    const weights = study.map((k) => (prep.has(k) ? 2 : 1) * room(k));
     const total = weights.reduce((a, b) => a + b, 0);
     let acc = 0;
     let start = 0;

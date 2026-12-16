@@ -273,6 +273,7 @@ function examForm() {
       <label class="ai-label" for="aiExamMin">כמה דקות ללמוד ביום?</label>
       <input type="number" id="aiExamMin" class="ai-input-num" min="15" max="480" step="15" value="60" />
     </div>
+    <label class="ai-label"><input type="checkbox" id="aiExamAuto" checked /> לתת לעוזר לקבוע לבד כמה זמן ביום (לפי כמות החומר)</label>
     <label class="ai-label"><input type="checkbox" id="aiExamSat" checked /> בלי שבת</label>
     <label class="ai-label" for="aiExamNotes">מה קשה לך או חשוב להדגיש? (לא חובה)</label>
     <input type="text" id="aiExamNotes" class="event-field" maxlength="400" placeholder="למשל: שברים קשים לי, יש פרק שלא הבנתי" />
@@ -299,7 +300,7 @@ async function runExam() {
     eventId = ev?.id || null;
   }
   const topics = $("aiExamTopics").value.trim();
-  const perDay = Math.max(15, Math.min(480, Number($("aiExamMin").value) || 60));
+  let perDay = Math.max(15, Math.min(480, Number($("aiExamMin").value) || 60));
   const noSat = $("aiExamSat").checked;
   const todayKey = keyOf(new Date());
   if (!name) return (out.innerHTML = errorBox("כתבי שם למבחן."));
@@ -311,6 +312,12 @@ async function runExam() {
     days.push({ date: keyOf(d), minutes: perDay });
   }
   if (!days.length) return (out.innerHTML = errorBox("אין ימי לימוד עד המבחן. בחרי תאריך מאוחר יותר או בטלי את \"בלי שבת\"."));
+  if ($("aiExamAuto")?.checked) {
+    // זמן אוטומטי: לפי כמות הנושאים והימים הפנויים
+    const n = topics.split(/\r?\n/).filter((t) => t.trim()).length;
+    perDay = sp().planner.autoDailyMinutes(n, days.length);
+    days.forEach((d) => (d.minutes = perDay));
+  }
   out.innerHTML = loading("בונה תוכנית לימוד, זה לוקח כחצי דקה…");
   try {
     const r = await call("exam_plan", { examName: name, examDate: date, topics, days, notes: $("aiExamNotes").value.trim(), material: eventId ? sp().planner.examMaterial(eventId) : "" });
@@ -359,6 +366,7 @@ function saveExam() {
       key: d.date,
       review: d.review,
       chapters: d.review ? [] : [...new Set(d.sessions.map((s) => s.topic))],
+      minutes: d.sessions.reduce((n, s) => n + s.minutes, 0),
       title: `${d.review ? "חזרה" : "לימוד"} למבחן ${name} (${d.sessions.reduce((n, s) => n + s.minutes, 0)} דק׳)`,
       subtasks: d.sessions.map((s) => ({ title: `${s.minutes} דק׳ · ${s.topic}${s.how ? `: ${s.how}` : ""}`, ch: s.topic })),
     })),
