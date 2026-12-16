@@ -1,0 +1,486 @@
+diff --git a/ai.js b/ai.js
+index 3698e4f..a299c24 100644
+--- a/ai.js
++++ b/ai.js
+@@ -273,6 +273,7 @@ function examForm() {
+       <label class="ai-label" for="aiExamMin">כמה דקות ללמוד ביום?</label>
+       <input type="number" id="aiExamMin" class="ai-input-num" min="15" max="480" step="15" value="60" />
+     </div>
++    <label class="ai-label"><input type="checkbox" id="aiExamAuto" checked /> לתת לעוזר לקבוע לבד כמה זמן ביום (לפי כמות החומר)</label>
+     <label class="ai-label"><input type="checkbox" id="aiExamSat" checked /> בלי שבת</label>
+     <label class="ai-label" for="aiExamNotes">מה קשה לך או חשוב להדגיש? (לא חובה)</label>
+     <input type="text" id="aiExamNotes" class="event-field" maxlength="400" placeholder="למשל: שברים קשים לי, יש פרק שלא הבנתי" />
+@@ -299,7 +300,7 @@ async function runExam() {
+     eventId = ev?.id || null;
+   }
+   const topics = $("aiExamTopics").value.trim();
+-  const perDay = Math.max(15, Math.min(480, Number($("aiExamMin").value) || 60));
++  let perDay = Math.max(15, Math.min(480, Number($("aiExamMin").value) || 60));
+   const noSat = $("aiExamSat").checked;
+   const todayKey = keyOf(new Date());
+   if (!name) return (out.innerHTML = errorBox("כתבי שם למבחן."));
+@@ -311,6 +312,12 @@ async function runExam() {
+     days.push({ date: keyOf(d), minutes: perDay });
+   }
+   if (!days.length) return (out.innerHTML = errorBox("אין ימי לימוד עד המבחן. בחרי תאריך מאוחר יותר או בטלי את \"בלי שבת\"."));
++  if ($("aiExamAuto")?.checked) {
++    // זמן אוטומטי: לפי כמות הנושאים והימים הפנויים
++    const n = topics.split(/\r?\n/).filter((t) => t.trim()).length;
++    perDay = sp().planner.autoDailyMinutes(n, days.length);
++    days.forEach((d) => (d.minutes = perDay));
++  }
+   out.innerHTML = loading("בונה תוכנית לימוד, זה לוקח כחצי דקה…");
+   try {
+     const r = await call("exam_plan", { examName: name, examDate: date, topics, days, notes: $("aiExamNotes").value.trim(), material: eventId ? sp().planner.examMaterial(eventId) : "" });
+@@ -359,6 +366,7 @@ function saveExam() {
+       key: d.date,
+       review: d.review,
+       chapters: d.review ? [] : [...new Set(d.sessions.map((s) => s.topic))],
++      minutes: d.sessions.reduce((n, s) => n + s.minutes, 0),
+       title: `${d.review ? "חזרה" : "לימוד"} למבחן ${name} (${d.sessions.reduce((n, s) => n + s.minutes, 0)} דק׳)`,
+       subtasks: d.sessions.map((s) => ({ title: `${s.minutes} דק׳ · ${s.topic}${s.how ? `: ${s.how}` : ""}`, ch: s.topic })),
+     })),
+diff --git a/examplan.js b/examplan.js
+index 7759261..5be9b18 100644
+--- a/examplan.js
++++ b/examplan.js
+@@ -14,23 +14,30 @@ const parse = (k) => {
+  * @param prep      Set של ימי הכנה: מקבלים חלק כפול מהחומר
+  * @returns {error} או {days:[{key, chapters, review, prep}]}
+  */
+-export function splitMaterial({ chapters, from, exam, noSaturday = true, reviewDays = 2, prep = new Set() }) {
++export function splitMaterial({ chapters, from, exam, noSaturday = true, reviewDays = 2, prep = new Set(), blocked = new Set(), load = new Map(), cap = 0 }) {
+   const available = [];
+   for (let d = parse(from); keyOf(d) < exam; d.setDate(d.getDate() + 1)) {
+     if (noSaturday && d.getDay() === 6) continue;
++    if (blocked.has(keyOf(d))) continue; // יום מבחן אחר או יום חופש
+     available.push(keyOf(d));
+   }
+   if (!available.length) return { error: "אין ימי לימוד עד המבחן. בחרי תאריך מאוחר יותר." };
+ 
+   // אם כל הפרקים כבר נלמדו, נשארו רק ימי חזרה
+   const reviews = chapters.length ? Math.min(reviewDays, available.length - 1) : Math.min(reviewDays, available.length);
+-  const study = reviews ? available.slice(0, -reviews) : available;
++  let study = reviews ? available.slice(0, -reviews) : available;
++  // ימים שכבר עמוסים (ממבחנים אחרים) מקבלים פחות חומר. cap = כמה דקות ביום אפשר ללמוד
++  const room = (k) => (cap ? Math.min(1, Math.max(0.15, (cap - (load.get(k) || 0)) / cap)) : 1);
++  if (cap && chapters.length && chapters.length <= study.length) {
++    const free = study.filter((k) => (load.get(k) || 0) < cap);
++    if (free.length >= chapters.length) study = free;
++  }
+   const review = reviews ? available.slice(-reviews) : [];
+   const days = [];
+ 
+   if (chapters.length > study.length) {
+     // יותר פרקים מימים: מחלקים ברצף, ויום הכנה מקבל בערך כפול
+-    const weights = study.map((k) => (prep.has(k) ? 2 : 1));
++    const weights = study.map((k) => (prep.has(k) ? 2 : 1) * room(k));
+     const total = weights.reduce((a, b) => a + b, 0);
+     let acc = 0;
+     let start = 0;
+diff --git a/index.html b/index.html
+index 211de5d..f11b502 100644
+--- a/index.html
++++ b/index.html
+@@ -1034,6 +1034,17 @@
+                 <option value="3">שלושה ימי חזרה</option>
+               </select>
+             </label>
++            <label class="exam-review-select">
++              <span class="edit-label">זמן לימוד ביום</span>
++              <select id="examDailyMode" class="event-field">
++                <option value="auto" selected>אוטומטי: האתר קובע לפי העומס</option>
++                <option value="manual">אני קובעת</option>
++              </select>
++            </label>
++            <label class="exam-review-select hidden" id="examDailyMinutesWrap">
++              <span class="edit-label">מקסימום דקות ביום</span>
++              <input type="number" id="examDailyMinutes" class="event-field" min="30" max="480" step="15" value="120" />
++            </label>
+           </div>
+           <div class="exam-plan-preview hidden" id="examPlanPreview" aria-live="polite"></div>
+           <div class="setting-footer">
+diff --git a/renderer.js b/renderer.js
+index 8711db1..8067f42 100644
+--- a/renderer.js
++++ b/renderer.js
+@@ -917,6 +917,7 @@ async function pullFromCloud(user) {
+   startCloudListeners(user);
+   // רק עכשיו בטוח להוסיף משימות משיעורי הבית של הכיתה (אחרת היו נוצרות כפילויות)
+   dataReadyFor = user.uid;
++  rebalanceStudyPlans({ quiet: true });
+   window.dispatchEvent(new Event("sp-data-ready"));
+ }
+ 
+@@ -3116,6 +3117,7 @@ function openExamPlanModal(eventId = null) {
+   $("examPlanCount").value = "";
+   $("examNoSaturday").checked = ev?.plan ? ev.plan.noSaturday !== false : true;
+   $("examReviewDays").value = String(ev?.plan?.reviewDays || 2);
++  writeStudyTimeFields(studyTimePrefs());
+   $("btnSaveExamPlan").textContent = ev ? "שמירה וחלוקה מחדש" : "הוספת התוכנית";
+   planBusy = "";
+   $("examLinkInput").value = "";
+@@ -3308,7 +3310,10 @@ function buildExamPlan() {
+   const noSaturday = $("examNoSaturday").checked;
+   const reviewDays = Number($("examReviewDays").value) || 2;
+   const prep = new Set((appData.events || []).filter((e) => e.type === "prep").map((e) => e.date));
+-  const { days, error: problem } = splitMaterial({ chapters, from: todayKey, exam: dateKey, noSaturday, reviewDays, prep });
++  const timePrefs = readStudyTimeFields();
++  saveStudyTimePrefs(timePrefs);
++  const cap = timePrefs.mode === "manual" ? timePrefs.minutes : AUTO_DEFAULT_CAP;
++  const { days, error: problem } = splitMaterial({ chapters, from: todayKey, exam: dateKey, noSaturday, reviewDays, prep, blocked: blockedStudyDays(planEventId), load: dayLoads(planEventId), cap });
+   if (problem) return error(problem);
+   const all = [...planLearned, ...chapters];
+   const label = (key) => {
+@@ -3321,7 +3326,7 @@ function buildExamPlan() {
+     ${days
+       .map(
+         (d) =>
+-          `<div class="exam-plan-day ${d.review ? "is-review" : ""}"><b>${label(d.key)}${d.review ? " · יום חזרה" : d.prep ? " · יום הכנה" : ""}</b><span>${escapeHtml(d.review ? `חזרה על כל ${all.length} הפרקים` : d.chapters.join(" · "))}</span></div>`,
++          `<div class="exam-plan-day ${d.review ? "is-review" : ""}"><b>${label(d.key)}${d.review ? " · יום חזרה" : d.prep ? " · יום הכנה" : ""} · כ-${d.review ? REVIEW_MIN : d.chapters.length * CHAPTER_MIN} דק׳</b><span>${escapeHtml(d.review ? `חזרה על כל ${all.length} הפרקים` : d.chapters.join(" · "))}</span></div>`,
+       )
+       .join("")}`;
+   preview.classList.remove("hidden");
+@@ -3375,6 +3380,7 @@ function storeStudyPlan({ eventId, name, date, plan, days }) {
+       examPlanId: ev.id,
+       review: Boolean(day.review),
+       chapters: day.chapters,
++      ...(Number.isFinite(day.minutes) ? { minutes: Math.round(day.minutes) } : {}),
+       updatedAt: Date.now(),
+     });
+     rec.updatedAt = Date.now();
+@@ -3382,6 +3388,8 @@ function storeStudyPlan({ eventId, name, date, plan, days }) {
+   persist();
+   renderAll();
+   checkEventReminders();
++  // תוכנית חדשה או ערוכה: בודקים שאין התנגשות או עומס מול תוכניות אחרות, ומסדרים לבד
++  rebalanceStudyPlans();
+   return ev;
+ }
+ function saveExamPlan() {
+@@ -3397,6 +3405,7 @@ function saveExamPlan() {
+       key: day.key,
+       review: day.review,
+       chapters: day.chapters,
++      minutes: day.review ? REVIEW_MIN : day.chapters.length * CHAPTER_MIN,
+       title: day.review ? `חזרה למבחן ${d.name}: כל ${d.chapters.length} הפרקים` : `לימוד למבחן ${d.name}: ${day.chapters.join(" · ")}`,
+       subtasks: day.chapters.length > 1 ? day.chapters.map((c) => ({ title: c, ch: c })) : [],
+     })),
+@@ -3405,6 +3414,176 @@ function saveExamPlan() {
+   showToast(editing ? "החומר עודכן והחלוקה חושבה מחדש" : "תוכנית הלימוד נשמרה והמבחן נוסף ללוח", "i-check");
+ }
+ 
++/* ---------- סידור אוטומטי של חלוקת החומר ----------
++   עוזר הלימוד בודק את כל תוכניות המבחנים יחד. אם יש יום עמוס מדי, יום לימוד שנופל על מבחן אחר
++   או על יום חופש, משימות שנשארו בימים שעברו, או מבחן שהתאריך שלו השתנה, הוא מחלק מחדש את כל מה
++   שעוד לא נלמד, בלי לשאול. מה שכבר נלמד לא משתנה. */
++const STUDY_TIME_KEY = "sp-study-time";
++const CHAPTER_MIN = 40; // הערכה: כמה דקות לומדים פרק אחד
++const REVIEW_MIN = 40; // יום חזרה
++const AUTO_DEFAULT_CAP = 120;
++let rebalancing = false;
++
++function studyTimePrefs() {
++  try {
++    const p = JSON.parse(localStorage.getItem(STUDY_TIME_KEY) || "{}");
++    return { mode: p.mode === "manual" ? "manual" : "auto", minutes: Math.min(480, Math.max(30, Math.round(Number(p.minutes)) || 120)) };
++  } catch {
++    return { mode: "auto", minutes: 120 };
++  }
++}
++function saveStudyTimePrefs(p) {
++  try {
++    localStorage.setItem(STUDY_TIME_KEY, JSON.stringify(p));
++  } catch {
++    /* אין אחסון מקומי */
++  }
++}
++function readStudyTimeFields() {
++  const mode = $("examDailyMode")?.value === "manual" ? "manual" : "auto";
++  const minutes = Math.min(480, Math.max(30, Math.round(Number($("examDailyMinutes")?.value)) || 120));
++  return { mode, minutes };
++}
++function writeStudyTimeFields(p) {
++  if ($("examDailyMode")) $("examDailyMode").value = p.mode;
++  if ($("examDailyMinutes")) $("examDailyMinutes").value = String(p.minutes);
++  $("examDailyMinutesWrap")?.classList.toggle("hidden", p.mode !== "manual");
++}
++$("examDailyMode")?.addEventListener("change", () => $("examDailyMinutesWrap")?.classList.toggle("hidden", $("examDailyMode").value !== "manual"));
++
++const taskMinutes = (t) => (Number.isFinite(t.minutes) ? t.minutes : t.review ? REVIEW_MIN : Math.max(1, (t.chapters || []).length) * CHAPTER_MIN);
++
++/** ימים שאי אפשר ללמוד בהם: יום של מבחן ויום חופש */
++function blockedStudyDays(exceptEventId = null) {
++  return new Set((appData.events || []).filter((e) => e.id !== exceptEventId && (isExam(e) || e.type === "off")).map((e) => e.date));
++}
++/** כמה דקות לימוד מתוכננות בכל יום (משימות פתוחות של תוכניות מבחן) */
++function dayLoads(exceptEventId = null) {
++  const load = new Map();
++  upcomingExams().forEach((ev) => {
++    if (ev.id === exceptEventId) return;
++    planTasks(ev.id).forEach(({ key, task }) => {
++      if (calculateTaskProgress(task) === 100) return;
++      load.set(key, (load.get(key) || 0) + taskMinutes(task));
++    });
++  });
++  return load;
++}
++/** כמה דקות ביום מתאים: מחלקים את כל מה שנשאר בימים הפנויים, עם קצת מרווח */
++function autoDailyMinutes(chapters, usableDays, reviewDays = 2) {
++  const need = chapters * CHAPTER_MIN + reviewDays * REVIEW_MIN;
++  const per = (need / Math.max(1, usableDays)) * 1.3;
++  return Math.min(180, Math.max(60, Math.ceil(per / 15) * 15));
++}
++function activePlans() {
++  return upcomingExams().filter((ev) => ev.plan?.chapters?.length && planTasks(ev.id).length);
++}
++function autoCap(plans) {
++  const today = formatDateKey(new Date());
++  const blocked = blockedStudyDays();
++  const last = plans.reduce((m, ev) => (ev.date > m ? ev.date : m), today);
++  let usable = 0;
++  for (let d = parseDateKey(today); formatDateKey(d) < last; d.setDate(d.getDate() + 1)) {
++    const k = formatDateKey(d);
++    if (!blocked.has(k) && !(d.getDay() === 6 && plans.every((ev) => ev.plan.noSaturday !== false))) usable++;
++  }
++  const chapters = plans.reduce((n, ev) => n + planProgress(ev).remaining.length, 0);
++  return autoDailyMinutes(chapters, usable);
++}
++/** מה לא בסדר עכשיו בתוכניות. רשימה ריקה = הכול תקין */
++function planProblems(plans, cap) {
++  const today = formatDateKey(new Date());
++  const blocked = blockedStudyDays();
++  const problems = [];
++  const load = dayLoads();
++  const heavy = [...load.entries()].filter(([, m]) => m > cap * 1.05).sort((a, b) => b[1] - a[1]);
++  if (heavy.length) problems.push(`יום עמוס מדי (${Math.round(heavy[0][1])} דק׳ במקום עד ${cap})`);
++  plans.forEach((ev) => {
++    planTasks(ev.id).forEach(({ key, task }) => {
++      if (calculateTaskProgress(task) === 100) return;
++      if (blocked.has(key) && !problems.includes("לימוד שנפל על יום מבחן או חופש")) problems.push("לימוד שנפל על יום מבחן או חופש");
++      else if (key < today && !problems.includes("משימות שנשארו מימים שעברו")) problems.push("משימות שנשארו מימים שעברו");
++      else if (key >= ev.date && !problems.includes("תאריך מבחן שהשתנה")) problems.push("תאריך מבחן שהשתנה");
++    });
++  });
++  return problems;
++}
++
++/** בודק את כל התוכניות ומסדר מחדש אם צריך. force=true מסדר גם כשהכול נראה תקין */
++function rebalanceStudyPlans({ force = false, quiet = false } = {}) {
++  if (rebalancing) return null;
++  const plans = activePlans();
++  if (!plans.length) return null;
++  const prefs = studyTimePrefs();
++  const cap = prefs.mode === "manual" ? prefs.minutes : autoCap(plans);
++  const problems = planProblems(plans, cap);
++  if (!problems.length && !force) return null;
++  rebalancing = true;
++  try {
++    const today = formatDateKey(new Date());
++    const blocked = blockedStudyDays();
++    const prep = new Set((appData.events || []).filter((e) => e.type === "prep").map((e) => e.date));
++    // קודם מחשבים הכול, ורק אם הצליח משנים משימות. מה שנלמד כבר נשמר לפני שמפנים משימות
++    const load = new Map();
++    const work = [];
++    const failed = [];
++    plans
++      .map((ev) => ({ ev, ...planProgress(ev) }))
++      .sort((a, b) => a.ev.date.localeCompare(b.ev.date))
++      .forEach(({ ev, learned, remaining }) => {
++        const split = splitMaterial({
++          chapters: remaining,
++          from: today,
++          exam: ev.date,
++          noSaturday: ev.plan.noSaturday !== false,
++          reviewDays: ev.plan.reviewDays || 2,
++          prep,
++          blocked,
++          load,
++          cap,
++        });
++        if (split.error) return failed.push(examName(ev));
++        split.days.forEach((d) => load.set(d.key, (load.get(d.key) || 0) + (d.review ? REVIEW_MIN : d.chapters.length * CHAPTER_MIN)));
++        work.push({ ev, learned, remaining, days: split.days });
++      });
++    // אם הבעיה היחידה היא עומס שהחלוקה החדשה לא מקלה עליו, לא נוגעים במשימות (אחרת היו מתחלפות בכל טעינה)
++    const peak = (m) => Math.max(0, ...m.values());
++    if (!force && (!work.length || (problems.every((x) => x.startsWith("יום עמוס")) && peak(load) >= peak(dayLoads()) - 10))) {
++      if (!quiet && problems.length) showToast(`העומס גבוה (עד ${Math.round(peak(dayLoads()))} דק׳ ביום) ואין דרך להקל עליו עם הימים שנשארו. כדאי להוסיף ימים או להקטין חומר`, "i-split");
++      return { problems, cap, changed: 0, failed };
++    }
++    work.forEach(({ ev, learned, remaining, days }) => {
++      const name = examName(ev);
++      const all = [...new Set([...learned, ...remaining])];
++      storeStudyPlan({
++        eventId: ev.id,
++        name,
++        date: ev.date,
++        plan: { chapters: all },
++        days: days.map((d) => ({
++          key: d.key,
++          review: d.review,
++          chapters: d.chapters,
++          minutes: d.review ? REVIEW_MIN : d.chapters.length * CHAPTER_MIN,
++          title: d.review ? `חזרה למבחן ${name}: כל ${all.length} הפרקים` : `לימוד למבחן ${name}: ${d.chapters.join(" · ")}`,
++          subtasks: d.chapters.length > 1 ? d.chapters.map((c) => ({ title: c, ch: c })) : [],
++        })),
++      });
++    });
++    const still = Math.max(0, ...load.values());
++    if (!quiet) {
++      const why = problems[0] || "חלוקה מחדש";
++      let msg = `עוזר הלימוד סידר מחדש את חלוקת החומר (${why})`;
++      if (failed.length) msg += `. אין מספיק ימים עד ${failed.join(", ")}`;
++      else if (still > cap * 1.05) msg += `. העומס עדיין גבוה (עד ${Math.round(still)} דק׳ ביום), כדאי להוסיף ימים או להקטין חומר`;
++      showToast(msg, "i-split");
++    }
++    return { problems, cap, changed: work.length, failed };
++  } finally {
++    rebalancing = false;
++  }
++}
++
+ $("btnExamPlan")?.addEventListener("click", () => openExamPlanModal());
+ $("btnCloseExamPlan")?.addEventListener("click", closeExamPlanModal);
+ $("btnCancelExamPlan")?.addEventListener("click", closeExamPlanModal);
+@@ -3419,7 +3598,7 @@ $("examPlanForm")?.addEventListener("submit", (e) => {
+   if (!examPlanDraft) buildExamPlan();
+   if (examPlanDraft) saveExamPlan();
+ });
+-["examPlanName", "examPlanDate", "examPlanChapters", "examPlanCount", "examNoSaturday", "examReviewDays"].forEach((id) => {
++["examPlanName", "examPlanDate", "examPlanChapters", "examPlanCount", "examNoSaturday", "examReviewDays", "examDailyMode", "examDailyMinutes"].forEach((id) => {
+   $(id)?.addEventListener("input", invalidateExamPreview);
+   $(id)?.addEventListener("change", invalidateExamPreview);
+ });
+@@ -3508,6 +3687,7 @@ $("eventForm").addEventListener("submit", (e) => {
+   closeEventModal();
+   renderAll();
+   showToast("האירוע נשמר", "i-check");
++  rebalanceStudyPlans(); // אירוע חדש (מבחן, חופש) יכול להתנגש בתוכנית קיימת
+   if (notifPermission() === "default") requestNotifPermission();
+   checkEventReminders();
+ });
+@@ -3532,6 +3712,7 @@ function deleteEvent(id) {
+   appData.events = appData.events.filter((x) => x.id !== id);
+   persist();
+   renderAll();
++  rebalanceStudyPlans();
+   return true;
+ }
+ $("btnDeleteEvent").addEventListener("click", () => {
+@@ -4667,6 +4848,7 @@ loadData();
+ })();
+ 
+ carryOverUnfinished(false);
++rebalanceStudyPlans({ quiet: true });
+ 
+ renderAll();
+ 
+@@ -4684,6 +4866,19 @@ window.__sp = {
+       renderAll();
+     },
+   },
++  // סימון/ביטול משימה לפי יום ומזהה (משמש את כרטיס הקבוצה)
++  setTaskDone: (dayKey, taskId, done) => {
++    const rec = appData.days[dayKey];
++    const task = rec?.tasks?.find((t) => t.id === taskId);
++    if (!task) return false;
++    task.done = !!done;
++    (task.subtasks || []).forEach((s) => (s.done = task.done));
++    task.updatedAt = rec.updatedAt = Date.now();
++    syncTaskAwards(task, rec);
++    persist();
++    renderAll();
++    return true;
++  },
+   calcStreak,
+   calculateTaskProgress,
+   formatDateKey,
+@@ -4733,6 +4928,8 @@ window.__sp = {
+       rec.updatedAt = Date.now();
+     },
+     storeStudyPlan,
++    autoDailyMinutes,
++    rebalanceStudyPlans,
+     planProgress: (id) => {
+       const ev = (appData.events || []).find((e) => e.id === id);
+       return ev ? planProgress(ev) : { learned: [], remaining: [] };
+diff --git a/style.css b/style.css
+index 356640d..3bd448b 100644
+--- a/style.css
++++ b/style.css
+@@ -5307,6 +5307,10 @@ html.dark { --accent-ink: var(--accent-d); }
+   border: 2px solid #cfcbdc;
+   position: relative;
+ }
++/* בכרטיס שלי העיגול לחיץ: מסמן את המשימה ישירות */
++.mt-toggle { padding: 0; cursor: pointer; appearance: none; box-shadow: 0 0 0 6px transparent; }
++.mt-toggle:hover { border-color: #3fae7e; }
++.mt-toggle:focus-visible { outline: 2px solid #3fae7e; outline-offset: 3px; }
+ .mt.is-part .mt-dot { background: #f4c26b; border-color: #e0a23a; }
+ .mt.is-done .mt-dot { background: #3fae7e; border-color: #2f9a6c; }
+ .mt.is-done .mt-dot::after {
+diff --git a/sw.js b/sw.js
+index 1109bb2..e35b629 100644
+--- a/sw.js
++++ b/sw.js
+@@ -1,4 +1,4 @@
+-const CACHE_NAME = "study-planner-v32-2026-12";
++const CACHE_NAME = "study-planner-v34-2026-12";
+ const STATIC_ASSETS = [
+   "./",
+   "./index.html",
+diff --git a/teams.js b/teams.js
+index 8d1183c..29204b6 100644
+--- a/teams.js
++++ b/teams.js
+@@ -147,7 +147,8 @@ function buildStats() {
+     const dt = new Date(today);
+     dt.setDate(today.getDate() - i);
+     const k = s?.formatDateKey ? s.formatDateKey(dt) : dt.toISOString().slice(0, 10);
+-    const tasks = d.days?.[k]?.tasks || [];
++    // שיעורי בית מפורום הכיתה (t.hw) שייכים לכיתה ולא נחשפים בקבוצות שלי
++    const tasks = (d.days?.[k]?.tasks || []).filter((t) => !t.hw);
+     const done = tasks.filter((t) => prog(t) === 100);
+     days.push({
+       k,
+@@ -156,6 +157,7 @@ function buildStats() {
+       // כל המשימות של היום עם סטטוס וצבע (t=כותרת, d=הושלמה, p=אחוז, c=גוון)
+       tasks: share
+         ? tasks.slice(0, 25).map((t, idx) => ({
++            id: String(t.id || "").slice(0, 60),
+             t: String(t.title || "").slice(0, 60),
+             d: prog(t) === 100,
+             p: prog(t),
+@@ -949,7 +951,8 @@ function avatar(m) {
+ 
+ function memberCard(teamId, m, rank, isOwnerView) {
+   const me = m.uid === user.uid;
+-  const days = Array.isArray(m.days) ? m.days : [];
++  // בכרטיס שלי משתמשים בנתונים החיים, כדי שסימון יתעדכן מיד
++  const days = me && m.shareTasks !== false ? buildStats().days : Array.isArray(m.days) ? m.days : [];
+   const today = days[0] || { done: 0, total: 0 };
+   const weekDone = days.reduce((a, x) => a + (x.done || 0), 0);
+   const key = `${teamId}:${m.uid}`;
+@@ -967,7 +970,7 @@ function memberCard(teamId, m, rank, isOwnerView) {
+       ? `<ul class="mt-list">${list
+           .map(
+             (x) => `<li class="mt tone-${Number(x.c) || 0} ${x.d ? "is-done" : x.p > 0 ? "is-part" : ""}">
+-              <span class="mt-dot" role="img" aria-label="${x.d ? "הושלמה" : x.p > 0 ? "בתהליך" : "עדיין לא"}"></span>
++              ${me && x.id ? `<button type="button" class="mt-dot mt-toggle" data-mt-id="${esc(x.id)}" data-mt-day="${esc(dayKey)}" role="checkbox" aria-checked="${x.d}" aria-label="סימון המשימה כהושלמה"></button>` : `<span class="mt-dot" role="img" aria-label="${x.d ? "הושלמה" : x.p > 0 ? "בתהליך" : "עדיין לא"}"></span>`}
+               <span class="mt-title">${esc(x.t)}</span>
+               ${!x.d && x.p > 0 ? `<span class="mt-pct">${x.p}%</span>` : ""}
+             </li>`,
+@@ -1158,6 +1161,12 @@ document.addEventListener("click", (e) => {
+   if (!root || !root.contains(e.target)) return;
+   const el = e.target.closest("button");
+   if (!el) return;
++  if (el.dataset.mtId) {
++    // סימון משימה שלי מכרטיס הקבוצה: מתעדכן ישירות ברשימת המשימות שלי
++    sp()?.setTaskDone?.(el.dataset.mtDay, el.dataset.mtId, el.getAttribute("aria-checked") !== "true");
++    lastRenderSig = "";
++    return render();
++  }
+   if (el.dataset.spaceDay) {
+     spaceDay = el.dataset.spaceDay;
+     lastRenderSig = "";
