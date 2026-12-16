@@ -670,7 +670,7 @@ async function registerUser(user) {
       name: resolvedName,
       email: user.email || existing.email || "",
       photoURL: user.photoURL || existing.photoURL || "",
-      authProvider: user.providerData?.[0]?.providerId || existing.authProvider || "",
+      authProvider: (user.providerData || []).some((p) => p.providerId === "password") ? "password" : user.providerData?.[0]?.providerId || existing.authProvider || "",
       lastSeen: serverTimestamp(),
     };
     if (!snap.exists()) data.createdAt = serverTimestamp();
