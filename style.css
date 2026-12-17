@@ -2136,7 +2136,7 @@ body.dark .announcement-card {
   flex: none;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
-  background: var(--violet-tint);
+  background: transparent;
   font-size: calc(15px * var(--fs, 1));
 }
 .parking-item[draggable="true"] {
@@ -5876,7 +5876,7 @@ body.dark :is(.stat-card, .panel, .next-reward, .spotlight-box, .quote-card, .mo
     0 0 18px -2px color-mix(in srgb, var(--glow) 46%, transparent),
     inset 0 0 16px -8px color-mix(in srgb, var(--glow) 50%, transparent);
 }
-body.dark :is(.stat-card, .next-reward, .spotlight-box, .quote-card, .points-mini, .break-banner, .rewards-hero, .announcement-card, .task-card[class*="tone-"], .parking-item, .forum-hw, .week-stat, .week-message, .reward-item, .member-card) {
+body.dark :is(.stat-card, .next-reward, .spotlight-box, .quote-card, .points-mini, .break-banner, .rewards-hero, .announcement-card, .task-card[class*="tone-"], .forum-hw, .week-stat, .week-message, .reward-item, .member-card) {
   background: var(--surface);
 }
 body.dark .spotlight-box::after { display: none; }
@@ -6045,7 +6045,33 @@ body.dark .forum-avatar-letter { color: var(--text); }
 .profile-edit-preview { width: 112px; height: 112px; font-size: 52px; overflow: hidden; }
 .profile-edit-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .profile-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.profile-icons { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-bottom: 12px; }
+.profile-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 6px; margin-bottom: 12px; }
 .profile-icon { font-size: 22px; padding: 6px 0; border-radius: 12px; border: 2px solid transparent; background: var(--surface-3); cursor: pointer; }
 .profile-icon.active { border-color: var(--accent, #6c5ce7); }
 .profile-icon:focus-visible { outline: 2px solid var(--accent, #6c5ce7); outline-offset: 2px; }
+
+/* ==================== רספונסיביות: הידוק כללי ==================== */
+html, body { max-width: 100%; overflow-x: clip; }
+img, svg, video, canvas { max-width: 100%; }
+.container, .panel, .task-card, .member-card, .task-text, .member-name { min-width: 0; }
+.task-title, .task-meta, .member-card strong, .mt, .forum-post, .announcement-card { overflow-wrap: anywhere; }
+.modal-card { max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; }
+.mt-list { min-width: 0; }
+.mt { min-width: 0; }
+.mt > span:not(.mt-dot) { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .task-actions { flex-wrap: wrap; row-gap: 2px; }
+  .task-actions .icon-btn, .task-card .icon-btn { min-width: 40px; min-height: 40px; }
+  .member-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .day-picker { gap: 6px; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+  .day-chip { flex: none; }
+  .setting-footer { flex-wrap: wrap; }
+  .setting-footer .btn { flex: 1 1 120px; }
+  .profile-edit-avatar { flex-wrap: wrap; justify-content: center; text-align: center; }
+  .profile-edit-actions { justify-content: center; }
+}
+@media (max-width: 380px) {
+  .modal-card { padding: 14px 12px; }
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .member-avatar { width: 48px; height: 48px; }
+}

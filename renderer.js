@@ -665,12 +665,12 @@ async function registerUser(user) {
     const ref = doc(db, "users", user.uid);
     const snap = await getDoc(ref);
     const existing = snap.exists() ? snap.data() : {};
-    const resolvedName = (pendingName || user.displayName || existing.name || (user.email || "").split("@")[0] || "").trim();
+    const resolvedName = (pendingName || user.displayName || existing.name || "").trim();
     const data = {
       name: resolvedName,
       email: user.email || existing.email || "",
       photoURL: user.photoURL || existing.photoURL || "",
-      authProvider: (user.providerData || []).some((p) => p.providerId === "password") ? "password" : user.providerData?.[0]?.providerId || existing.authProvider || "",
+      authProvider: user.providerData?.[0]?.providerId || existing.authProvider || "",
       lastSeen: serverTimestamp(),
     };
     if (!snap.exists()) data.createdAt = serverTimestamp();
@@ -906,7 +906,6 @@ async function pullFromCloud(user) {
 
     localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
     renderAll();
-    checkHomeworkReminders();
   } catch (err) {
     console.warn("Initial cloud pull skipped:", err.message);
   } finally {
@@ -1018,7 +1017,6 @@ function startCloudListeners(user) {
         if (changed) {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
           renderAll();
-          checkHomeworkReminders();
         }
       } finally {
         isApplyingRemote = false;
@@ -2592,7 +2590,9 @@ function renderDailyView() {
     return;
   }
 
-  listEl.innerHTML = visible
+  // משימות שלא הושלמו למעלה ואלה שהושלמו למטה. הסדר בתוך כל קבוצה נשמר
+  const ordered = [...visible].sort((a, b) => Number(calculateTaskProgress(a) === 100) - Number(calculateTaskProgress(b) === 100));
+  listEl.innerHTML = ordered
     .map((task, i) => {
       const c = getCat(task.category);
       const pct = calculateTaskProgress(task);
@@ -3773,63 +3773,6 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") checkEventReminders();
 });
 setTimeout(checkEventReminders, 3000);
-
-/* תזכורת לשיעורי בית: בערב שלפני תאריך השיעור/ההגשה.
-   תזכורת אחת לכל שיעור בית בכל תאריך, רק אם הוא עדיין לא הושלם. */
-const HW_REMINDERS_KEY = "sp_hw_reminders_v1";
-function checkHomeworkReminders() {
-  const now = new Date();
-  if (now.getHours() < 19 || !appData?.days) return;
-
-  const dueDate = new Date(now);
-  dueDate.setDate(dueDate.getDate() + 1);
-  const dueKey = formatDateKey(dueDate);
-
-  let notified = {};
-  try {
-    notified = JSON.parse(localStorage.getItem(HW_REMINDERS_KEY) || "{}");
-    if (!notified || typeof notified !== "object" || Array.isArray(notified)) notified = {};
-  } catch (_) {}
-
-  const alreadySent = new Set(Array.isArray(notified[dueKey]) ? notified[dueKey] : []);
-  const pending = new Map();
-  Object.values(appData.days).forEach((record) => {
-    (record?.tasks || []).forEach((task) => {
-      const hw = task?.hw;
-      if (!hw?.id || !hw?.team || hw.date !== dueKey) return;
-      if (calculateTaskProgress(task) >= 100) return;
-      const id = `${hw.team}/${hw.id}`;
-      if (alreadySent.has(id) || pending.has(id)) return;
-      pending.set(id, String(task.title || "שיעורי בית").trim());
-    });
-  });
-
-  if (!pending.size) return;
-
-  const titles = [...pending.values()];
-  const shown = titles.slice(0, 3);
-  const more = titles.length > shown.length ? ` ועוד ${titles.length - shown.length}` : "";
-  const body = `מחר צריך להכין את שיעורי הבית: ${shown.join(" · ")}${more}`;
-  showToast(titles.length === 1 ? `תזכורת למחר: ${titles[0]}` : `יש ${titles.length} משימות שיעורי בית להכין למחר`, "i-book");
-  notify("events", "תזכורת לשיעורי הבית למחר 📚", body, { tag: `homework-${dueKey}` }).catch(() => {});
-
-  notified[dueKey] = [...alreadySent, ...pending.keys()].slice(-150);
-  const cutoff = new Date(now);
-  cutoff.setDate(cutoff.getDate() - 30);
-  const cutoffKey = formatDateKey(cutoff);
-  Object.keys(notified).forEach((key) => {
-    if (key < cutoffKey) delete notified[key];
-  });
-  try {
-    localStorage.setItem(HW_REMINDERS_KEY, JSON.stringify(notified));
-  } catch (_) {}
-}
-setInterval(checkHomeworkReminders, 60000);
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") checkHomeworkReminders();
-});
-window.addEventListener("sp-data-changed", checkHomeworkReminders);
-setTimeout(checkHomeworkReminders, 3500);
 
 /* ==================== לוח שנה: שנה / חודש, לועזי / עברי ==================== */
 function calendarDayInfo(key) {

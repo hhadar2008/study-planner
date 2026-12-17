@@ -980,7 +980,8 @@ function memberCard(teamId, m, rank, isOwnerView) {
     tasksHtml = '<p class="subtitle">אין נתונים ליום הזה.</p>';
   } else {
     // חברה שעוד לא עדכנה את האתר: מציגים לפחות את מה שהושלם
-    const list = Array.isArray(sel.tasks) ? sel.tasks : (sel.titles || []).map((t, i) => ({ t, d: true, p: 100, c: i % 8 }));
+    const rawList = Array.isArray(sel.tasks) ? sel.tasks : (sel.titles || []).map((t, i) => ({ t, d: true, p: 100, c: i % 8 }));
+    const list = [...rawList].sort((a, b) => Number(Boolean(a.d)) - Number(Boolean(b.d))); // שהושלמו למטה
     tasksHtml = list.length
       ? `<ul class="mt-list">${list
           .map(

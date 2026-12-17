@@ -175,38 +175,19 @@ function applyAssigned(id) {
   const api = sp()?.homework;
   if (!a?.items || !user || !api?.ready(user.uid)) return;
   api.sync(id, T()?.name?.(id) || "", a.items, user.uid, a.from, a.complete).forEach((p) => setDone(id, p.id, p.done));
-  // render() משווה חתימה לפני ציור; אין לאפס אותה בכל Snapshot.
-  // כך עדכון Firestore שלא שינה את התצוגה לא יגרום לציור חוזר.
+  lastSig = "";
   render();
 }
-
-// פעולות זהות על אותו שיעור בית מתאחדות; פעולות הפוכות מתבצעות לפי הסדר.
-const pendingHomeworkWrites = new Map();
 async function setDone(team, id, done) {
-  const uid = user?.uid;
-  if (!uid) return false;
-  const key = `${uid}:${team}:${id}`;
-  const previous = pendingHomeworkWrites.get(key);
-  if (previous?.done === Boolean(done)) return previous.promise;
-
-  const run = (previous?.promise || Promise.resolve())
-    .catch(() => {})
-    .then(async () => {
-      await updateDoc(doc(db, "teams", team, "homework", id), {
-        doneBy: done ? arrayUnion(uid) : arrayRemove(uid),
-      });
-      if (done) reward(team, id);
-      return true;
-    });
-
-  pendingHomeworkWrites.set(key, { done: Boolean(done), promise: run });
   try {
-    return await run;
+    await updateDoc(doc(db, "teams", team, "homework", id), {
+      doneBy: done ? arrayUnion(user.uid) : arrayRemove(user.uid),
+    });
+    if (done) reward(team, id);
+    return true;
   } catch (err) {
     console.warn("Homework update failed:", err);
     return false;
-  } finally {
-    if (pendingHomeworkWrites.get(key)?.promise === run) pendingHomeworkWrites.delete(key);
   }
 }
 window.addEventListener("sp-data-ready", () => {

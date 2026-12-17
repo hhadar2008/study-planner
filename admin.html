@@ -540,7 +540,7 @@
               </select>
             </div>
             <div class="actions">
-              <button class="secondary small" id="sync-auth-btn" title="טוען מחדש את רשימת המשתמשות מ-Firestore"><svg class="ic"><use href="#i-reset"/></svg> רענון רשימת המשתמשות</button>
+              <button class="secondary small" id="sync-auth-btn" title="משלים משתמשות שנרשמו (למשל באימייל) ולא הופיעו ברשימה"><svg class="ic"><use href="#i-reset"/></svg> סנכרון משתמשות מההתחברות</button>
               <button class="secondary small" id="export-users-btn"><svg class="ic"><use href="#i-download"/></svg> ייצוא לאקסל</button>
               <button class="secondary small" id="export-full-btn" title="כולל כל המשימות והצעדים הקטנים של כל המשתמשות"><svg class="ic"><use href="#i-download"/></svg> ייצוא מלא</button>
             </div>
@@ -914,8 +914,6 @@
           loginView.classList.add("hidden");
           dashboardView.classList.remove("hidden");
           await loadDashboardData();
-          // רשימת המשתמשות מבוססת על מסמכי Firestore.
-          // משתמשת חסרה תתווסף אוטומטית כשתפתח את האתר בגרסה המעודכנת ותתחבר.
         } else {
           dashboardView.classList.add("hidden");
           loginView.classList.remove("hidden");
@@ -1547,15 +1545,21 @@
         const btn = $("sync-auth-btn");
         const status = $("export-status");
         btn.disabled = true;
-        status.textContent = "מרעננת את רשימת המשתמשות…";
+        status.textContent = "מסנכרנת משתמשות מהתחברות…";
         try {
+          const f = await import("https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js");
+          const { app } = await import("./firebase-config.js");
+          const call = f.httpsCallable(f.getFunctions(app, "europe-west1"), "syncUsersFromAuth", { timeout: 170000 });
+          const { data } = await call({});
+          status.textContent = `נבדקו ${data.total} חשבונות. נוספו ${data.created} משתמשות חדשות והושלמו פרטים ל-${data.filled}.`;
           await loadUsers();
           renderStats();
           renderUsers();
-          status.textContent = "הרשימה עודכנה. חשבון חדש או חסר יופיע לאחר שהמשתמשת תיכנס לאתר בגרסה המעודכנת.";
         } catch (err) {
-          console.warn("Users refresh failed:", err);
-          status.textContent = "רענון המשתמשות נכשל: " + (err?.message || err);
+          console.warn("Auth sync failed:", err);
+          status.textContent = err?.code?.includes("not-found") || err?.code?.includes("internal")
+            ? "הפונקציה עוד לא פורסמה. להריץ: firebase deploy --only functions"
+            : "הסנכרון נכשל: " + (err?.message || err);
         } finally {
           btn.disabled = false;
         }
