@@ -2,12 +2,19 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isAdmin() {
+    // מנהלות ראשיות: הן היחידות שמוסיפות ומסירות מנהלות אחרות (מהלשונית "מנהלות" בלוח הבקרה)
+    function isRootAdmin() {
       return request.auth != null
         && request.auth.uid in [
           'Nki2VD3YWQROSr1RPFKLIWvgk7H3',
           'kAdIgbvdAQYXDERGaOagPOZTLTu1'
         ];
+    }
+    // מנהלת = ראשית, או מי שנוספה לאוסף admins
+    function isAdmin() {
+      return isRootAdmin()
+        || (request.auth != null
+            && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
     function signedIn() {
       return request.auth != null;
@@ -26,6 +33,12 @@ service cloud.firestore {
     function isRoomHost(code) {
       return request.auth != null
         && get(/databases/$(database)/documents/shareRooms/$(code)).data.hostUid == request.auth.uid;
+    }
+
+    // מנהלות שנוספו מהאתר. כל אחת קוראת רק את הרשומה של עצמה, וכותבות רק המנהלות הראשיות
+    match /admins/{adminId} {
+      allow read: if isAdmin() || isOwner(adminId);
+      allow create, update, delete: if isRootAdmin();
     }
 
     // כל משתמשת קוראת וכותבת רק את המסמך של עצמה; המנהלת קוראת הכול

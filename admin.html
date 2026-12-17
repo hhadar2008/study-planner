@@ -402,7 +402,7 @@
         <div class="login-mark"><svg class="ic"><use href="#i-lock"/></svg></div>
         <span class="kicker">אזור ניהול</span>
         <h1 style="font-size: 26px">כניסת מנהלת</h1>
-        <p class="sub" style="margin-top: 0">התחברי עם חשבון ה-Admin שיצרת ב-Firebase.</p>
+        <p class="sub" style="margin-top: 0">התחברי עם אימייל וסיסמה, או עם Google אם נוספת כמנהלת.</p>
         <form id="login-form">
           <label for="email">אימייל</label>
           <input type="email" id="email" required autocomplete="username" placeholder="admin@example.com" />
@@ -411,6 +411,7 @@
           <button type="submit" style="width: 100%; justify-content: center">התחברות</button>
           <div id="login-error" class="status-msg error" role="alert"></div>
         </form>
+        <button type="button" class="secondary" id="login-google" style="width: 100%; justify-content: center; margin-top: 10px">התחברות עם Google</button>
       </div>
 
       <!-- לוח בקרה -->
@@ -439,6 +440,7 @@
           <button class="nav-btn" role="tab" id="tab-feedback" aria-controls="page-feedback" aria-selected="false" tabindex="-1" data-nav="feedback">פניות <span class="badge" id="nav-fb-count" aria-label="פניות חדשות">0</span></button>
           <button class="nav-btn" role="tab" id="tab-log" aria-controls="page-log" aria-selected="false" tabindex="-1" data-nav="log">יומן פעילות</button>
           <button class="nav-btn" role="tab" id="tab-credits" aria-controls="page-credits" aria-selected="false" tabindex="-1" data-nav="credits">קרדיטים</button>
+          <button class="nav-btn hidden" role="tab" id="tab-admins" aria-controls="page-admins" aria-selected="false" tabindex="-1" data-nav="admins">מנהלות</button>
           <button class="nav-btn" role="tab" id="tab-ai" aria-controls="page-ai" aria-selected="false" tabindex="-1" data-nav="ai">עוזר AI <span class="badge" id="nav-ai-state">כבוי</span></button>
         </nav>
 
@@ -628,6 +630,20 @@
         </div>
         </section>
 
+        <!-- מנהלות -->
+        <section data-page="admins" id="page-admins" role="tabpanel" aria-labelledby="tab-admins" class="hidden">
+          <div class="card">
+            <h3>מנהלות האתר</h3>
+            <p class="sub">מנהלת רואה את כל המשתמשות והנתונים שלהן, שולחת הודעות ובונוסים, ומנהלת את עוזר ה-AI. הוסיפי רק מי שאת סומכת עליה. כדי שתוכל להתחבר ללוח הזה, היא צריכה להיכנס לאתר פעם אחת (עם Google או אימייל).</p>
+            <label for="adm-email">אימייל של המשתמשת</label>
+            <input type="email" id="adm-email" list="adm-users" autocomplete="off" placeholder="name@gmail.com" />
+            <datalist id="adm-users"></datalist>
+            <button id="adm-add">הוספה כמנהלת</button>
+            <div id="adm-status" class="status-msg" role="status"></div>
+            <div id="adm-list" style="margin-top: 14px"></div>
+          </div>
+        </section>
+
         <!-- עוזר AI -->
         <section data-page="ai" id="page-ai" role="tabpanel" aria-labelledby="tab-ai" class="hidden">
           <div class="card">
@@ -800,6 +816,8 @@
       import { renderSections, plainText, splitTitle } from "./msgformat.js";
       import {
         signInWithEmailAndPassword,
+        GoogleAuthProvider,
+        signInWithPopup,
         signOut,
         onAuthStateChanged,
       } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
@@ -909,8 +927,26 @@
       const loginView = $("login-view");
       const dashboardView = $("dashboard-view");
 
+      // אותה רשימה כמו isRootAdmin() ב-firestore.rules. רק הן מנהלות את רשימת המנהלות
+      const ROOT_ADMINS = ["Nki2VD3YWQROSr1RPFKLIWvgk7H3", "kAdIgbvdAQYXDERGaOagPOZTLTu1"];
+      let isRoot = false;
+      async function checkAdmin(user) {
+        if (ROOT_ADMINS.includes(user.uid)) return true;
+        try {
+          return (await getDoc(doc(db, "admins", user.uid))).exists();
+        } catch (_) {
+          return false;
+        }
+      }
       onAuthStateChanged(auth, async (user) => {
         if (user) {
+          if (!(await checkAdmin(user))) {
+            $("login-error").textContent = "לחשבון הזה אין הרשאת ניהול. אפשר לבקש ממנהלת להוסיף אותך.";
+            await signOut(auth);
+            return;
+          }
+          isRoot = ROOT_ADMINS.includes(user.uid);
+          $("tab-admins").classList.toggle("hidden", !isRoot);
           loginView.classList.add("hidden");
           dashboardView.classList.remove("hidden");
           await loadDashboardData();
@@ -927,6 +963,16 @@
           await signInWithEmailAndPassword(auth, $("email").value.trim(), $("password").value);
         } catch (err) {
           $("login-error").textContent = "שגיאת התחברות: בדקי שהאימייל, הסיסמה וה-UID תואמים להגדרות ב-Firebase.";
+        }
+      });
+      $("login-google").addEventListener("click", async () => {
+        $("login-error").textContent = "";
+        try {
+          await signInWithPopup(auth, new GoogleAuthProvider());
+        } catch (err) {
+          if (err?.code === "auth/popup-closed-by-user" || err?.code === "auth/cancelled-popup-request") return;
+          $("login-error").textContent =
+            err?.code === "auth/popup-blocked" ? "הדפדפן חסם את חלון ההתחברות. אפשרי חלונות קופצים לאתר ונסי שוב." : "ההתחברות עם Google נכשלה: " + (err?.code || err?.message || err);
         }
       });
       $("logout-btn").addEventListener("click", () => signOut(auth));
@@ -958,7 +1004,7 @@
       });
       // ניווט במקלדת בין הלשוניות (חיצים, Home, End). ב-RTL חץ שמאלה = הבא
       $("nav").addEventListener("keydown", (e) => {
-        const tabs = [...document.querySelectorAll("[data-nav]")];
+        const tabs = [...document.querySelectorAll("[data-nav]")].filter((b) => !b.classList.contains("hidden"));
         const i = tabs.findIndex((t) => t.classList.contains("active"));
         let n = null;
         if (e.key === "ArrowLeft") n = (i + 1) % tabs.length;
@@ -1020,7 +1066,7 @@
       });
       let savedPage = null;
       try { savedPage = sessionStorage.getItem("admin_page"); } catch (_) {}
-      if (savedPage && document.querySelector(`[data-page="${savedPage}"]`)) showPage(savedPage);
+      if (savedPage && savedPage !== "admins" && document.querySelector(`[data-page="${savedPage}"]`)) showPage(savedPage);
 
       /* ==================== טעינת נתונים ==================== */
       /* ==================== עוזר AI: הפעלה, מכסה ושימוש היום ==================== */
@@ -1268,6 +1314,7 @@
         loadAiSettings();
         loadCredits();
         await Promise.all([loadAnnouncement(), loadUsers(), loadEvents()]);
+        if (isRoot) await loadAdmins();
         watchFeedback();
         renderStats();
         renderUsers();
@@ -1540,6 +1587,92 @@
           alert("האיפוס נכשל: " + (err?.message || err));
         }
       }
+
+      /* ==================== מנהלות ==================== */
+      let adminDocs = [];
+      async function loadAdmins() {
+        try {
+          const snap = await getDocs(collection(db, "admins"));
+          adminDocs = [];
+          snap.forEach((d) => adminDocs.push({ id: d.id, ...d.data() }));
+        } catch (e) {
+          console.warn("Admins load:", e);
+          $("adm-status").textContent = "לא הצלחתי לטעון את המנהלות. כנראה שחוקי האבטחה החדשים עוד לא פורסמו ב-Firebase.";
+          $("adm-status").className = "status-msg error";
+          adminDocs = [];
+        }
+        renderAdmins();
+      }
+      function renderAdmins() {
+        $("adm-users").innerHTML = users
+          .filter((u) => u.email && !adminDocs.some((a) => a.id === u.id) && !ROOT_ADMINS.includes(u.id))
+          .map((u) => `<option value="${escapeHtml(u.email)}">${escapeHtml(shownName(u) || "")}</option>`)
+          .join("");
+        const row = (id, name, email, note, removable) => `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line, rgba(0,0,0,.08))">
+            <div style="flex:1;min-width:0"><strong>${escapeHtml(name || email || id)}</strong>
+            <div style="color:var(--muted);font-size:.85rem">${escapeHtml(email || "")}${note ? " · " + escapeHtml(note) : ""}</div></div>
+            ${removable ? `<button class="secondary small" data-adm-remove="${escapeHtml(id)}">הסרה</button>` : ""}
+          </div>`;
+        const roots = ROOT_ADMINS.map((id) => {
+          const u = userMap.get(id);
+          return row(id, u ? shownName(u) : "", u?.email, "מנהלת ראשית", false);
+        });
+        const added = adminDocs.map((a) => {
+          const u = userMap.get(a.id);
+          return row(a.id, (u && shownName(u)) || a.name, u?.email || a.email, "", true);
+        });
+        $("adm-list").innerHTML = roots.join("") + added.join("");
+      }
+      $("adm-add").addEventListener("click", async () => {
+        const status = $("adm-status");
+        const email = $("adm-email").value.trim().toLowerCase();
+        status.className = "status-msg";
+        if (!email) return;
+        const u = users.find((x) => String(x.email || "").toLowerCase() === email);
+        if (!u) {
+          status.className = "status-msg error";
+          status.textContent = "לא נמצאה משתמשת עם האימייל הזה. היא צריכה להיכנס לאתר פעם אחת, ואז ללחוץ כאן על רענון הנתונים.";
+          return;
+        }
+        if (ROOT_ADMINS.includes(u.id) || adminDocs.some((a) => a.id === u.id)) {
+          status.textContent = "היא כבר מנהלת.";
+          return;
+        }
+        if (!confirm(`להוסיף את ${shownName(u) || u.email} כמנהלת? היא תראה את כל המשתמשות והנתונים שלהן.`)) return;
+        try {
+          await setDoc(doc(db, "admins", u.id), {
+            email: u.email,
+            name: shownName(u) || "",
+            addedBy: auth.currentUser.uid,
+            addedAt: serverTimestamp(),
+          });
+          $("adm-email").value = "";
+          status.textContent = `${shownName(u) || u.email} נוספה כמנהלת. היא נכנסת ללוח הזה מהעמוד admin.html.`;
+          await loadAdmins();
+        } catch (err) {
+          console.warn("Add admin failed:", err);
+          status.className = "status-msg error";
+          status.textContent = /permission-denied/.test(String(err?.code))
+            ? "אין הרשאה. צריך לפרסם את חוקי Firestore החדשים (firestore.rules), ורק מנהלת ראשית יכולה להוסיף."
+            : "ההוספה נכשלה: " + (err?.message || err);
+        }
+      });
+      $("adm-list").addEventListener("click", async (e) => {
+        const b = e.target.closest("[data-adm-remove]");
+        if (!b) return;
+        const id = b.dataset.admRemove;
+        const u = userMap.get(id);
+        if (!confirm(`להסיר את ${(u && shownName(u)) || u?.email || "המנהלת"} מהניהול?`)) return;
+        try {
+          await deleteDoc(doc(db, "admins", id));
+          $("adm-status").className = "status-msg";
+          $("adm-status").textContent = "הוסרה מהניהול.";
+          await loadAdmins();
+        } catch (err) {
+          $("adm-status").className = "status-msg error";
+          $("adm-status").textContent = "ההסרה נכשלה: " + (err?.message || err);
+        }
+      });
 
       // משתמשת נרשמת לרשימה לבד ברגע שהיא נכנסת לאתר, אז אין צורך בשרת. הכפתור רק טוען את הרשימה מחדש
       $("sync-auth-btn").addEventListener("click", async () => {
