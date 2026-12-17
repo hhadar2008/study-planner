@@ -184,6 +184,8 @@ let appData = {
 // כשמוסיפים צעד קטן מציירים מחדש את הרשימה בלי להפעיל שוב את אנימציית הכניסה של כל הכרטיסים והצעדים.
 // רק הצעד החדש עצמו נכנס באנימציה.
 let quietRender = false;
+let lastTaskListKey = "";
+let renderQuietIds = new Set(); // משימות שכבר מוצגות: הצעדים שלהן לא מהבהבים בציור מחדש
 let freshSubId = null;
 
 let selectedDate = new Date();
@@ -2533,7 +2535,7 @@ function renderCatControls(tasks) {
 
 function subtaskHtml(task, sub, big = false) {
   return `
-    <li class="subtask-item ${quietRender && sub.id !== freshSubId ? "no-enter" : ""}" ${big ? 'style="font-size:18px;padding:6px 8px;"' : `draggable="true" data-drag-task="${task.id}" data-drag-sub="${sub.id}"`}>
+    <li class="subtask-item ${(quietRender || renderQuietIds.has(task.id)) && sub.id !== freshSubId ? "no-enter" : ""}" ${big ? 'style="font-size:18px;padding:6px 8px;"' : `draggable="true" data-drag-task="${task.id}" data-drag-sub="${sub.id}"`}>
       ${big ? "" : `<span class="sub-grip" aria-hidden="true" title="גרירה למשימה אחרת">⋮⋮</span>`}
       <label class="subtask-left">
         <input type="checkbox" data-action="toggle-sub" data-task-id="${task.id}" data-sub-id="${sub.id}" ${sub.done ? "checked" : ""} />
@@ -2596,6 +2598,12 @@ function renderDailyView() {
   const madeToday = (t) => Number.isFinite(t.createdAt) && !t.hw && !t.examPlanId && formatDateKey(new Date(t.createdAt)) === createdKey;
   const rank = (t) => (calculateTaskProgress(t) === 100 ? 2 : madeToday(t) ? 0 : 1);
   const ordered = [...visible].sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? b.createdAt - a.createdAt : 0));
+  // רינדור חוזר באותו יום ובאותו סינון (למשל אחרי סימון משימה): משימות שכבר מוצגות לא "נכנסות" מחדש
+  const listKey = formatDateKey(selectedDate) + "|" + activeFilter;
+  const prevTop = new Map();
+  if (listKey === lastTaskListKey) listEl.querySelectorAll(".task-card").forEach((el) => prevTop.set(el.dataset.card, el.getBoundingClientRect().top));
+  lastTaskListKey = listKey;
+  renderQuietIds = new Set(prevTop.keys());
   listEl.innerHTML = ordered
     .map((task, i) => {
       const c = getCat(task.category);
@@ -2607,7 +2615,7 @@ function renderDailyView() {
         ? task.tone % TONE_COUNT
         : tasks.indexOf(task) % TONE_COUNT;
       return `
-      <article class="task-card cat-${c.id} tone-${tone} ${pct === 100 ? "is-done" : ""} ${quietRender ? "no-enter" : ""}" data-card="${task.id}" style="animation-delay:${i * 0.04}s">
+      <article class="task-card cat-${c.id} tone-${tone} ${pct === 100 ? "is-done" : ""} ${quietRender || prevTop.has(task.id) ? "no-enter" : ""}" data-card="${task.id}" style="animation-delay:${i * 0.04}s">
         <div class="task-top">
           <div class="task-main-left">
             <input type="checkbox" data-action="toggle-task" data-id="${task.id}" ${task.done ? "checked" : ""} aria-label="סימון משימה" />
@@ -2634,6 +2642,15 @@ function renderDailyView() {
       </article>`;
     })
     .join("");
+  // הזזה חלקה של כרטיסים שהשתנה מקומם (למשל משימה שהושלמה יורדת למטה), במקום קפיצה
+  if (prevTop.size && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    listEl.querySelectorAll(".task-card").forEach((el) => {
+      const before = prevTop.get(el.dataset.card);
+      if (before === undefined) return;
+      const dy = before - el.getBoundingClientRect().top;
+      if (Math.abs(dy) > 2) el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 280, easing: "cubic-bezier(.2,.8,.2,1)" });
+    });
+  }
 }
 
 /* ==================== עריכה בתוך השורה (צעד קטן) ==================== */
