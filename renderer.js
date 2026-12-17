@@ -1663,7 +1663,8 @@ function persist() {
    המשימה עצמה עוברת (אותו מזהה), כך שבסנכרון בין מכשירים לא נוצרות כפילויות. */
 const CARRY_LOOKBACK_DAYS = 14;
 function carryOverUnfinished(rerender = true) {
-  if (!getPrefs().carryOver) return 0;
+  // שיעורי בית מהפורום שלא הושלמו עוברים תמיד להיום. שאר המשימות עוברות רק אם ההגדרה פעילה
+  const carryAll = Boolean(getPrefs().carryOver);
   const todayKey = formatDateKey(new Date());
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - CARRY_LOOKBACK_DAYS);
@@ -1676,7 +1677,7 @@ function carryOverUnfinished(rerender = true) {
   keys.forEach((key) => {
     const rec = appData.days[key];
     const left = (rec.tasks || []).filter(
-      (t) => !t.done && calculateTaskProgress(t) < 100,
+      (t) => (carryAll || t.hw) && !t.done && calculateTaskProgress(t) < 100,
     );
     if (!left.length) return;
     today = today || getDayRecord(todayKey);
