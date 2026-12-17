@@ -32,6 +32,10 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
       allow create, update: if isOwner(userId);
+      // המנהלת יכולה לאפס רק את שדות הפרופיל (שם, סטטוס, תמונה)
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['nickname', 'status', 'avatar', 'avatarIcon', 'profileResetAt']);
       allow delete: if isAdmin();
 
       match /days/{day} {
@@ -106,6 +110,12 @@ service cloud.firestore {
     }
 
     // ההודעה הגלובלית: קריאה לכולן, כתיבה למנהלת בלבד
+    // מפתחות Gemini: כל משתמשת מחוברת קוראת, רק המנהלת כותבת
+    match /aiKeysPublic/{id} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
     match /settings/{docId} {
       allow read: if true;
       allow write: if isAdmin();
