@@ -5,13 +5,13 @@ import {
   doc,
   addDoc,
   setDoc,
-  updateDoc,
   deleteDoc,
   onSnapshot,
   query,
   where,
   serverTimestamp,
   arrayUnion,
+  writeBatch,
   arrayRemove,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
@@ -141,7 +141,7 @@ function watchSchedule() {
 }
 /* ==================== שיעורי הבית של כל הכיתות שלי ← המשימות שלי ====================
    רץ גם כשהפורום סגור. ההמרה עצמה ושמירת המצב ב-renderer.js (syncHomework). */
-const ASSIGN_BACK_DAYS = 7;
+const ASSIGN_BACK_DAYS = 30;
 const assigned = {}; // teamId -> { unsub, from, items, complete }
 function assignFrom() {
   const d = new Date();
@@ -174,16 +174,25 @@ function applyAssigned(id) {
   const a = assigned[id];
   const api = sp()?.homework;
   if (!a?.items || !user || !api?.ready(user.uid)) return;
-  api.sync(id, T()?.name?.(id) || "", a.items, user.uid, a.from, a.complete).forEach((p) => setDone(id, p.id, p.done));
+  const push = api.sync(id, T()?.name?.(id) || "", a.items, user.uid, a.from, a.complete);
+  [true, false].forEach((done) => {
+    const ids = push.filter((p) => p.done === done).map((p) => p.id);
+    if (ids.length) setDone(id, ids, done);
+  });
   lastSig = "";
   render();
 }
-async function setDone(team, id, done) {
+// כמה מזהים = אותם שיעורי בית שנוספו פעמיים. נכתבים יחד, כדי שהסנכרון לא יראה מצב חצוי
+async function setDone(team, ids, done) {
   try {
-    await updateDoc(doc(db, "teams", team, "homework", id), {
-      doneBy: done ? arrayUnion(user.uid) : arrayRemove(user.uid),
-    });
-    if (done) reward(team, id);
+    const batch = writeBatch(db);
+    ids.forEach((id) =>
+      batch.update(doc(db, "teams", team, "homework", id), {
+        doneBy: done ? arrayUnion(user.uid) : arrayRemove(user.uid),
+      }),
+    );
+    await batch.commit();
+    if (done) reward(team, ids[0]);
     return true;
   } catch (err) {
     console.warn("Homework update failed:", err);
@@ -198,9 +207,9 @@ window.addEventListener("sp-teams-changed", watchAssigned);
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && watchAssigned());
 // סומן במשימות של היום ← מעדכנים את הפורום
 window.addEventListener("sp-hw-changed", async (e) => {
-  const { team, id, done } = e.detail;
+  const { team, id, also, done } = e.detail;
   if (!user) return;
-  if (!(await setDone(team, id, done))) toast("הסימון נשמר אצלך, ויעודכן בפורום כשהחיבור יחזור", "i-clock");
+  if (!(await setDone(team, [id, ...(also || [])], done))) toast("הסימון נשמר אצלך, ויעודכן בפורום כשהחיבור יחזור", "i-clock");
 });
 
 function watchHomework() {
@@ -359,8 +368,14 @@ function reward(team, id) {
 async function toggleDone(id) {
   const item = hw.find((h) => h.id === id);
   if (!item || !user) return;
-  const ok = await setDone(teamId, id, !(item.doneBy || []).includes(user.uid));
-  if (!ok) toast("לא הצלחנו לעדכן. נסי שוב", "i-lock");
+  const team = teamId;
+  const done = !(item.doneBy || []).includes(user.uid);
+  const key = sp()?.homework?.key;
+  const ids = [id, ...(key ? hw.filter((h) => h.id !== id && key(h) === key(item)).map((h) => h.id) : [])];
+  if (!(await setDone(team, ids, done))) return toast("לא הצלחנו לעדכן. נסי שוב", "i-lock");
+  if (sp()?.homework?.ready(user.uid)) sp().homework.mark(team, T()?.name?.(team) || "", item, done);
+  lastSig = "";
+  render();
 }
 
 async function removeHomework(id) {
