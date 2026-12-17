@@ -2591,8 +2591,11 @@ function renderDailyView() {
     return;
   }
 
-  // משימות שלא הושלמו למעלה ואלה שהושלמו למטה. הסדר בתוך כל קבוצה נשמר
-  const ordered = [...visible].sort((a, b) => Number(calculateTaskProgress(a) === 100) - Number(calculateTaskProgress(b) === 100));
+  // סדר התצוגה: 1) משימות שלא הושלמו ושיצרתי היום (החדשה ביותר ראשונה), 2) שאר הלא-הושלמו בסדרן, 3) מה שהושלם
+  const createdKey = formatDateKey(new Date());
+  const madeToday = (t) => Number.isFinite(t.createdAt) && !t.hw && !t.examPlanId && formatDateKey(new Date(t.createdAt)) === createdKey;
+  const rank = (t) => (calculateTaskProgress(t) === 100 ? 2 : madeToday(t) ? 0 : 1);
+  const ordered = [...visible].sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? b.createdAt - a.createdAt : 0));
   listEl.innerHTML = ordered
     .map((task, i) => {
       const c = getCat(task.category);
@@ -4441,6 +4444,7 @@ $("addTaskForm").addEventListener("submit", (e) => {
     done: false,
     isTopPriority: dayRecord.tasks.length === 0,
     subtasks: [],
+    createdAt: Date.now(),
     updatedAt: Date.now(),
   });
   dayRecord.updatedAt = Date.now();
@@ -4721,6 +4725,7 @@ document.addEventListener("click", (e) => {
         done: false,
         isTopPriority: false,
         subtasks: [],
+        createdAt: Date.now(),
         updatedAt: Date.now(),
       });
       dayRecord.updatedAt = Date.now();
@@ -4930,6 +4935,7 @@ window.__sp = {
         done: false,
         isTopPriority: rec.tasks.length === 0,
         subtasks: subtasks.map((t) => ({ id: uid(), title: String(t).slice(0, 120), done: false })),
+        createdAt: Date.now(),
         updatedAt: Date.now(),
       });
       rec.updatedAt = Date.now();
