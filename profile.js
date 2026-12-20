@@ -19,7 +19,7 @@ const esc = (s) =>
 const toast = (t, ic = "i-check") => window.__sp?.showToast?.(t, ic);
 
 let uid = null;
-let data = { nickname: "", status: "", avatar: "", icon: "" };
+let data = { nickname: "", status: "", avatar: "", icon: "", gender: "f" };
 let draft = null;
 let unsub = null;
 
@@ -40,6 +40,9 @@ window.__profile = {
   get icon() {
     return data.icon;
   },
+  get gender() {
+    return data.gender;
+  },
 };
 
 function apply(d) {
@@ -48,7 +51,9 @@ function apply(d) {
     status: clean(d?.status, STATUS_MAX),
     avatar: safeAvatar(d?.avatar),
     icon: ICONS.includes(d?.avatarIcon) ? d.avatarIcon : "",
+    gender: d?.gender === "m" ? "m" : "f",
   };
+  window.__gender?.sync(data.gender); // לשון זכר/נקבה לפי הבחירה בפרופיל
   window.dispatchEvent(new Event("sp-profile-changed"));
 }
 
@@ -102,6 +107,8 @@ function ensureModal() {
     </div>
     <p class="subtitle">או לבחור אייקון (התמונה, אם יש, מוצגת במקומו)</p>
     <div class="profile-icons" id="profileIcons" role="group" aria-label="אייקון לפרופיל"></div>
+    <label class="edit-label" for="profileGender">אני</label>
+    <select class="event-field" id="profileGender"><option value="f">בת (לשון נקבה)</option><option value="m">בן (לשון זכר)</option></select>
     <label class="edit-label" for="profileNickname">השם שלי</label>
     <input class="event-field" id="profileNickname" maxlength="${NICK_MAX}" placeholder="איך לקרוא לך בקבוצות ובכיתה" />
     <label class="edit-label" for="profileStatus">סטטוס</label>
@@ -165,6 +172,7 @@ function open() {
   draft = { avatar: data.avatar, icon: data.icon };
   $("profileNickname").value = data.nickname;
   $("profileStatus").value = data.status;
+  $("profileGender").value = data.gender;
   showError("");
   paint();
   $("profileModal").classList.remove("hidden");
@@ -187,6 +195,7 @@ async function save() {
         status: clean($("profileStatus").value, STATUS_MAX),
         avatar: safeAvatar(draft.avatar),
         avatarIcon: draft.icon,
+        gender: $("profileGender").value === "m" ? "m" : "f",
         profileUpdatedAt: serverTimestamp(),
       },
       { merge: true },

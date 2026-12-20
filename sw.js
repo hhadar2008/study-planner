@@ -11,6 +11,7 @@ const STATIC_ASSETS = [
   "./notify.js",
   "./renderer.js",
   "./settings.js",
+  "./gender.js",
   "./profile.js",
   "./teams.js",
   "./forum.js",

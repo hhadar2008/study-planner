@@ -18,7 +18,12 @@
       "**/node_modules/**",
       "docs/**",
       "archive/**",
-      "README.md"
+      "README.md",
+      "**/* (*)*",
+      "**/*.patch",
+      "**/*.zip",
+      "download",
+      "firebase-hosting-merge.yml"
     ],
     "headers": [
       {

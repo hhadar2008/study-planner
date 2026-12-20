@@ -4,6 +4,7 @@ import {
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
   updateProfile,
+  onAuthStateChanged,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
 import {
   collection,
@@ -303,6 +304,25 @@ document.addEventListener("click", async (e) => {
   }
 });
 $("emailAuthForm")?.addEventListener("submit", submitEmail);
+
+// בעת טעינת האתר, אם המשתמשת כבר מחוברת באימייל, משלימים את מסמך המשתמשת ב-Firestore.
+// כך גם חשבונות קיימים יופיעו ברשימת הניהול בלי צורך ב-Cloud Functions.
+let lastEmailDirectoryUid = "";
+onAuthStateChanged(auth, async (user) => {
+  if (!user) {
+    lastEmailDirectoryUid = "";
+    return;
+  }
+  const providers = (user.providerData || []).map((p) => p.providerId);
+  if (!providers.includes("password") || lastEmailDirectoryUid === user.uid) return;
+  lastEmailDirectoryUid = user.uid;
+  try {
+    await saveEmailUserToDirectory(user);
+  } catch (err) {
+    lastEmailDirectoryUid = "";
+    console.error("Could not save signed-in email user to Firestore:", err);
+  }
+});
 
 // פתיחה מחדש של מסך ההתחברות (למשל מתוך ההגדרות, למי שנכנסה בלי התחברות)
 export function openLoginGate() {

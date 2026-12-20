@@ -19,7 +19,7 @@ export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const TZ = "Asia/Jerusalem";
 
 /* ---------- הנחיות קבועות לעוזר ---------- */
-const SYSTEM = `את "עוזרת הלמידה" של אתר מתכנן הלימודים, אתר לתלמידות.
+const SYSTEM_F = `את "עוזרת הלמידה" של אתר מתכנן הלימודים, אתר לתלמידות.
 כללים:
 - כותבת בעברית, בפנייה בלשון נקבה, בשפה נקייה, מכבדת וחמה, בלי סלנג גס.
 - התוכן מתאים לציבור שומר תורה ומצוות: צנוע, ללא תכנים לא ראויים, ללא התייחסות לתרבות חילונית לא רלוונטית.
@@ -28,6 +28,23 @@ const SYSTEM = `את "עוזרת הלמידה" של אתר מתכנן הלימו
 - לא ממציאה מקורות, ציטוטים או עובדות. אם לא בטוחה, אומרת זאת בפשטות.
 - קצרה וברורה. מעדיפה צעדים קטנים ומעשיים.
 - לא מבקשת ולא שומרת פרטים אישיים.`;
+
+// למשתמש שבחר "בן" העוזר מדבר בלשון זכר ומציג את עצמו בזכר
+function systemPrompt() {
+  if (!window.__gender?.isMale?.()) return SYSTEM_F;
+  return SYSTEM_F
+    .replace('את "עוזרת הלמידה"', 'אתה "עוזר הלמידה"')
+    .replace("לתלמידות", "לתלמידים")
+    .replace("כותבת בעברית, בפנייה בלשון נקבה", "כותב בעברית, בפנייה בלשון זכר")
+    .replace("מכבדת וחמה", "מכבד וחם")
+    .replace("עוזרת רק", "עוזר רק")
+    .replace("מחזירה בעדינות", "מחזיר בעדינות")
+    .replace("לא פוסקת", "לא פוסק")
+    .replace("לא ממציאה", "לא ממציא")
+    .replace("אם לא בטוחה, אומרת", "אם לא בטוח, אומר")
+    .replace("קצרה וברורה. מעדיפה", "קצר וברור. מעדיף")
+    .replace("לא מבקשת ולא שומרת", "לא מבקש ולא שומר");
+}
 
 
 const str = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -163,7 +180,7 @@ async function callModel({ prompt, json, maxTokens, model, parts = [], tools = n
   if (!keys.length) throw new AiError("failed-precondition", "העוזר עוד לא הוגדר, או שכל המפתחות עמוסים כרגע. נסי שוב מאוחר יותר.");
   const start = Math.floor(Math.random() * keys.length);
   const body = {
-    systemInstruction: { parts: [{ text: SYSTEM }] },
+    systemInstruction: { parts: [{ text: systemPrompt() }] },
     contents: [{ role: "user", parts: [...parts, { text: prompt }] }],
     ...(tools ? { tools } : {}),
     generationConfig: { maxOutputTokens: maxTokens, ...(json ? { responseMimeType: "application/json" } : {}) },

@@ -1,0 +1,12 @@
+העלאת האתר ל-Firebase (מהמחשב, בלי GitHub):
+
+1. פתחי את ה-zip לתיקייה חדשה וריקה (לא מעל תיקייה ישנה, כדי שלא יישארו קבצים כפולים).
+2. פתחי PowerShell בתיקייה הזו.
+3. אם צריך התחברות:  firebase login
+4. העלאת האתר והחוקים:
+   firebase deploy --only "hosting,firestore:rules"
+5. אחרי ההעלאה: רענון חזק באתר (Ctrl+Shift+R), ובטלפון לסגור ולפתוח את האפליקציה.
+
+הערות:
+- קובץ firebase.json כולל עכשיו רשימת התעלמות: קבצים כפולים (עם מספר בסוגריים), patch ו-zip לא יעלו לאתר גם אם יישארו בתיקייה.
+- את החוקים אפשר גם להעלות ידנית מ-Firebase Console: Firestore Database, לשונית Rules, הדבקת התוכן של firestore.rules ו-Publish.

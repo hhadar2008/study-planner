@@ -144,6 +144,8 @@ function profileFields() {
   return { photoURL: p.avatar || user?.photoURL || "", icon: p.icon || "", status: p.status || "" };
 }
 
+const STUDY_CATEGORIES = new Set(["study", "write", "practice"]);
+
 function buildStats() {
   const s = sp();
   const d = s?.getData?.() || {};
@@ -155,8 +157,9 @@ function buildStats() {
     const dt = new Date(today);
     dt.setDate(today.getDate() - i);
     const k = s?.formatDateKey ? s.formatDateKey(dt) : dt.toISOString().slice(0, 10);
-    // שיעורי בית מפורום הכיתה (t.hw) שייכים לכיתה ולא נחשפים בקבוצות שלי
-    const tasks = (d.days?.[k]?.tasks || []).filter((t) => !t.hw);
+    // בקבוצה רואים רק משימות לימוד: לימוד, סיכום וכתיבה, תרגול ומבחנים.
+    // משימות אישיות, מנוחה ובריאות, ושיעורי בית מהפורום (שייכים לכיתה) לא נחשפים לחברות הקבוצה
+    const tasks = (d.days?.[k]?.tasks || []).filter((t) => !t.hw && (!t.category || STUDY_CATEGORIES.has(t.category)));
     const done = tasks.filter((t) => prog(t) === 100);
     days.push({
       k,
@@ -186,6 +189,7 @@ function buildStats() {
     uid: user.uid,
     name: firstName(),
     ...profileFields(),
+    g: window.__gender?.isMale?.() ? "m" : "f",
     points: d.points || 0,
     pointsWeek,
     streak: s?.calcStreak ? s.calcStreak() : 0,
@@ -222,7 +226,7 @@ let lastClassSig = "";
 async function publishClassCards() {
   if (!user || !classIds.length) return;
   const card = statsFor("class");
-  const sig = JSON.stringify([card.name, card.photoURL, card.icon, card.status, classIds]);
+  const sig = JSON.stringify([card.name, card.photoURL, card.icon, card.status, card.g, classIds]);
   if (sig === lastClassSig) return;
   lastClassSig = sig;
   for (const id of [...classIds]) {
@@ -1002,7 +1006,7 @@ function memberCard(teamId, m, rank, isOwnerView) {
     isOwnerView && !me
       ? `<button class="btn btn-ghost btn-sm" data-remove="${esc(m.uid)}" data-name="${esc(m.name || "")}">הסרה</button>`
       : "";
-  const studyingBadge = isStudying(m) ? ' <span class="study-badge">● לומדת עכשיו</span>' : "";
+  const studyingBadge = isStudying(m) ? ` <span class="study-badge">● ${m.g === "m" ? "לומד" : "לומדת"} עכשיו</span>` : "";
   return `<article class="panel member-card ${me ? "is-me" : ""}">
     <div class="member-top">
       <span class="member-rank">${rank}</span>

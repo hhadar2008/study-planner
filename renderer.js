@@ -1023,13 +1023,6 @@ function startCloudListeners(user) {
       } finally {
         isApplyingRemote = false;
       }
-      if (!changed) return;
-      if (dedupeTasks()) {
-        persist();
-        renderAll();
-      }
-      // הגיעו ימים ממכשיר אחר: מיישרים אותם שוב מול הפורום
-      if (dataReadyFor === user.uid) window.dispatchEvent(new Event("sp-data-ready"));
     },
     (err) => console.warn("User days listener error:", err),
   );
@@ -1674,7 +1667,6 @@ const CARRY_LOOKBACK_DAYS = 14;
 function carryOverUnfinished(rerender = true) {
   // שיעורי בית מהפורום שלא הושלמו עוברים תמיד להיום. שאר המשימות עוברות רק אם ההגדרה פעילה
   const carryAll = Boolean(getPrefs().carryOver);
-  const removed = dedupeTasks();
   const todayKey = formatDateKey(new Date());
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - CARRY_LOOKBACK_DAYS);
@@ -1703,13 +1695,7 @@ function carryOverUnfinished(rerender = true) {
       moved++;
     });
   });
-  if (!moved) {
-    if (removed) {
-      persist();
-      if (rerender) renderAll();
-    }
-    return 0;
-  }
+  if (!moved) return 0;
   today.updatedAt = Date.now();
   persist();
   if (rerender) renderAll();
@@ -2005,204 +1991,71 @@ function closeRewardModal(claim) {
 }
 
 // שיעורי בית מהפורום שווים את הנקודות שכתובות בפורום, ולא מקבלים עליהם פעמיים
-const taskPoints = (task) => (task.hw && !task.hw.own ? POINTS.homework : POINTS.task);
+const taskPoints = (task) => (task.hw ? POINTS.homework : POINTS.task);
 
 /* ==================== שיעורי בית מהפורום ↔ משימות ====================
    כל שיעור בית של הכיתה הופך למשימה (מזהה קבוע: hw_{id}), ו"סיימתי" נשמר בשני המקומות.
    task.hw = { team, id, date, s } כאשר s הוא המצב האחרון שידוע שזהה בשני הצדדים.
    מי שהשתנה מאז s הוא הצד שקובע, וכך סימון בלי חיבור לא הולך לאיבוד. */
-const normTitle = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
-const hwTitle = (h) => `${h.subject}: ${h.text}`.slice(0, 200);
-// שתי בנות שהוסיפו את אותם שיעורי בית = משימה אחת
-const hwKey = (h) => `${h.date}|${normTitle(hwTitle(h))}`;
-const hwIds = (task) => (task.hw ? [task.hw.id, ...(task.hw.also || [])] : []);
-function findHwTasks(ids) {
-  const wanted = new Set(ids);
-  return Object.keys(appData.days)
-    .sort()
-    .reverse() // העותק מהיום המאוחר ביותר ראשון
-    .flatMap((key) => {
-      const rec = appData.days[key];
-      return (rec.tasks || []).filter((t) => hwIds(t).some((id) => wanted.has(id))).map((task) => ({ key, rec, task }));
-    });
-}
 function findHwTask(id) {
-  return findHwTasks([id])[0] || null;
-}
-
-/* ---------- איחוד משימות כפולות ---------- */
-function mergeDuplicate(keep, extra) {
-  const extraDone = calculateTaskProgress(extra) === 100;
-  const anyDone = extraDone || calculateTaskProgress(keep) === 100;
-  const subs = new Map((keep.subtasks || []).map((s) => [s.id, s]));
-  (extra.subtasks || []).forEach((s) => {
-    const have = subs.get(s.id);
-    if (!have) subs.set(s.id, s);
-    else {
-      have.done = Boolean(have.done || s.done);
-      have.awarded = Boolean(have.awarded || s.awarded);
-    }
-  });
-  keep.subtasks = [...subs.values()];
-  if (anyDone) keep.subtasks.forEach((s) => (s.done = true));
-  keep.done = anyDone || (keep.subtasks.length > 0 && keep.subtasks.every((s) => s.done));
-  keep.awarded = Boolean(keep.awarded || extra.awarded);
-  if (extra.hw) {
-    if (!keep.hw) keep.hw = extra.hw;
-    else {
-      keep.hw.s = Boolean(keep.hw.s || extra.hw.s);
-      const also = [...new Set([...hwIds(keep), ...hwIds(extra)])].filter((id) => id !== keep.hw.id);
-      if (also.length) keep.hw.also = also;
-    }
+  for (const [key, rec] of Object.entries(appData.days)) {
+    const task = (rec.tasks || []).find((t) => t.hw?.id === id);
+    if (task) return { key, rec, task };
   }
-  keep.updatedAt = Date.now();
+  return null;
 }
-// אותה משימה ביותר ממקום אחד (למשל אחרי סנכרון בין מכשירים): נשאר עותק אחד ביום המאוחר, עם כל מה שסומן
-function dedupeTasks() {
-  const seen = new Map();
-  let removed = 0;
-  Object.keys(appData.days)
-    .sort()
-    .reverse()
-    .forEach((day) => {
-      const rec = appData.days[day];
-      const keep = [];
-      (rec.tasks || []).forEach((t) => {
-        const keys = [t.id, t.hw && `hw:${t.hw.id}`].filter(Boolean);
-        const first = keys.map((k) => seen.get(k)).find(Boolean);
-        const entry = first || { rec, task: t };
-        keys.forEach((k) => seen.set(k, entry));
-        if (!first) {
-          keep.push(t);
-          return;
-        }
-        mergeDuplicate(first.task, t);
-        first.rec.updatedAt = Date.now();
-        removed++;
-      });
-      if (keep.length !== (rec.tasks || []).length) {
-        rec.tasks = keep;
-        rec.updatedAt = Date.now();
-      }
-    });
-  return removed;
-}
-
 function addHwTask(teamId, className, h, mine) {
   const today = formatDateKey(new Date());
-  const day = h.date < today ? today : h.date;
-  const hw = { team: teamId, id: h.id, date: h.date, s: mine, cls: String(className || "").slice(0, 40) };
-  // כבר כתבת משימה כזאת ביד? מחברים אותה לפורום במקום ליצור עוד אחת
-  const names = [normTitle(hwTitle(h))];
-  if (normTitle(h.text).length >= 10) names.push(normTitle(h.text));
-  for (const key of new Set([h.date, day])) {
-    const rec = appData.days[key];
-    const own = rec?.tasks?.find((t) => !t.hw && !t.examPlanId && names.includes(normTitle(t.title)));
-    if (!own) continue;
-    own.hw = { ...hw, s: false, own: true };
-    if (mine && calculateTaskProgress(own) < 100) {
-      own.done = true;
-      (own.subtasks || []).forEach((x) => (x.done = true));
-    }
-    own.hw.s = mine;
-    own.updatedAt = rec.updatedAt = Date.now();
-    return;
-  }
-  const rec = getDayRecord(day);
+  const rec = getDayRecord(h.date < today ? today : h.date);
   rec.tasks.push({
     id: `hw_${h.id}`,
-    title: hwTitle(h),
+    title: `${h.subject}: ${h.text}`.slice(0, 200),
     tone: rec.tasks.length % TONE_COUNT,
     category: "study",
     done: mine,
     awarded: mine,
     isTopPriority: false,
     subtasks: [],
-    hw,
+    hw: { team: teamId, id: h.id, date: h.date, s: mine, cls: String(className || "").slice(0, 40) },
     updatedAt: Date.now(),
   });
   rec.updatedAt = Date.now();
 }
-
-// מסמן את המשימה לפי הפורום. מחזיר true אם משהו השתנה
-function applyHwDone({ rec, task }, done) {
-  const differs = (calculateTaskProgress(task) === 100) !== done;
-  if (task.hw.s === done && !differs) return false;
-  task.hw.s = done;
-  if (differs) {
-    task.done = done;
-    (task.subtasks || []).forEach((x) => (x.done = done));
-    syncTaskAwards(task, rec);
-  }
-  task.updatedAt = rec.updatedAt = Date.now();
-  return true;
-}
-
 /** מיישר את המשימות לפי מצב הפורום. מחזיר מה צריך לעדכן בפורום */
 function syncHomework(teamId, className, items, userId, from, complete) {
   const today = formatDateKey(new Date());
-  const recent = addDateKey(today, -7); // משימות חדשות נוספות רק מהשבוע האחרון
   const dismissed = new Set(appData.hwDismissed);
   const push = [];
-  let changed = dedupeTasks() > 0;
+  let changed = false;
   let added = 0;
-  const groups = new Map();
   items.forEach((h) => {
-    const key = hwKey(h);
-    groups.set(key, [...(groups.get(key) || []), h]);
-  });
-  groups.forEach((group) => {
-    const h = group[0];
-    const ids = group.map((x) => x.id);
-    const isMine = (x) => (x.doneBy || []).includes(userId);
-    const mine = group.some(isMine);
-    const hits = findHwTasks(ids);
-    if (!hits.length) {
-      if (ids.some((id) => dismissed.has(id)) || h.date < recent || (mine && h.date < today)) return;
+    const mine = (h.doneBy || []).includes(userId);
+    const hit = findHwTask(h.id);
+    if (!hit) {
+      if (dismissed.has(h.id) || (mine && h.date < today)) return;
       addHwTask(teamId, className, h, mine);
       changed = true;
-      if (!mine && group.every((x) => x.uid !== userId)) added++;
+      if (!mine && h.uid !== userId) added++;
+      return;
     }
-    const [hit, ...extras] = hits.length ? hits : findHwTasks(ids);
-    if (!hit) return;
-    extras.forEach(({ rec, task }) => {
-      mergeDuplicate(hit.task, task);
-      rec.tasks = rec.tasks.filter((t) => t !== task);
-      rec.updatedAt = hit.rec.updatedAt = Date.now();
-      changed = true;
-    });
-    const { task, rec } = hit;
-    const also = [...new Set([...hwIds(task), ...ids])].filter((id) => id !== task.hw.id);
-    if (also.length !== (task.hw.also || []).length) {
-      task.hw.also = also;
+    const { rec, task } = hit;
+    const done = calculateTaskProgress(task) === 100;
+    if (task.hw.s !== mine) {
+      task.hw.s = mine;
+      if (done !== mine) {
+        task.done = mine;
+        (task.subtasks || []).forEach((x) => (x.done = mine));
+        syncTaskAwards(task, rec);
+      }
       task.updatedAt = rec.updatedAt = Date.now();
       changed = true;
-    }
-    if (task.hw.s !== mine && applyHwDone(hit, mine)) changed = true;
-    const done = calculateTaskProgress(task) === 100;
-    group.filter((x) => isMine(x) !== done).forEach((x) => push.push({ id: x.id, done }));
+    } else if (done !== mine) push.push({ id: h.id, done });
   });
-  // נמחק מהפורום: מסירים גם מהמשימות, אלא אם כבר הושלם או שכתבת אותה בעצמך
+  // נמחק מהפורום: מסירים גם מהמשימות, אלא אם כבר הושלם
   if (complete) {
     const ids = new Set(items.map((h) => h.id));
     Object.values(appData.days).forEach((rec) => {
-      const keep = (rec.tasks || []).filter((t) => {
-        if (!(t.hw?.team === teamId && t.hw.date >= from)) return true;
-        const left = hwIds(t).filter((id) => ids.has(id));
-        if (left.length) {
-          if (!ids.has(t.hw.id)) {
-            t.hw.id = left[0];
-            t.hw.also = left.slice(1);
-          }
-          return true;
-        }
-        if (t.hw.own) {
-          delete t.hw;
-          changed = true;
-          return true;
-        }
-        return calculateTaskProgress(t) === 100;
-      });
+      const keep = (rec.tasks || []).filter((t) => !(t.hw?.team === teamId && t.hw.date >= from && !ids.has(t.hw.id) && calculateTaskProgress(t) < 100));
       if (keep.length === (rec.tasks || []).length) return;
       rec.tasks = keep;
       rec.updatedAt = Date.now();
@@ -2216,21 +2069,9 @@ function syncHomework(teamId, className, items, userId, from, complete) {
   if (added) showToast(added === 1 ? "שיעורי בית חדשים מהכיתה נוספו למשימות" : `${added} שיעורי בית מהכיתה נוספו למשימות`, "i-forum");
   return push;
 }
-// סימון "סיימתי" בפורום עובר ישר למשימות, גם בשיעורי בית ישנים
-function markHomework(teamId, className, h, done) {
-  const hit = findHwTask(h.id);
-  if (hit) {
-    if (!applyHwDone(hit, done)) return;
-  } else {
-    if (!done || appData.hwDismissed.includes(h.id)) return;
-    addHwTask(teamId, className, h, true);
-  }
-  persist();
-  renderAll();
-}
 // משימה שנמחקה ביד לא חוזרת בסנכרון הבא
 function forgetHw(task) {
-  if (task?.hw) appData.hwDismissed = [...new Set([...appData.hwDismissed, ...hwIds(task)])].slice(-600);
+  if (task?.hw && !appData.hwDismissed.includes(task.hw.id)) appData.hwDismissed = [...appData.hwDismissed, task.hw.id].slice(-600);
 }
 
 function syncTaskAwards(task, dayRecord, origin) {
@@ -5046,8 +4887,6 @@ window.__sp = {
   homework: {
     ready: (userId) => dataReadyFor === userId,
     sync: syncHomework,
-    key: hwKey,
-    mark: markHomework,
     state: (id) => (findHwTask(id) ? "in" : appData.hwDismissed.includes(id) ? "removed" : "none"),
     add: (teamId, className, h, userId) => {
       appData.hwDismissed = appData.hwDismissed.filter((x) => x !== h.id);
