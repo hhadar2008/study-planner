@@ -159,13 +159,26 @@ service cloud.firestore {
       match /chat/{msgId} {
         allow read: if isTeamMember(teamId);
         allow create: if isTeamMember(teamId)
-          && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'createdAt', 'file'])
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.name is string
           && request.resource.data.name.size() <= 40
           && request.resource.data.text is string
-          && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 500
+          // הודעה חייבת טקסט או קובץ מצורף (תמונה/קובץ קטן כ-data URL בתוך ההודעה)
+          && (request.resource.data.text.size() > 0 || 'file' in request.resource.data.keys())
+          && (!('file' in request.resource.data.keys()) || (
+                request.resource.data.file is map
+                && request.resource.data.file.keys().hasOnly(['name', 'type', 'size', 'data'])
+                && request.resource.data.file.name is string
+                && request.resource.data.file.name.size() <= 120
+                && request.resource.data.file.type is string
+                && request.resource.data.file.type.size() <= 100
+                && request.resource.data.file.size is int
+                && request.resource.data.file.size <= 700000
+                && request.resource.data.file.data is string
+                && request.resource.data.file.data.size() <= 900000
+                && request.resource.data.file.data[0:5] == 'data:'))
           && request.resource.data.createdAt == request.time;
         allow delete: if (signedIn() && resource.data.uid == request.auth.uid)
           || isTeamOwner(teamId);
