@@ -114,6 +114,15 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isAdmin();
     }
+
+    // מפתחות Gemini מאושרים לעוזר הלמידה.
+    // הקריאה נדרשת כי האתר פונה ל-Gemini ישירות מהדפדפן.
+    // רק משתמשות מחוברות יכולות לקרוא מפתחות שאושרו; רק המנהלת יכולה לשנות אותם.
+    // מפתח שנשלח לדפדפן אינו סוד ויש להגביל אותו ב-Google Cloud.
+    match /aiKeysPublic/{keyId} {
+      allow read: if signedIn() && resource.data.status == 'ok';
+      allow write: if isAdmin();
+    }
     match /announcements/{docId} {
       allow read: if signedIn();
       allow write: if isAdmin();
