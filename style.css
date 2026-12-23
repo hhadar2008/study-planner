@@ -6217,7 +6217,6 @@ html.dark { --lift: 0 1px 2px rgba(0, 0, 0, 0.4), 0 14px 34px -16px rgba(0, 0, 0
 .panel, .stat-card, .quote-card { border-color: color-mix(in srgb, var(--accent) 22%, var(--border)); border-radius: calc(var(--r-xl) + 4px); box-shadow: var(--lift); }
 .panel { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, var(--surface)), var(--surface) 96px); }
 .quote-card { background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 24%, var(--surface)), var(--surface) 75%); }
-.stat-card { background: linear-gradient(150deg, color-mix(in srgb, var(--c, var(--accent)) 18%, var(--surface)), var(--surface) 80%); }
 
 .task-card { border-radius: calc(var(--r-lg) + 4px); box-shadow: 0 4px 14px -10px rgba(30, 20, 50, 0.35); }
 .nav-item { border-radius: 999px; }
@@ -6247,4 +6246,40 @@ html.dark[data-gender="m"][data-accent="blush"] {
 html.dark[data-gender="m"][data-bg="subtle"] {
   --bg: #0b1120;
   --bg-grad: radial-gradient(1100px 560px at 100% 0%, rgba(180, 220, 245, 0.08) 0%, transparent 60%);
+}
+
+/* ==================== תפריט עליון במחשב ====================
+   כדי להחזיר את התפריט לצד, מוחקים את הבלוק הזה */
+@media (min-width: 961px) {
+  .app-shell { flex-direction: column; gap: 14px; }
+  .app-shell .sidebar {
+    width: 100%; height: auto; overflow: visible; top: 8px; z-index: 30;
+    flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 10px 16px;
+  }
+  .sidebar nav { order: 3; flex: 1 0 100%; display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border); overflow: visible; }
+  .sidebar nav .nav-item { width: auto; flex: 0 0 auto; margin: 0; padding: 8px 12px; gap: 8px; white-space: nowrap; }
+  .sidebar nav > :not(button):not(a) { display: none; } /* כותרות "לימודים" / "כלים" */
+  .sidebar .side-bottom { flex-direction: row; align-items: center; margin: 0; gap: 10px; }
+  .sidebar .side-bottom > * { width: auto; margin: 0; }
+  .sidebar .brand { margin: 0; padding: 0; }
+  .app-shell .main-col { width: 100%; max-width: 1200px; margin-inline: auto; }
+}
+
+/* ==================== רקע בכל צבעי הפסטל ==================== */
+:root:not(.dark):not([data-gender="m"])[data-bg="subtle"] {
+  --bg: #fdfbff;
+  --bg-grad:
+    radial-gradient(60vw 60vh at 0% 0%, #ffd6e7 0%, transparent 70%),
+    radial-gradient(55vw 55vh at 50% -5%, #ffe3c9 0%, transparent 70%),
+    radial-gradient(60vw 60vh at 100% 0%, #fff4bd 0%, transparent 70%),
+    radial-gradient(60vw 65vh at 100% 70%, #d3f5df 0%, transparent 70%),
+    radial-gradient(60vw 65vh at 55% 110%, #cdeafc 0%, transparent 70%),
+    radial-gradient(60vw 65vh at 0% 80%, #e6dcfb 0%, transparent 70%);
+}
+html.dark:not([data-gender="m"])[data-bg="subtle"] {
+  --bg-grad:
+    radial-gradient(60vw 60vh at 0% 0%, rgba(255, 150, 190, 0.12) 0%, transparent 70%),
+    radial-gradient(60vw 60vh at 100% 0%, rgba(255, 225, 130, 0.09) 0%, transparent 70%),
+    radial-gradient(60vw 65vh at 100% 80%, rgba(130, 225, 170, 0.09) 0%, transparent 70%),
+    radial-gradient(60vw 65vh at 0% 80%, rgba(170, 145, 255, 0.12) 0%, transparent 70%);
 }
