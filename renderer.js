@@ -39,6 +39,7 @@ import {
   dualMode,
 } from "./calendar.js";
 import { splitMaterial, cleanChapters } from "./examplan.js";
+import { todayStudy } from "./autostudy.js";
 
 const STORAGE_KEY = "study_planner_pwa_v1";
 const VISITOR_KEY = "sp_visitor_id";
@@ -2411,6 +2412,45 @@ function renderAll() {
   }
 }
 
+/* ---------- היום יש לך ללמוד (מחושב מהיומן) ---------- */
+function todayStudyItems() {
+  const today = formatDateKey(new Date());
+  const items = todayStudy(appData.events || [], today);
+  // אירועים עם תוכנית לימוד שמורה: מציגים את המשימות שלהם להיום
+  if (new Date().getDay() !== 6) {
+    (appData.days[today]?.tasks || [])
+      .filter((t) => t.examPlanId && calculateTaskProgress(t) < 100)
+      .forEach((t) => items.push({ id: t.examPlanId, text: t.title, chapters: [] }));
+  }
+  return items;
+}
+function renderAutoStudy() {
+  const box = $("autoStudy");
+  if (!box) return;
+  const items = todayStudyItems();
+  box.classList.toggle("hidden", !items.length);
+  box.innerHTML = items.length
+    ? `<h3>היום יש לך:</h3>` +
+      items
+        .map(
+          (x) => `<div class="auto-study-row"><span><b>${escapeHtml(x.text)}</b>${x.title ? `<small>${escapeHtml(x.title)} · בעוד ${x.daysLeft === 1 ? "יום" : `${x.daysLeft} ימים`}</small>` : ""}</span>${
+            x.chapters.length ? `<button type="button" class="btn btn-ghost btn-sm" data-auto-done="${escapeHtml(x.id)}">סיימתי</button>` : ""
+          }</div>`,
+        )
+        .join("")
+    : "";
+}
+$("autoStudy")?.addEventListener("click", (e) => {
+  const id = e.target.closest("[data-auto-done]")?.dataset.autoDone;
+  const item = id && todayStudyItems().find((x) => x.id === id && x.chapters.length);
+  const ev = item && appData.events.find((x) => x.id === id);
+  if (!ev) return;
+  const d = formatDateKey(new Date());
+  ev.autoDone = [...(ev.autoDone || []), ...item.chapters.map((c) => ({ c, d }))];
+  persist();
+  renderAll();
+});
+
 function renderAllInner() {
   appData.darkMode = applyTheme();
   $("parkingBadge").textContent = appData.parkingLot.length;
@@ -2422,6 +2462,7 @@ function renderAllInner() {
 
   renderGreeting();
   renderDailyView();
+  renderAutoStudy();
   renderYearlyView();
   renderEvents();
   renderWeeklyView();
@@ -3779,6 +3820,16 @@ function checkEventReminders() {
       sendBrowserNotification(label, msg, "events");
     });
   });
+  // פעם אחת ביום: מה יש ללמוד היום
+  const studyKey = `study|${formatDateKey(today)}`;
+  const study = notified[studyKey] ? [] : todayStudyItems().filter((x) => !x.done);
+  if (study.length) {
+    notified[studyKey] = 1;
+    changed = true;
+    const msg = `היום יש לך: ${study.map((x) => x.text).join(" · ")}`;
+    showToast(msg, "i-bell");
+    sendBrowserNotification("תזכורת לימוד", msg, "events");
+  }
   if (changed) {
     const limit = formatDateKey(addDaysTo(today, -30));
     Object.keys(notified).forEach((k) => {

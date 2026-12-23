@@ -8,6 +8,7 @@ const STATIC_ASSETS = [
   "./hebdate.js",
   "./calendar.js",
   "./examplan.js",
+  "./autostudy.js",
   "./notify.js",
   "./renderer.js",
   "./settings.js",
