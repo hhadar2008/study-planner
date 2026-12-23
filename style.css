@@ -2160,6 +2160,17 @@ body.dark .announcement-card {
 .parking-text .icon-btn {
   margin-top: -4px;
 }
+.parking-edit-input {
+  flex: 1;
+  min-width: 0;
+  margin: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
 .parking-item-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;

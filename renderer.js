@@ -794,7 +794,8 @@ function mergeParkingList(localList = [], cloudList = []) {
     if (p?.text) map.set(p.id || p.text, cleanForFirestore(p));
   });
   localList.forEach((p) => {
-    if (p?.text && !map.has(p.id || p.text)) {
+    const other = map.get(p?.id || p?.text);
+    if (p?.text && (!other || (p.updatedAt || 0) > (other.updatedAt || 0))) {
       map.set(p.id || p.text, cleanForFirestore(p));
     }
   });
@@ -4278,6 +4279,9 @@ function renderTunnelView() {
     </div>`;
 }
 
+let editingParkId = null; // המחשבה שנמצאת כרגע בעריכה
+let parkDraft = "";
+
 function renderParkingLot() {
   const list = $("parkingList");
   const items = appData.parkingLot;
@@ -4289,10 +4293,22 @@ function renderParkingLot() {
   const isToday = formatDateKey(selectedDate) === formatDateKey(new Date());
   list.innerHTML = items
     .map(
-      (item) => `
+      (item) => item.id === editingParkId
+        ? `
+      <li class="parking-item">
+        <div class="parking-text">
+          <input type="text" class="parking-edit-input" value="${escapeHtml(parkDraft).replace(/"/g, "&quot;")}" aria-label="עריכת המחשבה" autocomplete="off" />
+        </div>
+        <div class="parking-item-actions">
+          <button class="park-btn" data-action="save-parking">${icon("i-check")} שמירה</button>
+          <button class="park-btn" data-action="cancel-parking">${icon("i-x")} ביטול</button>
+        </div>
+      </li>`
+        : `
       <li class="parking-item" draggable="true" data-drag-park="${item.id}">
         <div class="parking-text">
           <p>${escapeHtml(item.text)}</p>
+          <button class="icon-btn" data-action="edit-parking" data-id="${item.id}" title="עריכה" aria-label="עריכת המחשבה">${icon("i-pen")}</button>
           <button class="icon-btn danger" data-action="delete-parking" data-id="${item.id}" title="מחיקה" aria-label="מחיקת המחשבה">${icon("i-x")}</button>
         </div>
         <div class="parking-item-actions">
@@ -4878,6 +4894,45 @@ document.addEventListener("change", (e) => {
     renderAll();
     if (task.done && !wasDone) cheerWord(rect); // הצעד האחרון השלים את המשימה
   }
+});
+
+/* עריכת מחשבה בחניית המחשבות */
+function finishParkingEdit(save) {
+  const item = appData.parkingLot.find((p) => p.id === editingParkId);
+  const text = parkDraft.trim();
+  editingParkId = null;
+  if (save && item && text && text !== item.text) {
+    item.text = text;
+    item.updatedAt = Date.now();
+    persist();
+  }
+  renderParkingLot();
+}
+$("parkingList").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-action]");
+  if (!btn) return;
+  if (btn.dataset.action === "edit-parking") {
+    const item = appData.parkingLot.find((p) => p.id === btn.dataset.id);
+    if (!item) return;
+    e.stopPropagation();
+    editingParkId = item.id;
+    parkDraft = item.text;
+    renderParkingLot();
+    $("parkingList").querySelector(".parking-edit-input")?.focus();
+  } else if (btn.dataset.action === "save-parking" || btn.dataset.action === "cancel-parking") {
+    e.stopPropagation();
+    finishParkingEdit(btn.dataset.action === "save-parking");
+  }
+});
+$("parkingList").addEventListener("input", (e) => {
+  if (e.target.classList.contains("parking-edit-input")) parkDraft = e.target.value;
+});
+$("parkingList").addEventListener("keydown", (e) => {
+  if (!e.target.classList.contains("parking-edit-input")) return;
+  if (e.key !== "Enter" && e.key !== "Escape") return;
+  e.preventDefault();
+  e.stopPropagation();
+  finishParkingEdit(e.key === "Enter");
 });
 
 $("parkingForm").addEventListener("submit", (e) => {

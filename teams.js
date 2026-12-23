@@ -146,10 +146,10 @@ function profileFields() {
 
 const STUDY_CATEGORIES = new Set(["study", "write", "practice"]);
 
-function buildStats() {
+function buildStats(forMe = false) {
   const s = sp();
   const d = s?.getData?.() || {};
-  const share = shareTasks();
+  const share = forMe || shareTasks(); // בכרטיס שלי אני תמיד רואה את המשימות
   const today = new Date();
   const days = [];
   const prog = (t) => (s?.calculateTaskProgress ? s.calculateTaskProgress(t) : 0);
@@ -158,8 +158,8 @@ function buildStats() {
     dt.setDate(today.getDate() - i);
     const k = s?.formatDateKey ? s.formatDateKey(dt) : dt.toISOString().slice(0, 10);
     // בקבוצה רואים רק משימות לימוד: לימוד, סיכום וכתיבה, תרגול ומבחנים.
-    // כולל שיעורי בית מהפורום. משימות אישיות, מנוחה ובריאות לא נחשפות לחברות הקבוצה
-    const tasks = (d.days?.[k]?.tasks || []).filter((t) => !t.category || STUDY_CATEGORIES.has(t.category));
+    // משימות אישיות, מנוחה ובריאות, ושיעורי בית מהפורום (שייכים לכיתה) לא נחשפים לחברות הקבוצה
+    const tasks = (d.days?.[k]?.tasks || []).filter((t) => !t.hw && (!t.category || STUDY_CATEGORIES.has(t.category)));
     const done = tasks.filter((t) => prog(t) === 100);
     days.push({
       k,
@@ -971,14 +971,14 @@ function avatar(m) {
 function memberCard(teamId, m, rank, isOwnerView) {
   const me = m.uid === user.uid;
   // בכרטיס שלי משתמשים בנתונים החיים, כדי שסימון יתעדכן מיד
-  const days = me && m.shareTasks !== false ? buildStats().days : Array.isArray(m.days) ? m.days : [];
+  const days = me ? buildStats(true).days : Array.isArray(m.days) ? m.days : [];
   const today = days[0] || { done: 0, total: 0 };
   const weekDone = days.reduce((a, x) => a + (x.done || 0), 0);
   const key = `${teamId}:${m.uid}`;
   const dayKey = spaceDay && dayKeys().includes(spaceDay) ? spaceDay : dayKeys()[0];
   const sel = days.find((x) => x.k === dayKey);
   let tasksHtml;
-  if (m.shareTasks === false) {
+  if (m.shareTasks === false && !me) {
     tasksHtml = `<p class="subtitle">${sel ? `${sel.done}/${sel.total} משימות הושלמו. ` : ""}החברה בחרה לא להציג שמות משימות.</p>`;
   } else if (!sel) {
     tasksHtml = '<p class="subtitle">אין נתונים ליום הזה.</p>';
