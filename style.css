@@ -6124,3 +6124,39 @@ img, svg, video, canvas { max-width: 100%; }
 @media (max-width: 640px) {
   .settings-card .settings-layout { grid-template-rows: auto minmax(0, 1fr); }
 }
+
+/* ==================== ליטוש מראה ==================== */
+/* טיפוגרפיה */
+h1, h2, h3 { text-wrap: balance; letter-spacing: -0.01em; }
+p { text-wrap: pretty; }
+.stat-card, .member-stats, .team-code { font-variant-numeric: tabular-nums; }
+
+/* משטחים שקטים ואחידים */
+.panel, .stat-card, .quote-card { border: 1px solid var(--border-strong); box-shadow: var(--shadow-sm); }
+.panel-head { margin-bottom: 14px; }
+@media (hover: hover) {
+  .stat-card:hover { transform: none; box-shadow: var(--shadow); }
+  .task-card:hover { transform: none; box-shadow: var(--shadow); border-color: color-mix(in srgb, var(--c) 55%, transparent); }
+}
+
+/* כרטיס משימה: פס צבע בצד ההתחלה */
+.task-card { border-inline-start: 4px solid var(--c); }
+
+/* תפריט צד: הפריט הפעיל ברור */
+.nav-item:hover:not(.active) { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.nav-item.active { font-weight: 700; }
+
+/* כפתורים ושדות */
+.btn:active { transform: scale(0.98); }
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { transition: border-color 0.15s, box-shadow 0.15s; }
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* פסי גלילה עדינים */
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
