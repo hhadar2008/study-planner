@@ -3980,6 +3980,8 @@ $("daySheetForm")?.addEventListener("submit", (e) => {
   $("daySheetText").value = "";
   persist();
   renderAll();
+  const [, m, d] = sheetKey.split("-").map(Number);
+  showToast(`נשמר ביומן: ${appData.events[appData.events.length - 1].title} (${d}.${m})`, "i-check");
   checkEventReminders();
 });
 $("daySheetList")?.addEventListener("click", (e) => {
