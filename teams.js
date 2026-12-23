@@ -158,8 +158,8 @@ function buildStats() {
     dt.setDate(today.getDate() - i);
     const k = s?.formatDateKey ? s.formatDateKey(dt) : dt.toISOString().slice(0, 10);
     // בקבוצה רואים רק משימות לימוד: לימוד, סיכום וכתיבה, תרגול ומבחנים.
-    // משימות אישיות, מנוחה ובריאות, ושיעורי בית מהפורום (שייכים לכיתה) לא נחשפים לחברות הקבוצה
-    const tasks = (d.days?.[k]?.tasks || []).filter((t) => !t.hw && (!t.category || STUDY_CATEGORIES.has(t.category)));
+    // כולל שיעורי בית מהפורום. משימות אישיות, מנוחה ובריאות לא נחשפות לחברות הקבוצה
+    const tasks = (d.days?.[k]?.tasks || []).filter((t) => !t.category || STUDY_CATEGORIES.has(t.category));
     const done = tasks.filter((t) => prog(t) === 100);
     days.push({
       k,
