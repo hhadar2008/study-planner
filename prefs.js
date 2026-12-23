@@ -8,7 +8,7 @@ export const DEFAULT_PREFS = {
   // מראה (מערכת עיצוב v2)
   accent: "blush", // lavender | mint | peach | sky | blush | black | navy | sage | plum | clay | slate
   palette: 3, // 3 = פלטת פסטל, ברירת מחדל ורוד
-  font: "heebo", // heebo | assistant | rubik | plex | system
+  font: "rubik", // heebo | assistant | rubik | plex | system
   textSize: "normal", // small | normal | large | xlarge
   carryOver: false, // משימות שלא הושלמו עוברות אוטומטית ליום הבא
   corners: "soft", // sharp | soft | round
@@ -45,6 +45,11 @@ export function getPrefs() {
     if (stored.palette < 3) {
       if (stored.accent === "lavender") stored.accent = "blush";
       stored.palette = 3;
+    }
+    // מעבר חד-פעמי: ברירת המחדל לגופן השתנתה מ-Heebo ל-Rubik
+    if (!stored.fontV) {
+      if (!stored.font || stored.font === "heebo") stored.font = "rubik";
+      stored.fontV = 2;
     }
     const p = { ...DEFAULT_PREFS, ...stored };
     if (OLD_ACCENTS[p.accent]) p.accent = OLD_ACCENTS[p.accent];
@@ -93,7 +98,7 @@ export function loadFont(name) {
 export function applyAppearance(p = getPrefs()) {
   const root = document.documentElement;
   root.dataset.accent = p.accent || "blush";
-  root.dataset.font = p.font || "heebo";
+  root.dataset.font = p.font || "rubik";
   root.dataset.text = p.textSize || "normal";
   root.dataset.corners = p.corners || "soft";
   root.dataset.density = p.density || "comfortable";

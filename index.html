@@ -14,7 +14,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       data-font="heebo"
-      href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="style.css" />
@@ -41,7 +41,8 @@
           if (!p.palette && (!acc || acc === "black")) acc = "lavender"; // מעבר חד-פעמי לפלטת פסטל
           if (!(p.palette >= 3) && acc === "lavender") acc = "blush"; // ברירת מחדל ורוד
           r.setAttribute("data-accent", acc || "blush");
-          r.setAttribute("data-font", p.font || "heebo");
+          var font = !p.fontV && (!p.font || p.font === "heebo") ? "rubik" : p.font || "rubik";
+          r.setAttribute("data-font", font);
           r.setAttribute("data-text", p.textSize || "normal");
           r.setAttribute("data-corners", p.corners || "soft");
           r.setAttribute("data-density", p.density || "comfortable");
@@ -51,11 +52,11 @@
             rubik: "Rubik:wght@400;500;600;700",
             plex: "IBM+Plex+Sans+Hebrew:wght@400;500;600;700"
           };
-          if (fonts[p.font]) {
+          if (fonts[font]) {
             var l = document.createElement("link");
             l.rel = "stylesheet";
-            l.setAttribute("data-font", p.font);
-            l.href = "https://fonts.googleapis.com/css2?family=" + fonts[p.font] + "&display=swap";
+            l.setAttribute("data-font", font);
+            l.href = "https://fonts.googleapis.com/css2?family=" + fonts[font] + "&display=swap";
             document.head.appendChild(l);
           }
         } catch (e) {}
