@@ -6248,23 +6248,6 @@ html.dark[data-gender="m"][data-bg="subtle"] {
   --bg-grad: radial-gradient(1100px 560px at 100% 0%, rgba(180, 220, 245, 0.08) 0%, transparent 60%);
 }
 
-/* ==================== תפריט עליון במחשב ====================
-   כדי להחזיר את התפריט לצד, מוחקים את הבלוק הזה */
-@media (min-width: 961px) {
-  .app-shell { flex-direction: column; gap: 14px; }
-  .app-shell .sidebar {
-    width: 100%; height: auto; overflow: visible; top: 8px; z-index: 30;
-    flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 10px 16px;
-  }
-  .sidebar nav { order: 3; flex: 1 0 100%; display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border); overflow: visible; }
-  .sidebar nav .nav-item { width: auto; flex: 0 0 auto; margin: 0; padding: 8px 12px; gap: 8px; white-space: nowrap; }
-  .sidebar nav > :not(button):not(a) { display: none; } /* כותרות "לימודים" / "כלים" */
-  .sidebar .side-bottom { flex-direction: row; align-items: center; margin: 0; gap: 10px; }
-  .sidebar .side-bottom > * { width: auto; margin: 0; }
-  .sidebar .brand { margin: 0; padding: 0; }
-  .app-shell .main-col { width: 100%; max-width: 1200px; margin-inline: auto; }
-}
-
 /* ==================== רקע בכל צבעי הפסטל ==================== */
 :root:not(.dark):not([data-gender="m"])[data-bg="subtle"] {
   --bg: #fdfbff;
