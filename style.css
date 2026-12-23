@@ -6182,3 +6182,30 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
   .settings-card .settings-nav { padding: 8px 10px; border-inline-end: 0; border-bottom: 1px solid var(--border-strong); }
   .settings-card .settings-pane { padding: 16px 14px 24px; }
 }
+
+/* ==================== צבעים מובילים נוספים ==================== */
+:root[data-accent="lemon"] { --accent: #f7e79a; --accent-soft: color-mix(in srgb, #f7e79a 28%, #ffffff); --accent-d: #f7e79a; --accent-ink: #7a6200; --accent-text: #2b2630; }
+:root[data-accent="butter"] { --accent: #fbe3b0; --accent-soft: color-mix(in srgb, #fbe3b0 28%, #ffffff); --accent-d: #fbe3b0; --accent-ink: #8a5a00; --accent-text: #2b2630; }
+:root[data-accent="coral"] { --accent: #ffb3a7; --accent-soft: color-mix(in srgb, #ffb3a7 28%, #ffffff); --accent-d: #ffb3a7; --accent-ink: #a93a2b; --accent-text: #2b2630; }
+:root[data-accent="bubblegum"] { --accent: #ffaedb; --accent-soft: color-mix(in srgb, #ffaedb 28%, #ffffff); --accent-d: #ffaedb; --accent-ink: #a1236b; --accent-text: #2b2630; }
+:root[data-accent="orchid"] { --accent: #e2b6f0; --accent-soft: color-mix(in srgb, #e2b6f0 28%, #ffffff); --accent-d: #e2b6f0; --accent-ink: #7b2f91; --accent-text: #2b2630; }
+:root[data-accent="periwinkle"] { --accent: #bcc4fa; --accent-soft: color-mix(in srgb, #bcc4fa 28%, #ffffff); --accent-d: #bcc4fa; --accent-ink: #3f4aa8; --accent-text: #2b2630; }
+:root[data-accent="aqua"] { --accent: #a8e8ea; --accent-soft: color-mix(in srgb, #a8e8ea 28%, #ffffff); --accent-d: #a8e8ea; --accent-ink: #146a70; --accent-text: #2b2630; }
+:root[data-accent="pistachio"] { --accent: #d3e8a8; --accent-soft: color-mix(in srgb, #d3e8a8 28%, #ffffff); --accent-d: #d3e8a8; --accent-ink: #4f6b12; --accent-text: #2b2630; }
+:root[data-accent="apricot"] { --accent: #ffc895; --accent-soft: color-mix(in srgb, #ffc895 28%, #ffffff); --accent-d: #ffc895; --accent-ink: #94500a; --accent-text: #2b2630; }
+:root[data-accent="sandpink"] { --accent: #e8c3bd; --accent-soft: color-mix(in srgb, #e8c3bd 28%, #ffffff); --accent-d: #e8c3bd; --accent-ink: #8d453b; --accent-text: #2b2630; }
+:root[data-accent="red"] { --accent: #b4232f; --accent-soft: color-mix(in srgb, #b4232f 10%, #ffffff); --accent-d: #ffadb0; --accent-ink: #b4232f; }
+:root[data-accent="raspberry"] { --accent: #b0185a; --accent-soft: color-mix(in srgb, #b0185a 10%, #ffffff); --accent-d: #ffaecb; --accent-ink: #b0185a; }
+:root[data-accent="fuchsia"] { --accent: #a21caf; --accent-soft: color-mix(in srgb, #a21caf 10%, #ffffff); --accent-d: #f0abfc; --accent-ink: #a21caf; }
+:root[data-accent="purple"] { --accent: #6d28d9; --accent-soft: color-mix(in srgb, #6d28d9 10%, #ffffff); --accent-d: #c9b2ff; --accent-ink: #6d28d9; }
+:root[data-accent="royal"] { --accent: #2547c4; --accent-soft: color-mix(in srgb, #2547c4 10%, #ffffff); --accent-d: #aebcff; --accent-ink: #2547c4; }
+:root[data-accent="ocean"] { --accent: #0369a1; --accent-soft: color-mix(in srgb, #0369a1 10%, #ffffff); --accent-d: #93d3f8; --accent-ink: #0369a1; }
+:root[data-accent="turquoise"] { --accent: #0f766e; --accent-soft: color-mix(in srgb, #0f766e 10%, #ffffff); --accent-d: #8ce0d4; --accent-ink: #0f766e; }
+:root[data-accent="emerald"] { --accent: #047857; --accent-soft: color-mix(in srgb, #047857 10%, #ffffff); --accent-d: #8fe3bd; --accent-ink: #047857; }
+:root[data-accent="olive"] { --accent: #5c6b1e; --accent-soft: color-mix(in srgb, #5c6b1e 10%, #ffffff); --accent-d: #d0dc8e; --accent-ink: #5c6b1e; }
+:root[data-accent="mustard"] { --accent: #8a6100; --accent-soft: color-mix(in srgb, #8a6100 10%, #ffffff); --accent-d: #f2cf6b; --accent-ink: #8a6100; }
+:root[data-accent="orange"] { --accent: #b4490c; --accent-soft: color-mix(in srgb, #b4490c 10%, #ffffff); --accent-d: #ffbd8a; --accent-ink: #b4490c; }
+:root[data-accent="chocolate"] { --accent: #6f4a32; --accent-soft: color-mix(in srgb, #6f4a32 10%, #ffffff); --accent-d: #dcbfa8; --accent-ink: #6f4a32; }
+:root[data-accent="wine"] { --accent: #7f1d3a; --accent-soft: color-mix(in srgb, #7f1d3a 10%, #ffffff); --accent-d: #f3a9bd; --accent-ink: #7f1d3a; }
+html.dark[data-accent] { --accent-soft: color-mix(in srgb, var(--accent-d) 16%, var(--surface)); --accent-ink: var(--accent-d); }
+html.dark .swatch span { outline: 1px solid var(--border-strong); }
