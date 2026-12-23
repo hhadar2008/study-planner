@@ -333,7 +333,7 @@ $("settingsModal")?.addEventListener("click", async (e) => {
     toast(extensionConnected() ? "נשמר והועבר לתוסף" : "נשמר. התוסף יקבל את ההגדרה כשיותקן", "i-check");
     render();
   } else if (act === "reset-look") {
-    setPrefs({ accent: "lavender", font: "heebo", textSize: "normal", corners: "soft", density: "comfortable", background: "subtle", bgColor: "#f3eefb" });
+    setPrefs({ accent: "blush", font: "heebo", textSize: "normal", corners: "soft", density: "comfortable", background: "subtle", bgColor: "#f3eefb" });
     render();
   } else if (act === "logout") {
     await signOut(auth);

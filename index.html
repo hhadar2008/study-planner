@@ -39,7 +39,8 @@
           var oldAcc = { indigo: "black", graphite: "black", blue: "navy", teal: "sage", violet: "plum", rose: "clay" };
           var acc = oldAcc[p.accent] || p.accent;
           if (!p.palette && (!acc || acc === "black")) acc = "lavender"; // מעבר חד-פעמי לפלטת פסטל
-          r.setAttribute("data-accent", acc || "lavender");
+          if (!(p.palette >= 3) && acc === "lavender") acc = "blush"; // ברירת מחדל ורוד
+          r.setAttribute("data-accent", acc || "blush");
           r.setAttribute("data-font", p.font || "heebo");
           r.setAttribute("data-text", p.textSize || "normal");
           r.setAttribute("data-corners", p.corners || "soft");

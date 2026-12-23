@@ -6,8 +6,8 @@ const KEY = "sp_prefs_v1";
 export const DEFAULT_PREFS = {
   theme: "auto", // light | dark | auto
   // מראה (מערכת עיצוב v2)
-  accent: "lavender", // lavender | mint | peach | sky | blush | black | navy | sage | plum | clay | slate
-  palette: 2, // 2 = פלטת פסטל
+  accent: "blush", // lavender | mint | peach | sky | blush | black | navy | sage | plum | clay | slate
+  palette: 3, // 3 = פלטת פסטל, ברירת מחדל ורוד
   font: "heebo", // heebo | assistant | rubik | plex | system
   textSize: "normal", // small | normal | large | xlarge
   carryOver: false, // משימות שלא הושלמו עוברות אוטומטית ליום הבא
@@ -40,6 +40,11 @@ export function getPrefs() {
     if (!stored.palette) {
       if (!stored.accent || stored.accent === "black") stored.accent = "lavender";
       stored.palette = 2;
+    }
+    // מעבר חד-פעמי: ברירת המחדל השתנתה מלבנדר לוורוד
+    if (stored.palette < 3) {
+      if (stored.accent === "lavender") stored.accent = "blush";
+      stored.palette = 3;
     }
     const p = { ...DEFAULT_PREFS, ...stored };
     if (OLD_ACCENTS[p.accent]) p.accent = OLD_ACCENTS[p.accent];
@@ -87,7 +92,7 @@ export function loadFont(name) {
 
 export function applyAppearance(p = getPrefs()) {
   const root = document.documentElement;
-  root.dataset.accent = p.accent || "lavender";
+  root.dataset.accent = p.accent || "blush";
   root.dataset.font = p.font || "heebo";
   root.dataset.text = p.textSize || "normal";
   root.dataset.corners = p.corners || "soft";
