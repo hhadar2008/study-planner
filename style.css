@@ -6234,17 +6234,17 @@ html.dark { --lift: 0 1px 2px rgba(0, 0, 0, 0.4), 0 14px 34px -16px rgba(0, 0, 0
 /* ==================== ערכה כחולה לבנים ====================
    פעילה למי שבחר "בן" כל עוד צבע מוביל ורקע לא שונו מברירת המחדל */
 :root[data-gender="m"][data-accent="blush"] {
-  --accent: #2563eb; --accent-d: #9dc0ff; --accent-ink: #1d4ed8; --accent-text: #ffffff;
-  --accent-soft: #e3edff;
+  --accent: #b4dcf5; --accent-d: #b4dcf5; --accent-ink: #1f6690; --accent-text: #2b2630;
+  --accent-soft: #e6f4fd;
 }
 html.dark[data-gender="m"][data-accent="blush"] {
-  --accent-ink: #9dc0ff; --accent-soft: color-mix(in srgb, #9dc0ff 16%, var(--surface));
+  --accent-ink: #b4dcf5; --accent-soft: color-mix(in srgb, #b4dcf5 16%, var(--surface));
 }
 :root:not(.dark)[data-gender="m"][data-bg="subtle"] {
   --bg: #f2f6fd;
-  --bg-grad: radial-gradient(1100px 600px at 100% 0%, #dbeafe 0%, transparent 60%), radial-gradient(900px 600px at 0% 30%, #e0f2fe 0%, transparent 55%);
+  --bg-grad: radial-gradient(1100px 600px at 100% 0%, #dff1fc 0%, transparent 60%), radial-gradient(900px 600px at 0% 30%, #e0f2fe 0%, transparent 55%);
 }
 html.dark[data-gender="m"][data-bg="subtle"] {
   --bg: #0b1120;
-  --bg-grad: radial-gradient(1100px 560px at 100% 0%, rgba(59, 130, 246, 0.12) 0%, transparent 60%);
+  --bg-grad: radial-gradient(1100px 560px at 100% 0%, rgba(180, 220, 245, 0.08) 0%, transparent 60%);
 }
