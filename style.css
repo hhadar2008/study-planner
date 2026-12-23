@@ -6115,3 +6115,12 @@ img, svg, video, canvas { max-width: 100%; }
   75% { opacity: 1; transform: translate(-50%, -230%) scale(1); }
   100% { opacity: 0; transform: translate(-50%, -280%) scale(1); }
 }
+
+/* חלון ההגדרות בגודל קבוע: מעבר בין לשוניות לא משנה את המלבן, והתוכן נגלל בתוכו */
+.modal-card.settings-card { width: 100%; height: min(640px, 88vh); display: flex; flex-direction: column; overflow: hidden; }
+.settings-card .settings-layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+.settings-card .settings-nav, .settings-card .settings-pane { overflow-y: auto; min-height: 0; }
+.settings-pane > * { flex-shrink: 0; }
+@media (max-width: 640px) {
+  .settings-card .settings-layout { grid-template-rows: auto minmax(0, 1fr); }
+}

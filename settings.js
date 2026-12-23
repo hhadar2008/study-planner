@@ -42,6 +42,7 @@ const extensionConnected = () =>
 
 /* ---------- תצוגה ---------- */
 const SECTIONS = [
+  ["lang", "שפה · Language", "i-sparkles"],
   ["look", "מראה ועיצוב", "i-sun"],
   ["notif", "התראות", "i-bell"],
   ["tasks", "משימות", "i-check"],
@@ -114,6 +115,15 @@ function seg(pref, cur, opts) {
 function sectionHtml(id) {
   const p = getPrefs();
   switch (id) {
+    case "lang": {
+      const cur = localStorage.getItem("sp_lang") || "he";
+      return `<h3>שפה / Language / Idioma</h3>
+        <div class="seg seg-wrap" id="langPicker" role="radiogroup">
+          ${[["he", "עברית"], ["en", "English"], ["es", "Español"]]
+            .map(([v, l]) => `<button type="button" role="radio" aria-checked="${v === cur}" class="seg-btn ${v === cur ? "active" : ""}" data-lang="${v}">${l}</button>`)
+            .join("")}
+        </div>`;
+    }
     case "look":
       // טוענים את כל הגופנים רק כשפותחים את המסך הזה, כדי שהתצוגה המקדימה תהיה אמיתית
       Object.keys(FONT_URLS).forEach(loadFont);

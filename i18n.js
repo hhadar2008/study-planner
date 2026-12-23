@@ -117,15 +117,7 @@ function translate(node) {
   }
 }
 
-// בורר השפה בהגדרות (במסך "מראה")
-const picker = () => `<div id="langPicker" dir="ltr"><h3>Language / שפה / Idioma</h3><div class="seg seg-wrap">${[["he", "עברית"], ["en", "English"], ["es", "Español"]]
-  .map(([v, l]) => `<button type="button" class="seg-btn ${v === lang ? "active" : ""}" aria-pressed="${v === lang}" data-lang="${v}">${l}</button>`)
-  .join("")}</div></div>`;
-function addPicker() {
-  const body = document.getElementById("settingsBody");
-  const isLook = body?.querySelector("[data-theme]");
-  if (isLook && !document.getElementById("langPicker")) body.insertAdjacentHTML("afterbegin", picker());
-}
+// הכפתורים עצמם נמצאים בהגדרות, בלשונית "שפה"
 document.addEventListener("click", (e) => {
   const b = e.target.closest?.("[data-lang]");
   if (!b?.closest("#langPicker")) return;
@@ -139,7 +131,6 @@ if (col) {
   translate(document.body);
 }
 new MutationObserver((list) => {
-  addPicker();
   if (!col) return;
   for (const m of list) {
     if (m.type === "childList") m.addedNodes.forEach(translate);
