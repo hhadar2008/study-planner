@@ -6095,3 +6095,12 @@ img, svg, video, canvas { max-width: 100%; }
 .auto-study h3 { margin: 0 0 8px; }
 .auto-study-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; }
 .auto-study-row small { display: block; color: var(--text-muted); }
+
+/* מילת עידוד מכפתור הסימון */
+.cheer-word { position: fixed; z-index: 95; pointer-events: none; white-space: nowrap; font-family: var(--font-display); font-size: calc(20px * var(--fs, 1)); font-weight: 800; color: var(--accent-ink, var(--accent)); text-shadow: 0 0 6px var(--surface), 0 0 2px var(--surface); animation: cheerOut 1.5s var(--ease) forwards; }
+@keyframes cheerOut {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); }
+  25% { opacity: 1; transform: translate(-50%, -190%) scale(1.15); }
+  75% { opacity: 1; transform: translate(-50%, -230%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -280%) scale(1); }
+}

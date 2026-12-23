@@ -1839,6 +1839,27 @@ function floatPoints(amount, originEl) {
   setTimeout(() => el.remove(), 1150);
 }
 
+/* מילת עידוד שיוצאת מכפתור הסימון */
+const CHEERS = ["כל הכבוד!", "מעולה!", "יופי!", "וואו!", "מצוין!", "איזה יופי!", "עוד צעד קדימה!"];
+let lastCheer = -1;
+function cheerWord(rect) {
+  if (!rect.width) return;
+  let i = Math.floor(Math.random() * (CHEERS.length - 1));
+  if (i >= lastCheer && lastCheer >= 0) i++; // לא אותה מילה פעמיים ברצף
+  lastCheer = i;
+  const el = document.createElement("div");
+  el.className = "cheer-word";
+  el.textContent = CHEERS[i];
+  el.setAttribute("role", "status");
+  document.body.appendChild(el);
+  // מתחיל מהכפתור, ולא יוצא מגבולות המסך
+  const x = rect.left + rect.width / 2;
+  const half = el.offsetWidth / 2 + 8;
+  el.style.left = Math.min(window.innerWidth - half, Math.max(half, x)) + "px";
+  el.style.top = rect.top + rect.height / 2 + "px";
+  setTimeout(() => el.remove(), 1500);
+}
+
 function popNumber(el) {
   if (!el) return;
   el.classList.remove("pop");
@@ -4840,12 +4861,14 @@ document.addEventListener("change", (e) => {
     if (task.done) {
       const card = document.querySelector(`[data-card="${task.id}"]`);
       if (card) card.classList.add("just-done");
+      cheerWord(rect);
     }
   } else if (action === "toggle-sub") {
     const task = dayRecord.tasks.find((t) => t.id === e.target.dataset.taskId);
     if (!task) return;
     const sub = task.subtasks.find((s) => s.id === e.target.dataset.subId);
     if (!sub) return;
+    const wasDone = task.done;
     sub.done = e.target.checked;
     task.done = task.subtasks.length > 0 && task.subtasks.every((s) => s.done);
     task.updatedAt = Date.now();
@@ -4853,6 +4876,7 @@ document.addEventListener("change", (e) => {
     syncTaskAwards(task, dayRecord, fakeOrigin);
     persist();
     renderAll();
+    if (task.done && !wasDone) cheerWord(rect); // הצעד האחרון השלים את המשימה
   }
 });
 
