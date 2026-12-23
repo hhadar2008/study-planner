@@ -6209,3 +6209,42 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 :root[data-accent="wine"] { --accent: #7f1d3a; --accent-soft: color-mix(in srgb, #7f1d3a 10%, #ffffff); --accent-d: #f3a9bd; --accent-ink: #7f1d3a; }
 html.dark[data-accent] { --accent-soft: color-mix(in srgb, var(--accent-d) 16%, var(--surface)); --accent-ink: var(--accent-d); }
 html.dark .swatch span { outline: 1px solid var(--border-strong); }
+
+/* ==================== מראה רך ועשיר (אפשר למחוק את הבלוק כדי לחזור) ==================== */
+:root { --lift: 0 1px 2px rgba(30, 20, 50, 0.05), 0 10px 30px -12px rgba(30, 20, 50, 0.16); }
+html.dark { --lift: 0 1px 2px rgba(0, 0, 0, 0.4), 0 14px 34px -16px rgba(0, 0, 0, 0.7); }
+
+.panel, .stat-card, .quote-card { border-color: color-mix(in srgb, var(--accent) 22%, var(--border)); border-radius: calc(var(--r-xl) + 4px); box-shadow: var(--lift); }
+.panel { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, var(--surface)), var(--surface) 96px); }
+.quote-card { background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 24%, var(--surface)), var(--surface) 75%); }
+.stat-card { background: linear-gradient(150deg, color-mix(in srgb, var(--c, var(--accent)) 18%, var(--surface)), var(--surface) 80%); }
+
+.task-card { border-radius: calc(var(--r-lg) + 4px); box-shadow: 0 4px 14px -10px rgba(30, 20, 50, 0.35); }
+.nav-item { border-radius: 999px; }
+.nav-item.active { box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--accent) 90%, #000); }
+.btn { border-radius: 999px; }
+.btn-dark { box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--accent) 85%, #000); }
+.modal-card { border-radius: calc(var(--r-xl) + 6px); }
+@media (hover: hover) {
+  .btn-dark:hover { filter: brightness(1.07); }
+}
+/* בהגדרות "פינות חדות" נשארות חדות */
+:root[data-corners="sharp"] :is(.panel, .stat-card, .quote-card, .task-card, .nav-item, .btn, .modal-card) { border-radius: var(--r-md); }
+
+/* ==================== ערכה כחולה לבנים ====================
+   פעילה למי שבחר "בן" כל עוד צבע מוביל ורקע לא שונו מברירת המחדל */
+:root[data-gender="m"][data-accent="blush"] {
+  --accent: #2563eb; --accent-d: #9dc0ff; --accent-ink: #1d4ed8; --accent-text: #ffffff;
+  --accent-soft: #e3edff;
+}
+html.dark[data-gender="m"][data-accent="blush"] {
+  --accent-ink: #9dc0ff; --accent-soft: color-mix(in srgb, #9dc0ff 16%, var(--surface));
+}
+:root:not(.dark)[data-gender="m"][data-bg="subtle"] {
+  --bg: #f2f6fd;
+  --bg-grad: radial-gradient(1100px 600px at 100% 0%, #dbeafe 0%, transparent 60%), radial-gradient(900px 600px at 0% 30%, #e0f2fe 0%, transparent 55%);
+}
+html.dark[data-gender="m"][data-bg="subtle"] {
+  --bg: #0b1120;
+  --bg-grad: radial-gradient(1100px 560px at 100% 0%, rgba(59, 130, 246, 0.12) 0%, transparent 60%);
+}
