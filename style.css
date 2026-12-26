@@ -6266,3 +6266,10 @@ html.dark:not([data-gender="m"])[data-bg="subtle"] {
     radial-gradient(60vw 65vh at 100% 80%, rgba(130, 225, 170, 0.09) 0%, transparent 70%),
     radial-gradient(60vw 65vh at 0% 80%, rgba(170, 145, 255, 0.12) 0%, transparent 70%);
 }
+
+/* כפתור יצירה בראש "הקבוצה שלי" והפורום */
+.create-top { margin-top: 12px; min-height: 44px; padding-inline: 22px; }
+.create-dialog { width: min(380px, 92vw); padding: 22px; border: 1px solid var(--border-strong); border-radius: var(--r-xl); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.create-dialog::backdrop { background: rgba(20, 15, 30, 0.45); }
+.create-dialog form { display: flex; flex-direction: column; gap: 14px; }
+.create-actions { display: flex; gap: 8px; }

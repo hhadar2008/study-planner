@@ -1146,6 +1146,28 @@ function renderSignature() {
   ]);
 }
 
+/* חלון קטן לשם של קבוצה או כיתה חדשה (מחוץ למסך, כדי שציור מחדש לא ימחק את ההקלדה) */
+window.spAskName = (title, placeholder) =>
+  new Promise((resolve) => {
+    const dlg = document.createElement("dialog");
+    dlg.className = "create-dialog";
+    dlg.innerHTML = `<form method="dialog">
+        <h3>${title}</h3>
+        <input class="team-input" maxlength="40" placeholder="${placeholder}" aria-label="${placeholder}" autocomplete="off" required />
+        <div class="create-actions">
+          <button type="submit" class="btn btn-dark" value="ok">יצירה</button>
+          <button type="submit" class="btn btn-ghost" value="" formnovalidate>ביטול</button>
+        </div>
+      </form>`;
+    dlg.addEventListener("close", () => {
+      const name = dlg.querySelector("input").value.trim();
+      dlg.remove();
+      resolve(dlg.returnValue === "ok" && name ? name : null);
+    });
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+
 function render() {
   const root = $("teamsRoot");
   if (!root || !viewIsOpen()) return;
@@ -1157,6 +1179,7 @@ function render() {
     <span class="kicker"><svg class="ic"><use href="#i-users" /></svg> ביחד</span>
     <h2>הקבוצה שלי</h2>
     <p class="subtitle">לומדות יחד: רואות את ההישגים והמשימות של כולן.</p>
+    ${user ? '<button type="button" class="btn btn-dark create-top" id="btnNewTeamTop">+ קבוצה חדשה</button>' : ""}
   </header>`;
 
   let body;
@@ -1196,6 +1219,8 @@ document.addEventListener("click", (e) => {
   switch (el.id) {
     case "btnTeamsLogin":
       return $("btnGoogleAuthTop")?.click();
+    case "btnNewTeamTop":
+      return window.spAskName("קבוצה חדשה", "שם הקבוצה").then((n) => n && createTeam(n));
     case "btnCreateTeam":
       return createTeam(val("teamNameInput"));
     case "btnJoinTeam":

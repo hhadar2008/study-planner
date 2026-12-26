@@ -663,6 +663,7 @@ function render(force = false) {
     <span class="kicker">${icon("i-forum")} פורום</span>
     <h2>${teamId ? esc(T()?.name?.(teamId) || "הכיתה") : "הכיתה שלי"}</h2>
     <p class="subtitle">שיעורי הבית נכנסים לבד למשימות שלך, וסימון באחד המקומות מתעדכן גם בשני.</p>
+    ${user ? '<button type="button" class="btn btn-dark create-top" data-act="new-class">+ פורום כיתה חדש</button>' : ""}
   </header>`;
 
   let body;
@@ -690,6 +691,12 @@ document.addEventListener("click", (e) => {
   if (!el || el.disabled) return;
   const id = el.dataset.id;
   switch (el.dataset.act) {
+    case "new-class":
+      return window.spAskName("פורום כיתה חדש", "שם הכיתה").then((n) => {
+        if (!n) return;
+        vals["fi:create"] = n;
+        createClass();
+      });
     case "prev":
       return shiftDay(-1);
     case "next":
