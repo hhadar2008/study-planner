@@ -3294,6 +3294,7 @@ function openExamPlanModal(eventId = null) {
   planLearned = progress.learned;
   planMaterials = cleanForFirestore(ev?.plan?.materials || []);
   planMinutes = minutesMap(ev);
+  $("examAiNotes").value = ev?.plan?.aiNotes || "";
   $("examPlanChapters").value = progress.remaining.join("\n");
   $("examPlanCount").value = "";
   $("examNoSaturday").checked = ev?.plan ? ev.plan.noSaturday !== false : true;
@@ -3372,7 +3373,7 @@ async function withPlanBusy(text, fn) {
     renderPlanMaterials();
   }
 }
-async function readMaterialFile(file) {
+async function readMaterialFile(file, template = false) {
   const name = file.name;
   const ext = (name.split(".").pop() || "").toLowerCase();
   const fail = (m) => {
@@ -3395,7 +3396,7 @@ async function readMaterialFile(file) {
       r.onerror = no;
       r.readAsDataURL(file);
     });
-    return (await window.__ai.call("read_material", { mime: ext === "pdf" ? "application/pdf" : file.type, data, name })).text;
+    return (await window.__ai.call("read_material", { mime: ext === "pdf" ? "application/pdf" : file.type, data, name, template })).text;
   }
   fail("אפשר לצרף קבצים מסוג txt, md, docx, pdf או תמונה");
 }
@@ -3410,6 +3411,17 @@ $("examFileInput")?.addEventListener("change", (e) => {
       if (!text) showToast(`לא נמצא טקסט בקובץ ${f.name}`, "i-lock");
       else addMaterial({ kind: "file", name: f.name, text });
     }
+  });
+});
+$("examTemplateInput")?.addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  withPlanBusy("קוראת את דוגמת המבחן…", async (still) => {
+    const text = String((await readMaterialFile(file, true)) || "").trim();
+    if (!still()) return;
+    if (!text) showToast(`לא נמצא טקסט בקובץ ${file.name}`, "i-lock");
+    else if (addMaterial({ kind: "file", name: `דוגמת מבחן: ${file.name}`, text })) invalidateExamPreview();
   });
 });
 $("btnExamLink")?.addEventListener("click", () => {
@@ -3457,7 +3469,7 @@ $("btnExamSmart")?.addEventListener("click", () =>
     if ($("examTextInput").value.trim()) $("btnExamText").click();
     const material = materialText(planMaterials);
     if (!material) throw new Error("צרפי קודם את המיקוד: קובץ, קישור או טקסט");
-    const { units } = await window.__ai.call("weigh", { material, name: $("examPlanName").value.trim(), learned: planLearned });
+    const { units } = await window.__ai.call("weigh", { material, name: $("examPlanName").value.trim(), learned: planLearned, instructions: $("examAiNotes").value.trim() });
     if (!still()) return;
     planMinutes = new Map(units.map((u) => [u.title, u.minutes]));
     $("examPlanChapters").value = units.map((u) => u.title).filter((t) => !planLearned.includes(t)).join("\n");
@@ -3526,7 +3538,7 @@ function buildExamPlan() {
       )
       .join("")}`;
   preview.classList.remove("hidden");
-  examPlanDraft = { name, date: dateKey, chapters: all, noSaturday, reviewDays, days, minutes: new Map(planMinutes) };
+  examPlanDraft = { name, date: dateKey, chapters: all, noSaturday, reviewDays, days, minutes: new Map(planMinutes), aiNotes: $("examAiNotes").value.trim() };
   return examPlanDraft;
 }
 
@@ -3596,7 +3608,7 @@ function saveExamPlan() {
     eventId: editing,
     name: d.name,
     date: d.date,
-    plan: { chapters: d.chapters, noSaturday: d.noSaturday, reviewDays: d.reviewDays, materials: planMaterials, chapterMinutes: [...d.minutes].map(([title, minutes]) => ({ title, minutes })) },
+    plan: { chapters: d.chapters, noSaturday: d.noSaturday, reviewDays: d.reviewDays, materials: planMaterials, aiNotes: $("examAiNotes").value.trim(), chapterMinutes: [...d.minutes].map(([title, minutes]) => ({ title, minutes })) },
     days: d.days.map((day) => ({
       key: day.key,
       review: day.review,
