@@ -6282,3 +6282,8 @@ html.dark:not([data-gender="m"])[data-bg="subtle"] {
 .voucher-card { padding: 14px 16px; margin-bottom: 16px; }
 .voucher-card progress { width: 100%; height: 12px; accent-color: var(--accent); }
 .voucher-card small { color: var(--text-muted); }
+
+/* חלקים בחלון התכנון שמופיעים רק כשהעוזר פעיל */
+html.ai-on .material-row.ai-only {
+  display: flex !important;
+}
