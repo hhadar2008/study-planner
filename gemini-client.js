@@ -17,6 +17,8 @@ export class AiError extends Error {
 
 export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const TZ = "Asia/Jerusalem";
+// אם המודל הראשי לא עונה, מנסים אותם לפי הסדר
+const BACKUP_MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.1-flash-lite"];
 
 /* ---------- הנחיות קבועות לעוזר ---------- */
 const SYSTEM_F = `את "עוזרת הלמידה" של אתר מתכנן הלימודים, אתר לתלמידות.
@@ -186,19 +188,23 @@ async function callModel({ prompt, json, maxTokens, model, parts = [], tools = n
     generationConfig: { maxOutputTokens: maxTokens, ...(json ? { responseMimeType: "application/json" } : {}) },
   };
   let last = null;
-  for (let i = 0; i < keys.length; i++) {
+  const deadline = Date.now() + 100000; // לא משאירים את התלמידה מחכה בלי סוף
+  for (const m of [...new Set([model, ...BACKUP_MODELS])])
+  for (let i = 0; i < keys.length && Date.now() < deadline; i++) {
     const k = keys[(start + i) % keys.length];
-    const r = await geminiRequest(k.key, model, body);
+    if (dead.has(k.id) || (cooldowns.get(k.id) || 0) > Date.now()) continue;
+    const r = await geminiRequest(k.key, m, body);
     if (r.status === 200) {
       check?.(r.data);
       const text = textOf(r.data);
       if (!text) throw new AiError("internal", "העוזר לא החזיר תשובה לשאלה הזו. נסי לנסח אחרת.");
       return text;
     }
-    last = explainError(r, model);
+    last = explainError(r, m);
     if (last.kind === "quota") cooldowns.set(k.id, Date.now() + 5 * 60000);
     else if (last.kind === "invalid" || last.kind === "denied") dead.add(k.id);
-    else if (last.kind === "model" || last.kind === "region") break;
+    else if (last.kind === "region") throw new AiError("unavailable", last.text);
+    else if (last.kind === "model" || last.kind === "server" || last.kind === "network") break; // למודל הבא
   }
   throw new AiError("unavailable", last?.kind === "quota" ? "העוזר עמוס כרגע. נסי שוב בעוד כמה דקות." : last?.text || "העוזר לא זמין כרגע. נסי שוב בעוד רגע.");
 }
@@ -419,6 +425,34 @@ ${material ? `חומר שהתלמידה צירפה (לפיו להבין כמה �
 };
 
 
+/* ---------- תוכנית גיבוי בלי AI: מחלקת את הנושאים בין הימים ---------- */
+export function localExamPlan(input) {
+  const topics = String(input.topics || "").split("\n").map((t) => str(t.replace(/^\s*([•\-*]|\d+[.)])\s*/, ""), 120)).filter(Boolean);
+  const days = (Array.isArray(input.days) ? input.days : []).slice(0, 45).filter((d) => d?.date && d.minutes >= 10);
+  if (!topics.length || !days.length) return null;
+  const reviews = days.length > 3 ? 2 : days.length > 1 ? 1 : 0;
+  const study = days.length - reviews;
+  const plan = days.map((d, i) => {
+    const review = i >= study;
+    // כשיש יותר ימים מנושאים, נושא נמשך על כמה ימים; אחרת כמה נושאים ביום
+    const from = Math.floor((i * topics.length) / study);
+    const to = Math.max(from + 1, Math.floor(((i + 1) * topics.length) / study));
+    const list = review ? ["חזרה על כל החומר"] : topics.slice(from, to);
+    const minutes = Math.max(10, Math.min(120, Math.floor(d.minutes / list.length)));
+    return {
+      date: d.date,
+      review,
+      sessions: list.map((topic) => ({ topic, minutes, how: review ? "לתרגל מבחן ולחזור על מה שקשה" : "לקרוא, לסכם ולפתור תרגילים" })),
+    };
+  });
+  return {
+    summary: "שירות ה-AI לא זמין כרגע, לכן הנושאים חולקו באופן אוטומטי לפי הסדר שכתבת. אפשר לבנות שוב מאוחר יותר.",
+    priorities: [],
+    days: plan,
+    tips: [],
+  };
+}
+
 /* ==================== הנקודה הציבורית ==================== */
 export async function callGemini(uid, mode, input) {
   if (!uid) throw new AiError("unauthenticated", "צריך להתחבר כדי להשתמש בעוזר.");
@@ -431,6 +465,9 @@ export async function callGemini(uid, mode, input) {
     return { ok: true, remaining: quota.remaining, ...result };
   } catch (err) {
     quota.refund(); // בקשה שנכשלה לא נספרת
+    const down = !(err instanceof AiError) || ["unavailable", "failed-precondition"].includes(err.code);
+    const backup = mode === "exam_plan" && down ? localExamPlan(input || {}) : null;
+    if (backup) return { ok: true, remaining: quota.remaining + 1, ...backup };
     if (err instanceof AiError) throw err;
     throw new AiError("unavailable", "העוזר לא זמין כרגע. נסי שוב בעוד רגע.");
   }
