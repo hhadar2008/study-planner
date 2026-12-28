@@ -14,7 +14,7 @@ const parse = (k) => {
  * @param prep      Set של ימי הכנה: מקבלים חלק כפול מהחומר
  * @returns {error} או {days:[{key, chapters, review, prep}]}
  */
-export function splitMaterial({ chapters, from, exam, noSaturday = true, reviewDays = 2, prep = new Set(), blocked = new Set(), load = new Map(), cap = 0 }) {
+export function splitMaterial({ chapters, from, exam, noSaturday = true, reviewDays = 2, prep = new Set(), blocked = new Set(), load = new Map(), cap = 0, minutes = new Map() }) {
   const available = [];
   for (let d = parse(from); keyOf(d) < exam; d.setDate(d.getDate() + 1)) {
     if (noSaturday && d.getDay() === 6) continue;
@@ -39,13 +39,19 @@ export function splitMaterial({ chapters, from, exam, noSaturday = true, reviewD
     // יותר פרקים מימים: מחלקים ברצף, ויום הכנה מקבל בערך כפול
     const weights = study.map((k) => (prep.has(k) ? 2 : 1) * room(k));
     const total = weights.reduce((a, b) => a + b, 0);
+    // כל נושא שוקל לפי הדקות שלו, כך שנושא כבד תופס יותר מקום ביום
+    const size = chapters.map((c) => minutes.get(c) || 40);
+    const all = size.reduce((a, b) => a + b, 0);
+    let done = 0;
     let acc = 0;
     let start = 0;
     study.forEach((key, i) => {
       acc += weights[i];
       const left = study.length - 1 - i;
-      let end = i === study.length - 1 ? chapters.length : Math.round((acc * chapters.length) / total);
-      end = Math.min(chapters.length - left, Math.max(start + 1, end)); // אף יום לא נשאר ריק
+      const max = chapters.length - left; // אף יום לא נשאר ריק
+      const target = (acc * all) / total;
+      let end = start;
+      while (end < max && (end === start || i === study.length - 1 || done + size[end] / 2 <= target)) done += size[end++];
       days.push({ key, chapters: chapters.slice(start, end), review: false });
       start = end;
     });
