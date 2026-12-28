@@ -2368,6 +2368,46 @@ $("countdownPresets").addEventListener("click", (e) => {
   resetTimer();
 });
 
+/* זמן מותאם אישית לספירה לאחור, נשמר לפעם הבאה */
+const CUSTOM_MINS_KEY = "sp_countdown_mins";
+const validMins = (v) => Number.isInteger(v) && v >= 1 && v <= 600;
+$("customMins")?.addEventListener("change", (e) => {
+  const mins = Math.round(Number(e.target.value));
+  if (!validMins(mins)) {
+    e.target.value = "";
+    return showToast("אפשר לבחור בין 1 ל-600 דקות", "i-bell");
+  }
+  countdownMinutes = mins;
+  document
+    .querySelectorAll(".preset-btn")
+    .forEach((b) => b.classList.toggle("active", Number(b.dataset.mins) === mins));
+  try {
+    localStorage.setItem(CUSTOM_MINS_KEY, String(mins));
+  } catch {}
+  resetTimer();
+});
+$("countdownPresets").addEventListener("click", (e) => {
+  if (!e.target.closest(".preset-btn")) return;
+  $("customMins").value = "";
+  try {
+    localStorage.setItem(CUSTOM_MINS_KEY, String(countdownMinutes));
+  } catch {}
+});
+try {
+  const saved = Number(localStorage.getItem(CUSTOM_MINS_KEY));
+  if (validMins(saved)) {
+    countdownMinutes = saved;
+    remainingSeconds = saved * 60;
+    let preset = false;
+    document.querySelectorAll(".preset-btn").forEach((b) => {
+      const on = Number(b.dataset.mins) === saved;
+      b.classList.toggle("active", on);
+      preset ||= on;
+    });
+    if (!preset) $("customMins").value = saved;
+  }
+} catch {}
+
 $("btnTakeBreak").addEventListener("click", resetTimer);
 
 $("btnSnoozeBreak").addEventListener("click", () => {

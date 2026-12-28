@@ -6273,3 +6273,7 @@ html.dark:not([data-gender="m"])[data-bg="subtle"] {
 .create-dialog::backdrop { background: rgba(20, 15, 30, 0.45); }
 .create-dialog form { display: flex; flex-direction: column; gap: 14px; }
 .create-actions { display: flex; gap: 8px; }
+
+/* זמן מותאם אישית לספירה לאחור */
+.custom-mins { display: inline-flex; align-items: center; gap: 6px; }
+.custom-mins input { width: 5em; padding: 4px 8px; text-align: center; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); color: inherit; font: inherit; }
