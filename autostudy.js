@@ -51,11 +51,11 @@ export function findChapters(text) {
 }
 
 export function eventKind(ev) {
-  if (["exam", "mock", "final"].includes(ev.type)) return "exam";
+  if (["exam", "quiz", "mock", "final"].includes(ev.type)) return "exam";
   if (ev.type === "submit") return "submit";
   if (["reminder", "other"].includes(ev.type)) {
     if (/הגשה|להגיש/.test(ev.title || "")) return "submit";
-    if (/מבחן|מגן/.test(ev.title || "")) return "exam";
+    if (/מבחן|בוחן|מגן/.test(ev.title || "")) return "exam";
   }
   return null;
 }

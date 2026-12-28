@@ -1651,7 +1651,31 @@ function loadData() {
   }
 }
 
+/* אירועים כפולים (אותו תאריך, סוג ושם) מאוחדים לאחד */
+const eventKey = (e) => [e.date, e.type, String(e.title || "").trim().replace(/\s+/g, " "), e.repeat || "none"].join("|");
+function dedupeEvents() {
+  if (!Array.isArray(appData?.events)) return;
+  const seen = new Map();
+  const drop = new Set();
+  // קודם האירועים שיש להם תוכנית לימוד או הערות, כדי שהם יישארו
+  const rank = (e) => (e.plan ? 2 : 0) + (e.notes ? 1 : 0);
+  [...appData.events]
+    .sort((a, b) => rank(b) - rank(a))
+    .forEach((e) => {
+      const list = seen.get(eventKey(e)) || [];
+      seen.set(eventKey(e), list);
+      // הערות שונות או שתי תוכניות לימוד: אלה לא כפילויות
+      const keep = list.find((k) => !e.plan && (!e.notes || e.notes === k.notes));
+      if (!keep) return list.push(e);
+      if (e.autoDone) keep.autoDone = [...(keep.autoDone || []), ...e.autoDone];
+      keep.remind = Math.max(keep.remind || 0, e.remind || 0);
+      drop.add(e);
+    });
+  if (drop.size) appData.events = appData.events.filter((e) => !drop.has(e));
+}
+
 function persist() {
+  dedupeEvents();
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
   } catch (err) {
@@ -2474,6 +2498,7 @@ $("autoStudy")?.addEventListener("click", (e) => {
 });
 
 function renderAllInner() {
+  dedupeEvents();
   appData.darkMode = applyTheme();
   $("parkingBadge").textContent = appData.parkingLot.length;
   $("sidePoints").textContent = appData.points;
@@ -2899,6 +2924,7 @@ $("editTaskForm").addEventListener("submit", (e) => {
 // הצבעים מופיעים כעיגולים קטנים בלוח השנה (המקרא נבנה מכאן)
 const EVENT_TYPES = {
   exam: { label: "מבחן", color: "#e5484d", strong: true },
+  quiz: { label: "בוחן", color: "#d99a00" },
   mock: { label: "מגן", color: "#f28c28" },
   final: { label: "מבחן מסכם", color: "#b4232a", strong: true },
   submit: { label: "הגשת עבודה", color: "#7c5cd6" },
@@ -2910,10 +2936,11 @@ const EVENT_TYPES = {
   family: { label: "אירוע משפחתי", color: "#d9b45b" },
   other: { label: "אחר", color: "#9fb3c8" },
 };
-const EXAM_TYPES = new Set(["exam", "mock", "final"]);
+const EXAM_TYPES = new Set(["exam", "quiz", "mock", "final"]);
 const isExam = (ev) => EXAM_TYPES.has(ev?.type);
 const LEGEND = [
   ["#e5484d", "מבחן"],
+  ["#d99a00", "בוחן"],
   ["#f28c28", "מגן"],
   ["#7c5cd6", "הגשה"],
   ["#86dcae", "הכנה / חופש"],
@@ -3151,7 +3178,7 @@ let planMaterials = [];
 let planLearned = [];
 let planBusy = "";
 
-const examName = (ev) => ev.plan?.name || String(ev.title || "").replace(/^(מבחן מסכם|מבחן|מגן)(:\s*|\s+)/, "");
+const examName = (ev) => ev.plan?.name || String(ev.title || "").replace(/^(מבחן מסכם|מבחן|בוחן|מגן)(:\s*|\s+)/, "");
 const upcomingExams = () => {
   const today = formatDateKey(new Date());
   return (appData.events || []).filter((e) => isExam(e) && e.date > today).sort((a, b) => a.date.localeCompare(b.date));
@@ -3916,10 +3943,11 @@ if ($("calLegend")) {
 }
 
 /* ---------- חלונית יום: מה יש ביום הזה, הוספה מהירה, ומעבר למשימות ---------- */
-const QUICK_TYPES = ["reminder", "exam", "mock", "submit", "prep", "off", "other"];
+const QUICK_TYPES = ["reminder", "exam", "quiz", "mock", "submit", "prep", "off", "other"];
 const QUICK_HINT = {
   reminder: "תזכורת קצרה, למשל: להביא מחשבון",
   exam: "באיזה מקצוע?",
+  quiz: "בוחן באיזה מקצוע?",
   mock: "מגן באיזה מקצוע?",
   submit: "מה מגישים?",
   prep: "הכנה למה? (לא חובה)",
@@ -3989,14 +4017,19 @@ $("daySheetForm")?.addEventListener("submit", (e) => {
   const label = EVENT_TYPES[sheetType].label;
   // יום הכנה וחופש לא צריכים טקסט. לשאר חייבים לדעת במה מדובר
   if (!text && !["prep", "off"].includes(sheetType)) return $("daySheetText").focus();
-  const named = { exam: `מבחן: ${text}`, mock: `מגן: ${text}`, submit: `הגשה: ${text}`, prep: text ? `${label}: ${text}` : label, off: text ? `${label}: ${text}` : label };
+  const named = { exam: `מבחן: ${text}`, quiz: `בוחן: ${text}`, mock: `מגן: ${text}`, submit: `הגשה: ${text}`, prep: text ? `${label}: ${text}` : label, off: text ? `${label}: ${text}` : label };
+  const title = (named[sheetType] || text).slice(0, 80);
+  if (appData.events.some((x) => eventKey(x) === eventKey({ date: sheetKey, type: sheetType, title }))) {
+    $("daySheetText").value = "";
+    return showToast("זה כבר רשום ביומן ביום הזה", "i-check");
+  }
   appData.events.push({
     id: uid(),
-    title: (named[sheetType] || text).slice(0, 80),
+    title,
     type: sheetType,
     date: sheetKey,
     repeat: "none",
-    remind: ["exam", "mock", "submit"].includes(sheetType) ? 3 : 0,
+    remind: ["exam", "quiz", "mock", "submit"].includes(sheetType) ? 3 : 0,
     notes: "",
   });
   $("daySheetText").value = "";
