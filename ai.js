@@ -249,7 +249,32 @@ function fillExam() {
   info.textContent = [learned.length ? `${learned.length} נושאים שכבר למדת לא ברשימה.` : "", n ? "העוזר ישתמש גם בחומר שצירפת למבחן הזה." : ""].filter(Boolean).join(" ");
 }
 
+let examDocs = []; // קבצים שהועלו בטופס הזה
+let examReading = false;
+document.addEventListener("change", async (e) => {
+  if (e.target.id !== "aiExamDocs") return;
+  const files = [...e.target.files].slice(0, 5);
+  e.target.value = "";
+  const docs = examDocs;
+  const errors = [];
+  const say = (t) => $("aiExamDocsInfo") && ($("aiExamDocsInfo").textContent = t);
+  examReading = true;
+  say("קוראת את הקבצים…");
+  for (const f of files) {
+    try {
+      const text = String((await sp().planner.readFile(f)) || "").trim();
+      if (text) docs.push({ id: `${Date.now()}-${docs.length}`, kind: "file", name: f.name.slice(0, 80), url: "", text: text.slice(0, 6000) });
+      else errors.push(`לא נמצא טקסט ב-${f.name}`);
+    } catch (err) {
+      errors.push(err.userMessage || err.message);
+    }
+  }
+  examReading = false;
+  say([docs.length ? `צורפו: ${docs.map((d) => d.name).join(", ")}` : "", ...errors].filter(Boolean).join(" · "));
+});
+
 function examForm() {
+  examDocs = [];
   const exams = upcomingExams();
   const inDays = (k) => Math.round((new Date(`${k}T12:00:00`) - new Date(`${keyOf(new Date())}T12:00:00`)) / 86400000);
   return `<div class="ai-card">
@@ -267,16 +292,17 @@ function examForm() {
     <p class="subtitle" id="aiExamInfo"></p>
     <label class="ai-label" for="aiExamTopics">רשימת הנושאים ללמידה</label>
     <textarea id="aiExamTopics" class="feedback-box" rows="7" maxlength="6000" placeholder="הדביקי כאן את הנושאים או הפרקים, אחד בכל שורה (אפשר גם להעתיק מהמורה)"></textarea>
-    <label class="ai-label" for="aiExamFile">או לטעון קובץ טקסט (txt)</label>
-    <input type="file" id="aiExamFile" accept=".txt,.md,text/plain" />
+    <label class="ai-label" for="aiExamDocs">מיקוד מהמורה, דוגמת מבחן או תרגילים (PDF, תמונה, Word, טקסט)</label>
+    <input type="file" id="aiExamDocs" multiple accept=".txt,.md,.csv,.docx,.pdf,image/png,image/jpeg,image/webp" />
+    <p class="subtitle" id="aiExamDocsInfo" role="status"></p>
     <div class="ai-row">
       <label class="ai-label" for="aiExamMin">כמה דקות ללמוד ביום?</label>
       <input type="number" id="aiExamMin" class="ai-input-num" min="15" max="480" step="15" value="60" />
     </div>
     <label class="ai-label"><input type="checkbox" id="aiExamAuto" checked /> לתת לעוזר לקבוע לבד כמה זמן ביום (לפי כמות החומר)</label>
     <label class="ai-label"><input type="checkbox" id="aiExamSat" checked /> בלי שבת</label>
-    <label class="ai-label" for="aiExamNotes">מה קשה לך או חשוב להדגיש? (לא חובה)</label>
-    <input type="text" id="aiExamNotes" class="event-field" maxlength="400" placeholder="למשל: שברים קשים לי, יש פרק שלא הבנתי" />
+    <label class="ai-label" for="aiExamNotes">הוראות לעוזר (לא חובה)</label>
+    <textarea id="aiExamNotes" class="feedback-box" rows="3" maxlength="1500" placeholder="למשל: זו תבנית התרגילים של המורה, תסדר לי איך ללמוד לפיה. שברים קשים לי."></textarea>
     <button type="button" class="btn btn-dark" data-ai="exam-plan">${icon("i-sparkles")} בניית תוכנית</button>
   </div>
   <div id="aiExamOut" aria-live="polite"></div>`;
@@ -305,7 +331,9 @@ async function runExam() {
   const todayKey = keyOf(new Date());
   if (!name) return (out.innerHTML = errorBox("כתבי שם למבחן."));
   if (!date || date <= todayKey) return (out.innerHTML = errorBox("תאריך המבחן צריך להיות בעתיד."));
-  if (topics.length < 6) return (out.innerHTML = errorBox("הדביקי את רשימת הנושאים ללמידה."));
+  if (examReading) return (out.innerHTML = errorBox("הקבצים עדיין נקראים. לחצי שוב בעוד רגע."));
+  if (topics.length < 6 && !examDocs.length) return (out.innerHTML = errorBox("כתבי נושאים או צרפי את המיקוד."));
+  const material = [...examDocs.map((d) => `[${d.name}]\n${d.text}`), eventId ? sp().planner.examMaterial(eventId) : ""].filter(Boolean).join("\n\n").slice(0, 12000);
   const days = [];
   for (let d = new Date(`${todayKey}T12:00:00`); keyOf(d) < date && days.length < 45; d.setDate(d.getDate() + 1)) {
     if (noSat && d.getDay() === 6) continue;
@@ -314,14 +342,14 @@ async function runExam() {
   if (!days.length) return (out.innerHTML = errorBox("אין ימי לימוד עד המבחן. בחרי תאריך מאוחר יותר או בטלי את \"בלי שבת\"."));
   if ($("aiExamAuto")?.checked) {
     // זמן אוטומטי: לפי כמות הנושאים והימים הפנויים
-    const n = topics.split(/\r?\n/).filter((t) => t.trim()).length;
+    const n = Math.max(topics.split(/\r?\n/).filter((t) => t.trim()).length, Math.ceil((topics.length + material.length) / 400));
     perDay = sp().planner.autoDailyMinutes(n, days.length);
     days.forEach((d) => (d.minutes = perDay));
   }
   out.innerHTML = loading("בונה תוכנית לימוד, זה לוקח כחצי דקה…");
   try {
-    const r = await call("exam_plan", { examName: name, examDate: date, topics, days, notes: $("aiExamNotes").value.trim(), material: eventId ? sp().planner.examMaterial(eventId) : "" });
-    examDraft = { name, date, plan: r.days, eventId, noSat, topics };
+    const r = await call("exam_plan", { examName: name, examDate: date, topics, days, notes: $("aiExamNotes").value.trim(), material });
+    examDraft = { name, date, plan: r.days, eventId, noSat, docs: [...examDocs] };
     out.innerHTML = `<div class="ai-card ai-result">
       <h3 tabindex="-1">התוכנית למבחן ${esc(name)}</h3>
       ${r.summary ? `<p class="ai-note" dir="auto">${esc(r.summary)}</p>` : ""}
@@ -353,23 +381,41 @@ async function runExam() {
 
 function saveExam() {
   if (!examDraft) return;
-  const { name, plan, date, eventId, noSat, topics } = examDraft;
-  // אותה תוכנית כמו בטופס "תכנון מבחן", כך שאפשר לערוך אותה אחר כך ולחלק מחדש
+  const { name, plan, date, eventId, noSat, docs } = examDraft;
+  // הפרקים הם היחידות שהעוזר קבע. נושא שנמשך כמה ימים נשמר כחלקים, כדי שחלוקה מחדש לא תאחד אותם
   const learned = eventId ? sp().planner.planProgress(eventId).learned : [];
-  const lines = topics.split(/\r?\n/).map((t) => t.trim().replace(/\s+/g, " ").slice(0, 120)).filter(Boolean);
+  const count = new Map();
+  const chapterMinutes = [];
+  const days = plan.map((d) => {
+    const sessions = d.sessions.map((s) => {
+      if (d.review) return { ...s, ch: s.topic };
+      const n = (count.get(s.topic) || 0) + 1;
+      count.set(s.topic, n);
+      const ch = n > 1 ? `${s.topic} (חלק ${n})` : s.topic;
+      chapterMinutes.push({ title: ch, minutes: s.minutes });
+      return { ...s, ch };
+    });
+    const minutes = sessions.reduce((t, s) => t + s.minutes, 0);
+    return {
+      key: d.date,
+      review: d.review,
+      chapters: d.review ? [] : sessions.map((s) => s.ch),
+      minutes,
+      title: `${d.review ? "חזרה" : "לימוד"} למבחן ${name} (${minutes} דק׳)`,
+      subtasks: sessions.map((s) => ({ title: `${s.minutes} דק׳ · ${s.ch}${s.how ? `: ${s.how}` : ""}`, ch: s.ch })),
+    };
+  });
   sp().planner.storeStudyPlan({
     eventId,
     name,
     date,
-    plan: { chapters: [...new Set([...learned, ...lines])], noSaturday: noSat },
-    days: plan.map((d) => ({
-      key: d.date,
-      review: d.review,
-      chapters: d.review ? [] : [...new Set(d.sessions.map((s) => s.topic))],
-      minutes: d.sessions.reduce((n, s) => n + s.minutes, 0),
-      title: `${d.review ? "חזרה" : "לימוד"} למבחן ${name} (${d.sessions.reduce((n, s) => n + s.minutes, 0)} דק׳)`,
-      subtasks: d.sessions.map((s) => ({ title: `${s.minutes} דק׳ · ${s.topic}${s.how ? `: ${s.how}` : ""}`, ch: s.topic })),
-    })),
+    plan: {
+      chapters: [...new Set([...learned, ...chapterMinutes.map((c) => c.title)])],
+      chapterMinutes,
+      noSaturday: noSat,
+      ...(docs.length ? { materials: [...sp().planner.materials(eventId), ...docs] } : {}),
+    },
+    days,
   });
   examDraft = null;
   toast(`נוספו ${plan.length} ימי לימוד למשימות`, "i-check");

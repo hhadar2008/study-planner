@@ -5230,6 +5230,8 @@ window.__sp = {
     },
     storeStudyPlan,
     autoDailyMinutes,
+    readFile: readMaterialFile,
+    materials: (id) => cleanForFirestore((appData.events || []).find((e) => e.id === id)?.plan?.materials || []),
     rebalanceStudyPlans,
     planProgress: (id) => {
       const ev = (appData.events || []).find((e) => e.id === id);

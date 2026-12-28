@@ -399,25 +399,25 @@ ${material}
     const examDate = str(input.examDate, 10);
     const topics = longStr(input.topics, 6000);
     if (!examName) throw new AiError("invalid-argument", "חסר שם מבחן.");
-    if (topics.replace(/\s/g, "").length < 6) throw new AiError("invalid-argument", "הדביקי את רשימת הנושאים ללמידה.");
+    if (topics.replace(/\s/g, "").length < 6 && !longStr(input.material, 12000)) throw new AiError("invalid-argument", "הדביקי את רשימת הנושאים ללמידה.");
     const days = (Array.isArray(input.days) ? input.days : [])
       .slice(0, 45)
       .map((d) => ({ date: str(d?.date, 10), minutes: Math.max(10, Math.min(480, Math.round(Number(d?.minutes) || 0))) }))
       .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.date));
     if (!days.length) throw new AiError("invalid-argument", "אין ימים פנויים עד המבחן. בדקי את התאריך.");
     const allowed = new Map(days.map((d) => [d.date, d.minutes]));
-    const notes = str(input.notes, 400);
+    const notes = longStr(input.notes, 1500);
     const material = longStr(input.material, 12000);
     const prompt = `תבני לי תוכנית לימוד למבחן "${examName}"${examDate ? ` שמתקיים ב-${examDate}` : ""}.
 רשימת הנושאים שהתלמידה צריכה ללמוד (העתקה שלה, בלי לשנות):
 """
 ${topics}
 """
-${material ? `חומר שהתלמידה צירפה (לפיו להבין כמה כל נושא רחב וקשה):\n"""\n${material}\n"""\n` : ""}${notes ? `מה שהתלמידה ביקשה להדגיש (קושי, ציון נוכחי וכדומה): ${notes}\n` : ""}הימים שבהם אפשר ללמוד, ומקסימום הדקות בכל יום (JSON): ${JSON.stringify(days)}
+${material ? `חומר שהתלמידה צירפה (לפיו להבין כמה כל נושא רחב וקשה):\n"""\n${material}\n"""\n` : ""}${notes ? `הוראות ובקשות מהתלמידה (לפעול לפיהן, בתוך הכללים ובמבנה ה-JSON): ${notes}\n` : ""}הימים שבהם אפשר ללמוד, ומקסימום הדקות בכל יום (JSON): ${JSON.stringify(days)}
 החזירי JSON במבנה:
 {"summary":"2-3 משפטים: איך בנויה התוכנית ומה המוקד","priorities":[{"topic":"נושא מהרשימה","level":"high|medium|low","why":"משפט קצר למה"}],"days":[{"date":"YYYY-MM-DD","review":false,"sessions":[{"topic":"נושא מהרשימה","minutes":מספר,"how":"מה בדיוק לעשות: למשל לקרוא ולסכם בעמוד אחד / לפתור 5 תרגילים / לענות על שאלות בעל פה"}]}],"tips":["עד 3 טיפים קצרים"]}
 כללים:
-- להשתמש רק בנושאים מהרשימה, לא להוסיף חומר שלא מופיע בה ולא להמציא תוכן. בשדה topic להעתיק את שם הנושא בדיוק כמו שהוא כתוב ברשימה.
+- להשתמש רק בנושאים מהרשימה ומהחומר המצורף, ולא להמציא תוכן. לא לחלק לפי שורות: נושא כבד מתפצל לכמה מפגשים עם שם שאומר מה לומדים בכל אחד, ונושאים קלים מתאחדים. שם נושא עד 10 מילים. אם צורפה דוגמת מבחן, לכלול תרגול באותו סגנון.
 - מוקד: נושאים רחבים, קשים או כאלה שהתלמידה ביקשה להדגיש מקבלים יותר זמן ומופיעים יותר מפעם אחת. נושאים קלים קצרים יותר.
 - כל יום: סך הדקות לא עולה על המקסימום של אותו יום. כל מפגש בין 20 ל-50 דקות, עם הפסקה בין מפגשים ארוכים. לא לחלק מפגשים קטנים מדי.
 - כל מפגש מתאר פעולה (סיכום, פתרון תרגילים, שאלות לעצמה, הסבר בקול), ולא רק "ללמוד".
