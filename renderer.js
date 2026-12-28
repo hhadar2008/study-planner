@@ -40,6 +40,7 @@ import {
 } from "./calendar.js";
 import { splitMaterial, cleanChapters } from "./examplan.js";
 import { todayStudy } from "./autostudy.js";
+import { voucherStatus, VOUCHER_POINTS, VOUCHER_DAYS } from "./voucher.js";
 
 const STORAGE_KEY = "study_planner_pwa_v1";
 const VISITOR_KEY = "sp_visitor_id";
@@ -831,6 +832,7 @@ async function pullFromCloud(user) {
     if (userSnap.exists()) {
       const c = userSnap.data();
       appData.points = Math.max(appData.points, Number(c.points || 0));
+      appData.voucher = c.voucher || null;
 
       if (c.focus && typeof c.focus === "object") {
         for (const [k, sec] of Object.entries(c.focus)) {
@@ -939,6 +941,7 @@ function startCloudListeners(user) {
       isApplyingRemote = true;
       try {
         if (typeof c.points === "number") appData.points = c.points;
+        appData.voucher = c.voucher || null;
         if (c.focus && typeof c.focus === "object") {
           for (const [k, sec] of Object.entries(c.focus)) {
             appData.focus[k] = Math.max(
@@ -2537,7 +2540,23 @@ $("autoStudy")?.addEventListener("click", (e) => {
   renderAll();
 });
 
+/* פס ההתקדמות לשובר */
+function renderVoucher() {
+  const box = $("voucherCard");
+  if (!box) return;
+  const v = voucherStatus(appData);
+  const morePoints = Math.max(0, VOUCHER_POINTS - v.points);
+  const moreDays = Math.max(0, VOUCHER_DAYS - v.days);
+  $("voucherBar").value = Math.min(v.points, VOUCHER_POINTS);
+  $("voucherText").textContent = v.eligible
+    ? "כל הכבוד, הגעת ליעד! הבקשה תיבדק ונחזור אלייך."
+    : v.thisMonth
+      ? "קיבלת שובר החודש. ממשיכים לצבור לפעם הבאה."
+      : `עוד ${morePoints} נקודות ועוד ${moreDays} ימי לימוד לשובר`;
+}
+
 function renderAllInner() {
+  renderVoucher();
   dedupeEvents();
   appData.darkMode = applyTheme();
   $("parkingBadge").textContent = appData.parkingLot.length;

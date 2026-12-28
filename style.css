@@ -6277,3 +6277,8 @@ html.dark:not([data-gender="m"])[data-bg="subtle"] {
 /* זמן מותאם אישית לספירה לאחור */
 .custom-mins { display: inline-flex; align-items: center; gap: 6px; }
 .custom-mins input { width: 5em; padding: 4px 8px; text-align: center; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); color: inherit; font: inherit; }
+
+/* שובר למתמידות */
+.voucher-card { padding: 14px 16px; margin-bottom: 16px; }
+.voucher-card progress { width: 100%; height: 12px; accent-color: var(--accent); }
+.voucher-card small { color: var(--text-muted); }

@@ -443,6 +443,10 @@
         </nav>
 
         <section data-page="overview" id="page-overview" role="tabpanel" aria-labelledby="tab-overview">
+        <div class="card" style="margin: 0 0 18px">
+          <h2 style="font-size: 18px">זכאיות לשובר</h2>
+          <ul class="quick-list" id="voucher-list"><li>טוען…</li></ul>
+        </div>
         <div class="quick-grid" style="margin-bottom: 18px">
           <div class="card" style="margin: 0">
             <h2 style="font-size: 18px">מה דורש תשומת לב</h2>
@@ -798,6 +802,7 @@
     <script type="module">
       import { auth, db } from "./firebase-config.js";
       import { renderSections, plainText, splitTitle } from "./msgformat.js";
+      import { voucherStatus } from "./voucher.js";
       import {
         signInWithEmailAndPassword,
         signOut,
@@ -1390,7 +1395,33 @@
         selectedEvents.clear();
       }
 
+      function renderVouchers() {
+        const list = users.filter((u) => voucherStatus(u).eligible);
+        $("voucher-list").innerHTML = list.length
+          ? list
+              .map((u) => {
+                const v = voucherStatus(u);
+                return `<li>${escapeHtml(shownName(u) || "ללא שם")} · ${escapeHtml(u.email || "")} · ${v.points} נקודות, ${v.days} ימים
+                  <button type="button" data-voucher="${escapeHtml(u.id)}">נתתי שובר</button></li>`;
+              })
+              .join("")
+          : "<li>אין כרגע זכאיות</li>";
+      }
+      $("voucher-list").addEventListener("click", async (e) => {
+        const u = userMap.get(e.target.dataset.voucher);
+        if (!u || !confirm("לסמן שהשובר ניתן?")) return;
+        const voucher = { points: Number(u.points) || 0, days: voucherStatus(u).allDays, at: Date.now() };
+        try {
+          await setDoc(doc(db, "users", u.id), { voucher }, { merge: true });
+          u.voucher = voucher;
+          renderVouchers();
+        } catch (err) {
+          alert("הסימון לא נשמר: " + err.message);
+        }
+      });
+
       function renderStats() {
+        renderVouchers();
         const now = Date.now();
         const ids = new Set(allEvents.map((e) => e.userId).filter(Boolean));
         const anon = [...ids].filter((i) => i.startsWith("v_")).length;
