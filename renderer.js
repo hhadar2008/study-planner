@@ -2556,17 +2556,16 @@ function renderVoucher() {
 }
 
 /* משימות יומיות: מוסיפים להיום עותק נקי מהפעם האחרונה. המזהה קבוע, כדי ששני מכשירים לא יכפילו */
-function addDailyTasks() {
-  const today = formatDateKey(new Date());
+function addDailyTasks(dateKey) {
   const latest = new Map();
   Object.keys(appData.days || {})
-    .filter((k) => k <= today)
+    .filter((k) => k <= dateKey)
     .sort()
     .forEach((k) => (appData.days[k].tasks || []).forEach((t) => t.daily && latest.set(t.daily, { t, k })));
   latest.forEach(({ t, k }, series) => {
-    if (k === today) return;
-    getDayRecord(today).tasks.push({
-      id: `${series}-${today}`,
+    if (k === dateKey) return;
+    getDayRecord(dateKey).tasks.push({
+      id: `${series}-${dateKey}`,
       daily: series,
       title: t.title,
       tone: t.tone || 0,
@@ -2580,17 +2579,23 @@ function addDailyTasks() {
   });
 }
 function stopDaily(series) {
-  Object.values(appData.days).forEach((rec) =>
+  const today = formatDateKey(new Date());
+  Object.entries(appData.days).forEach(([k, rec]) => {
+    // עותקים עתידיים שלא בוצעו נמחקים יחד עם הסדרה
+    if (k > today && rec.tasks?.some((t) => t.daily === series && !t.done)) {
+      rec.tasks = rec.tasks.filter((t) => t.daily !== series || t.done);
+      rec.updatedAt = Date.now();
+    }
     (rec.tasks || []).forEach((t) => {
       if (t.daily !== series) return;
       delete t.daily;
       t.updatedAt = rec.updatedAt = Date.now();
-    }),
-  );
+    });
+  });
 }
 
 function renderAllInner() {
-  addDailyTasks();
+  addDailyTasks(formatDateKey(new Date()));
   renderVoucher();
   dedupeEvents();
   appData.darkMode = applyTheme();
@@ -2730,6 +2735,8 @@ function subtaskHtml(task, sub, big = false) {
 }
 
 function renderDailyView() {
+  // ניווט בין ימים מגיע לכאן, ולכן משימות יומיות נוספות ליום המוצג (מהיום והלאה)
+  if (formatDateKey(selectedDate) >= formatDateKey(new Date())) addDailyTasks(formatDateKey(selectedDate));
   const dateKey = formatDateKey(selectedDate);
   const todayKey = formatDateKey(new Date());
   const dayName = HEBREW_DAYS[selectedDate.getDay()];
