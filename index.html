@@ -671,6 +671,7 @@
                 <svg class="ic"><use href="#i-plus" /></svg> הוספה
               </button>
             </form>
+            <label class="daily-check"><input type="checkbox" id="newTaskDaily" /> חוזרת כל יום</label>
             <div
               class="cat-picker"
               id="catPicker"
@@ -1034,14 +1035,6 @@
               <textarea id="examTextInput" class="set-textarea" rows="2" placeholder="או להדביק כאן טקסט" aria-label="טקסט של החומר"></textarea>
               <button type="button" class="btn btn-ghost btn-sm" id="btnExamText">הוספת הטקסט</button>
             </div>
-            <div class="material-row ai-only">
-              <label class="btn btn-ghost btn-sm">העלאת דוגמת מבחן או תרגילים<input type="file" id="examTemplateInput" accept=".txt,.md,.docx,.pdf,image/png,image/jpeg,image/webp" hidden /></label>
-              <small class="subtitle">כדי שהעוזר ידע איך נראות השאלות</small>
-            </div>
-            <div class="material-row ai-only">
-              <textarea id="examAiNotes" class="set-textarea" rows="3" maxlength="1500" placeholder="הוראות לעוזר. למשל: זו תבנית התרגילים של המורה, תסדר לי איך ללמוד לפיה" aria-label="הוראות לעוזר"></textarea>
-            </div>
-            <button type="button" class="btn btn-dark ai-only" id="btnExamSmart">חלוקה חכמה לפי המיקוד</button>
             <button type="button" class="btn btn-ghost ai-only" id="btnExamTopics"><svg class="ic" aria-hidden="true"><use href="#i-sparkles" /></svg> הוצאת רשימת פרקים מהחומר</button>
           </details>
           <div class="exam-plan-options">
@@ -1074,7 +1067,6 @@
             <button type="button" class="btn btn-ghost" id="btnBuildExamPreview">הצגת חלוקה</button>
             <button type="submit" class="btn btn-dark" id="btnSaveExamPlan">הוספת התוכנית</button>
             <button type="button" class="btn btn-ghost" id="btnCancelExamPlan">ביטול</button>
-            <button type="button" class="btn btn-ghost hidden" id="btnDeleteExamPlan">מחיקת התוכנית</button>
           </div>
         </form>
       </div>
