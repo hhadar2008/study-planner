@@ -671,6 +671,27 @@ function commandContext() {
   };
 }
 
+function isAmbiguousInitialismQuestion(value) {
+  return /^(?:מי|מה)\\s+ר[׳״"']?מ(?:\\s|$)/i.test(String(value || "").trim());
+}
+
+function explicitlyRequestsWebResearch(value) {
+  const q = String(value || "");
+  return /(?:תראי?|חפש(?:י)?|בדק(?:י)?|בדוק).{0,90}(?:באתר|באינטרנט|במקור|מה.?ט|מבחן|בחינה)|מבנה\\s+(?:המבחן|הבחינה)/i.test(q);
+}
+
+function buildExamResearchQuery(value) {
+  const ctx = commandContext();
+  const future = (ctx.events || [])
+    .filter((e) => e.date >= ctx.today && /מה.?ט|97104|c\\s*#|סי.?שארפ/i.test(e.title || ""))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const exam = future[0];
+  const mentionsCSharp = /c\\s*#|סי.?שארפ/i.test(String(value || "") + " " + (exam?.title || ""));
+  const code = mentionsCSharp ? "שאלון 97104 אלגוריתמיקה ותכנות C#" : "";
+  const eventContext = exam ? ` אירוע היומן: ${exam.title}, תאריך: ${exam.date}.` : "";
+  return `חיפוש ממוקד באתר הרשמי של מה"ט: מבנה הבחינה, תוכנית הלימודים ונושאי הבחינה. ${code}. ${String(value || "").slice(0, 280)}.${eventContext}`;
+}
+
 async function sendCommand(value) {
   if (!enabled || !user) return toast("צריך להתחבר ולהפעיל את עוזר ה-AI", "i-lock");
   if (commandPending) {
@@ -684,6 +705,34 @@ async function sendCommand(value) {
     const history = commandMessages.slice(-9, -1).map((m) => ({
       role: m.role, text: m.text,
     }));
+
+    // A short, ambiguous Hebrew abbreviation should be clarified before searching.
+    if (isAmbiguousInitialismQuestion(value)) {
+      commandMessages.push({
+        role: "assistant",
+        text: "כדי שלא אציג מידע לא קשור: למה הכוונה בר״מ כאן, ובאיזה הקשר — לימודי, הלכתי או אדם מסוים?",
+      });
+      return;
+    }
+
+    // Explicit research requests are researched first. The planner should not
+    // turn them into an unsupported request for the user to list topics.
+    if (webSearchEnabled && explicitlyRequestsWebResearch(value)) {
+      const query = /מה.?ט/i.test(value) ? buildExamResearchQuery(value) : value;
+      const answer = await callWebChat(query, history);
+      let responseText = answer.text || "לא התקבלה תשובת מחקר.";
+      if (/(?:12|שתים? עשרה|שנים קודמות|מבחנים קודמים)/i.test(value) &&
+          /(?:חלוק|כל יום|תרגיל|תכנית|תוכנית)/i.test(value)) {
+        responseText += "\\n\\nכדי לחשב כמה תרגילים מכל חלק בכל יום, צריך לבדוק את 12 מבחני העבר עצמם. צרפי את קובצי הבחינות או קישורים ישירים אליהם; לאחר מכן אפשר למפות את השאלות לפי חלקים ולבנות חלוקה יומית עד מועד המבחן שמופיע ביומן.";
+      }
+      commandMessages.push({
+        role: "assistant",
+        text: responseText,
+        sources: Array.isArray(answer.sources) ? answer.sources : [],
+      });
+      return;
+    }
+
     const result = await call("agent_command", {
       message: value, history, context: commandContext(),
     });
