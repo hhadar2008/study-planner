@@ -24,6 +24,12 @@ let remaining = null;
 let tab = "plan";
 let chat = []; // [{role:"user"|"assistant", text}]
 let lastFocus = null;
+let commandMessages = [
+  { role: "assistant", text: "שלום! אני יכולה לעזור לך לנהל את הלימודים. למשל: קבעי לי מבחן באנגלית בתאריך מסוים ותכיני תכנית ל-8 פרקים." },
+];
+let commandPending = null;
+let commandBusy = false;
+
 
 /* ---------- זמינות ---------- */
 function setAvailable() {
@@ -492,12 +498,6 @@ document.addEventListener("keydown", (e) => {
 
 
 /* ==================== חלונית פקודות AI צפה ==================== */
-let commandMessages = [
-  { role: "assistant", text: "שלום! אני יכולה לעזור לך לנהל את הלימודים. למשל: קבעי לי מבחן באנגלית בתאריך מסוים ותכיני תכנית ל-8 פרקים." },
-];
-let commandPending = null;
-let commandBusy = false;
-
 function ensureCommandWidget() {
   if ($("aiCommandWidget")) return;
   const host = document.createElement("div");
