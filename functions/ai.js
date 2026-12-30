@@ -168,21 +168,23 @@ async function approvedKeys() {
   return keyCache.list;
 }
 
-async function callModel({ prompt, json, maxTokens, model }) {
+async function callModel({ prompt, json, maxTokens, model, tools = null, systemInstruction = SYSTEM, onResponse = null }) {
   const keys = (await approvedKeys()).filter((k) => k.key && k.cooldownUntil < Date.now());
   if (!keys.length) throw new HttpsError("failed-precondition", "העוזר עוד לא הוגדר, או שכל המפתחות עמוסים כרגע. נסי שוב מאוחר יותר.");
   // מתחילים ממפתח אקראי, כדי לחלק את העומס בין המפתחות
   const start = Math.floor(Math.random() * keys.length);
   const body = {
-    systemInstruction: { parts: [{ text: SYSTEM }] },
+    systemInstruction: { parts: [{ text: systemInstruction }] },
     contents: [{ role: "user", parts: [{ text: prompt }] }],
+    ...(tools ? { tools } : {}),
     generationConfig: { maxOutputTokens: maxTokens, ...(json ? { responseMimeType: "application/json" } : {}) },
   };
   let last = null;
   for (let i = 0; i < keys.length; i++) {
     const k = keys[(start + i) % keys.length];
-    const r = await geminiRequest(k.key, model, body);
+    const r = await geminiRequest(k.key, model, body, tools ? 70000 : 45000);
     if (r.status === 200) {
+      onResponse?.(r.data);
       db().collection("aiKeys").doc(k.id).update({ uses: admin.firestore.FieldValue.increment(1), lastUsedAt: Date.now() }).catch(() => {});
       const text = textOf(r.data);
       if (!text) throw new HttpsError("internal", "העוזר לא החזיר תשובה לשאלה הזו. נסי לנסח אחרת.");
@@ -203,7 +205,7 @@ async function callModel({ prompt, json, maxTokens, model }) {
     }
     logger.warn("Gemini key failed", k.id, r.status, last.kind);
   }
-  throw new HttpsError("unavailable", last?.kind === "quota" ? "העוזר עמוס כרגע. נסי שוב בעוד כמה דקות." : "העוזר לא זמין כרגע. נסי שוב בעוד רגע.");
+  throw new HttpsError("unavailable", last?.kind === "quota" ? "העוזר עמוס כרגע. ייתכן שצריך להפעיל חיוב בפרויקט Gemini כדי להשתמש בחיפוש Google." : "העוזר לא זמין כרגע. נסי שוב בעוד רגע.");
 }
 
 function parseJson(text) {
