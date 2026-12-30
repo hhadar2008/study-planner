@@ -57,6 +57,7 @@ async function aiSettings() {
     enabled: d.enabled === true,
     dailyLimit: Math.min(500, Math.max(1, Number(d.dailyLimit) || 30)),
     model: /^[a-z0-9.\-]{3,60}$/i.test(model) ? model : DEFAULT_MODEL,
+    webSearchEnabled: d.webSearchEnabled === true,
   };
 }
 
@@ -443,6 +444,9 @@ exports.aiAssist = onCall(OPTS, async (req) => {
   if (!MODES[mode]) throw new HttpsError("invalid-argument", "בקשה לא מוכרת.");
   const settings = await aiSettings();
   if (!settings.enabled) throw new HttpsError("failed-precondition", "העוזר כבוי כרגע.");
+  if (mode === "web_chat" && !settings.webSearchEnabled) {
+    throw new HttpsError("failed-precondition", "חיפוש האינטרנט עדיין כבוי. המנהלת צריכה להפעיל את webSearchEnabled במסמך settings/ai.");
+  }
   const remaining = await takeQuota(req.auth.uid, settings.dailyLimit);
   try {
     const result = await MODES[mode](req.data?.input || {}, settings.model);
