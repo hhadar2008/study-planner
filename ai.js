@@ -21,6 +21,7 @@ const icon = (n) => `<svg class="ic" aria-hidden="true"><use href="#${n}"/></svg
 const serverAiAssist = httpsCallable(getFunctions(app, "europe-west1"), "aiAssist", { timeout: 120000 });
 
 let enabled = false;
+let webSearchEnabled = false;
 let user = null;
 let remaining = null;
 let tab = "plan";
@@ -48,10 +49,12 @@ onSnapshot(
   (s) => {
     // מופיע רק כשהמנהלת הפעילה אותו וגם יש מפתח Gemini מאושר אחד לפחות
     enabled = s.exists() && s.data().enabled === true && s.data().ready !== false;
+    webSearchEnabled = s.exists() && s.data().webSearchEnabled === true;
     setAvailable();
   },
   () => {
     enabled = false;
+    webSearchEnabled = false;
     setAvailable();
   },
 );
@@ -666,7 +669,7 @@ async function sendCommand(value) {
     });
     const allowed = new Set(["create_exam_plan", "create_event", "add_task"]);
     commandPending = result.action && allowed.has(result.action.type) ? result.action : null;
-    if (result.intent === "chat" && !commandPending) {
+    if (result.intent === "chat" && !commandPending && webSearchEnabled) {
       const answer = await callWebChat(value, history);
       commandMessages.push({
         role: "assistant",
