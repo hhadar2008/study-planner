@@ -55,7 +55,7 @@ export default {
       });
     }
     if (request.method !== "POST") return json({ error: "Method not allowed" }, 405, origin);
-    if (!env.JINA_API_KEY) return json({ error: "חסר מפתח החיפוש הסודי ב-Cloudflare." }, 503, origin);
+    if (!env.TAVILY_API_KEY) return json({ error: "חסר מפתח Tavily הסודי ב-Cloudflare." }, 503, origin);
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     if (limited(ip)) return json({ error: "נשלחו יותר מדי בקשות חיפוש. נסי שוב בעוד דקה." }, 429, origin);
 
@@ -66,27 +66,35 @@ export default {
     if (query.length < 2) return json({ error: "כתבי מה לחפש." }, 400, origin);
 
     try {
-      const response = await fetch("https://s.jina.ai/?q=" + encodeURIComponent(query), {
+      const response = await fetch("https://api.tavily.com/search", {
+        method: "POST",
         headers: {
-          "Authorization": "Bearer " + env.JINA_API_KEY,
+          "Authorization": "Bearer " + env.TAVILY_API_KEY,
+          "Content-Type": "application/json",
           "Accept": "application/json",
-          "X-Respond-With": "no-content",
-          "X-Retain-Images": "none",
-          "X-Retain-Links": "none",
         },
+        body: JSON.stringify({
+          query,
+          search_depth: "basic",
+          topic: "general",
+          max_results: 5,
+          include_answer: false,
+          include_raw_content: false,
+          include_images: false,
+        }),
       });
       if (!response.ok) {
         const reason = response.status === 429
-          ? "מכסת החיפוש החינמית נוצלה כרגע. נסי מאוחר יותר."
+          ? "מכסת החיפוש החינמית נוצלה כרגע. נסי שוב בחודש הבא."
           : "שירות החיפוש החיצוני החזיר שגיאה (" + response.status + ").";
         return json({ error: reason }, response.status === 429 ? 429 : 502, origin);
       }
       const payload = await response.json();
-      const rows = Array.isArray(payload?.data) ? payload.data : [];
+      const rows = Array.isArray(payload?.results) ? payload.results : [];
       const results = rows.slice(0, 5).map((item) => ({
         title: String(item?.title || item?.url || "תוצאת חיפוש").slice(0, 160),
         url: safeUrl(item?.url),
-        content: String(item?.content || item?.description || item?.snippet || "").slice(0, 1200),
+        content: String(item?.content || "").slice(0, 1200),
       })).filter((item) => item.url);
       if (!results.length) return json({ results: [], error: "לא נמצאו תוצאות." }, 200, origin);
       return json({ results }, 200, origin);
