@@ -148,7 +148,7 @@ export default {
     }
 
     const query = String(body?.query || "")
-      .replace(/\\s+/g, " ")
+      .replace(/\s+/g, " ")
       .trim()
       .slice(0, 500);
 
