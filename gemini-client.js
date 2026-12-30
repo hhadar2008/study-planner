@@ -53,6 +53,14 @@ function systemPrompt() {
 }
 
 
+// הנושאים מתוך סילבוס הקורס הרשמי של מה"ט "אלגוריתמיקה ותכנות C#" (102/2, תוכנית הנדסת תוכנה, יולי 2023)
+const MAHAT_CSHARP = [
+  "אלגוריתמים מילוליים", "יסודות C#: משתנים, טיפוסים והמרות", "קלט פלט, אופרטורים ו-Math", "תנאים ו-switch",
+  "פעולות (פונקציות)", "לולאות ולולאה עם זקיף", "תבניות אלגוריתמיות ויעילות", "מחרוזות", "מערכים חד-ממדיים",
+  "חיפוש, מיון ומיזוג מערכים", "מערכים דו-ממדיים", "מחלקות ועצמים", "רקורסיה", "חריגות (exceptions)",
+  "קבצים", "Threads", "כתיבה תקנית וניהול זיכרון",
+];
+
 const str = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const longStr = (v, max) => String(v ?? "").replace(/\r\n?/g, "\n").trim().slice(0, max);
 export const maskKey = (k) => (k.length > 10 ? `${k.slice(0, 4)}…${k.slice(-4)}` : "••••");
@@ -538,9 +546,10 @@ ${results.map((r, i) => `[מקור ${i + 1}] ${r.title}\nכתובת: ${r.url}\n�
 - אם אין מספיק מידע, כתבי במדויק מה חסר ומה אפשר לקבוע מהתוצאות בלבד.`;
 
     const output = await callJsonModel({ prompt, maxTokens: 3400, model });
-    const answer = longStr(output?.answer || "", 9000) || "לא התקבלה תשובה.";
+    const answer = longStr(output?.answer || output?.reply || output?.text || "", 9000)
+      || "החיפוש מצא מקורות, אבל לא הצלחתי לנסח מהם תשובה. אפשר לפתוח את הקישורים או לנסח את השאלה מחדש.";
     const indexes = Array.isArray(output?.sourceIndexes) ? output.sourceIndexes : [];
-    const selected = [...new Set(indexes)]
+    const selected = [...new Set(indexes.length ? indexes : (output?.answer ? [] : [1, 2, 3]))]
       .map((n) => Number(n))
       .filter((n) => Number.isInteger(n) && n >= 1 && n <= results.length)
       .map((n) => results[n - 1]);
@@ -565,7 +574,7 @@ ${results.map((r, i) => `[מקור ${i + 1}] ${r.title}\nכתובת: ${r.url}\n�
       .slice(-8)
       .map((h) => ({
         role: h?.role === "assistant" ? "העוזרת" : "התלמידה",
-        text: longStr(h?.text, 700),
+        text: longStr(h?.text, 2500),
       }));
     const context = input.context && typeof input.context === "object" ? input.context : {};
     const today = str(context.today, 10);
@@ -611,6 +620,7 @@ ${history.map((h) => `${h.role}: ${h.text}`).join("\n")}
    חלוקה יומית של כל עבודה: מבחני עבר, תרגילים, עמודים וכדומה. עד 60 משימות.
 
 כללים מחייבים:
+- למבחן מה"ט ב-C# (אלגוריתמיקה ותכנות) יש כאן רשימת נושאים מסילבוס הקורס הרשמי: ${JSON.stringify(MAHAT_CSHARP)}. אם התלמידה מבקשת תכנית למבחן הזה ולא נתנה נושאים, או אומרת לקחת מהאתר של מה"ט, השתמשי ברשימה הזו ב-create_exam_plan ואל תשאלי על פרקים. ציני ב-reply שזו רשימה מסילבוס הקורס (יולי 2023) ושכדאי לוודא את היקף המבחן.
 - בקשה לחלק לימים מבחני עבר או תרגילים היא add_tasks ולא create_exam_plan. אין לדרוש פרקים או רשימת נושאים. בני מיד את החלוקה לכל יום עד היום שלפני המבחן, בלי שבת, והשאירי בסוף ימי חזרה. אם מבנה המבחן לא ידוע לך מקבצים או מהנתונים, חלקי לפי מבחנים שלמים וחצאי מבחנים, וצייני ב-reply שאפשר לצרף מבחן אחד כדי לפרט לפי חלקים ותרגילים. אל תמציאי את מבנה המבחן.
 - תאריך עברי ממירים לפי calendar. אם התאריך כפי שנכתב יוצא בשבת או לא הגיוני, שאלי רק על כך והציעי את התאריך הקרוב.
 - אל תשאלי על פרט שכבר נמצא בהודעה, בשיחה או ביומן.

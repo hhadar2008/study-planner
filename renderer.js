@@ -5253,8 +5253,10 @@ window.__sp = {
       });
       if (result.error) throw new Error(result.error);
       const days = result.days || [];
+      // אם המבחן כבר ביומן ואין לו תכנית, מצמידים אליו ולא יוצרים אירוע כפול
+      const existing = (appData.events || []).find((e) => isExam(e) && e.date === dateKey && !e.plan);
       const ev = storeStudyPlan({
-        eventId: null,
+        eventId: existing?.id || null,
         name: cleanName,
         date: dateKey,
         plan: { chapters: list, noSaturday: noSat, reviewDays: reviews, materials: [] },
