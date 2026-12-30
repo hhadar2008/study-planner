@@ -14,7 +14,7 @@ function getAllowedOrigins(env) {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  return configured.length ? configured : DEFAULT_ALLOWED_ORIGINS;
+  return [...new Set([...DEFAULT_ALLOWED_ORIGINS, ...configured])];
 }
 
 function json(data, status, origin) {
