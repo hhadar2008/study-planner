@@ -3,7 +3,7 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/fi
 import { doc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { renderMessage, escapeHtml as esc } from "./msgformat.js";
 import { callGemini, AiError } from "./gemini-client.js";
-import { fromHebrew, toHebrew } from "./hebdate.js";
+import { fromHebrew, toHebrew, formatHebrew } from "./hebdate.js";
 
 /* ==================== עוזר הלמידה (AI) ====================
    כלי העוזר פונים ל-Gemini דרך gemini-client.js; חיפוש חי מתבצע דרך Cloudflare Worker:
@@ -800,7 +800,7 @@ async function sendCommand(value) {
       if (savedExam && savedExam.date !== deadline.key) {
         commandMessages.push({
           role: "assistant",
-          text: `מצאתי ביומן אירוע מה״ט בתאריך ${displayGregorianDate(savedExam.date)}, אך ${deadline.day} בשבט תשפ״ז חל ב-${displayGregorianDate(deadline.key)}${deadline.isShabbat ? " (שבת)" : ""}. יש כאן אי־התאמה בין התאריך שכתבת לבין התאריך השמור ביומן. איזה מהם הוא מועד הבחינה הנכון?`,
+          text: `מצאתי ביומן אירוע מה״ט בתאריך ${displayGregorianDate(savedExam.date)}, אך ${formatHebrew(deadline.date)} חל ב-${displayGregorianDate(deadline.key)}${deadline.isShabbat ? " (שבת)" : ""}. יש כאן אי־התאמה בין התאריך שכתבת לבין התאריך השמור ביומן. איזה מהם הוא מועד הבחינה הנכון?`,
         });
         return;
       }
