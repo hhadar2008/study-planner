@@ -29,6 +29,7 @@ const MAX_KEYS = 20;
 const TZ = "Asia/Jerusalem";
 const db = () => admin.firestore();
 const OPTS = { region: "europe-west1", timeoutSeconds: 90, memory: "256MiB", maxInstances: 5 };
+const OPENAI_API_KEY = defineSecret("OPENAI_API_KEY");
 
 /* ---------- הנחיות קבועות לעוזר ---------- */
 const SYSTEM = `את "עוזרת הלמידה" של אתר מתכנן הלימודים, אתר לתלמידות.
@@ -58,6 +59,7 @@ async function aiSettings() {
     enabled: d.enabled === true,
     dailyLimit: Math.min(500, Math.max(1, Number(d.dailyLimit) || 30)),
     model: /^[a-z0-9.\-]{3,60}$/i.test(model) ? model : DEFAULT_MODEL,
+    webSearchEnabled: d.webSearchEnabled === true,
   };
 }
 
