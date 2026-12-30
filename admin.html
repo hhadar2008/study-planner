@@ -641,6 +641,11 @@
               <input type="checkbox" id="ai-enabled" />
               <label for="ai-enabled" style="margin: 0; color: var(--text)">העוזר פעיל למשתמשות</label>
             </div>
+            <div class="toggle-row">
+              <input type="checkbox" id="ai-web-search" />
+              <label for="ai-web-search" style="margin: 0; color: var(--text)">לאפשר לצ׳אט לחפש מידע באינטרנט ולהציג מקורות</label>
+            </div>
+            <p class="sub">החיפוש מתבצע דרך Google Search בצד השרת. יש להפעיל רק אם רוצים לאפשר חיפוש חיצוני.</p>
             <div class="ai-admin-grid">
               <div>
                 <label for="ai-limit">מכסת בקשות ליום לכל משתמשת</label>
@@ -1109,6 +1114,7 @@
           const s = await getDoc(doc(db, "settings", "ai"));
           const d = s.exists() ? s.data() : {};
           $("ai-enabled").checked = d.enabled === true;
+          $("ai-web-search").checked = d.webSearchEnabled === true;
           $("ai-limit").value = d.dailyLimit || 30;
           $("ai-model").value = d.model || "";
           updateAiBadge();
@@ -1232,7 +1238,13 @@
         const model = $("ai-model").value.trim();
         if (model && !/^[a-z0-9.\-]{3,60}$/i.test(model)) return setStatus(st, "שם המודל לא תקין (למשל gemini-3.5-flash-lite).", "error");
         try {
-          await setDoc(doc(db, "settings", "ai"), { enabled: $("ai-enabled").checked, dailyLimit, model, updatedAt: serverTimestamp() }, { merge: true });
+          await setDoc(doc(db, "settings", "ai"), {
+            enabled: $("ai-enabled").checked,
+            webSearchEnabled: $("ai-web-search").checked,
+            dailyLimit,
+            model,
+            updatedAt: serverTimestamp()
+          }, { merge: true });
           updateAiBadge();
           if ($("ai-enabled").checked && !okKeys()) {
             setStatus(st, "נשמר. שימי לב: אין עדיין מפתח מאושר, אז העוזר לא יופיע למשתמשות עד שתוסיפי מפתח.", "error");
