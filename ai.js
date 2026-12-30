@@ -3,6 +3,7 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/fi
 import { doc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { renderMessage, escapeHtml as esc } from "./msgformat.js";
 import { callGemini, AiError } from "./gemini-client.js";
+import { readAttachment, MAX_TOTAL } from "./ai-files.js";
 
 /* ==================== עוזר הלמידה (AI) ====================
    כלי העוזר פונים ל-Gemini דרך gemini-client.js; חיפוש חי מתבצע דרך Cloudflare Worker:
@@ -31,6 +32,8 @@ let commandMessages = [
 ];
 let commandPending = null;
 let commandBusy = false;
+let commandFiles = []; // [{name, size, part}]
+let commandReading = false;
 
 
 /* ---------- זמינות ---------- */
@@ -62,6 +65,7 @@ onSnapshot(
 onAuthStateChanged(auth, (u) => {
   if (user?.uid !== u?.uid) {
     commandPending = null;
+    commandFiles = [];
     commandMessages = [
       { role: "assistant", text: "שלום. אני עוזרת הלמידה של מתכנן הלימודים. אפשר להיעזר בי בתכנון משימות ומבחנים, בהבנת חומר לימוד ובחיפוש מידע עדכני." },
     ];
@@ -547,7 +551,9 @@ function ensureCommandWidget() {
       '<p class="ai-command-subtitle">אפשר לקבל סיוע לימודי, לתכנן משימות ומבחנים, ולברר מידע עדכני ממקורות ברשת.</p>' +
       '<div id="aiCommandMessages" class="ai-command-messages" aria-live="polite"></div>' +
       '<div id="aiCommandPending" class="ai-command-pending hidden"></div>' +
-      '<form id="aiCommandForm" class="ai-command-form"><textarea id="aiCommandInput" rows="1" maxlength="1500" placeholder="כתבי שאלה או בקשה לתכנון לימודים..." aria-label="כתיבת פקודה לעוזרת"></textarea>' +
+      '<div id="aiCommandFiles" class="ai-chips"></div>' +
+      '<form id="aiCommandForm" class="ai-command-form"><input type="file" id="aiCommandFile" multiple hidden />' +
+      '<button type="button" id="aiCommandAttach" class="btn btn-ghost" aria-label="צירוף קובץ" title="צירוף קובץ">📎</button><textarea id="aiCommandInput" rows="1" maxlength="1500" placeholder="כתבי שאלה או בקשה לתכנון לימודים..." aria-label="כתיבת פקודה לעוזרת"></textarea>' +
       '<button type="submit" class="btn btn-dark" aria-label="שליחה">' + icon("i-send") + '</button></form>' +
       '<p class="ai-command-privacy">' + icon("i-lock") + ' ההודעות, יחד עם היומן, המשימות והחומר למבחנים, נשלחים לשירות AI (Gemini). כשצריך מידע חיצוני נשלחת שאילתה לשירות חיפוש (Tavily). אל תכתבי פרטים אישיים או רגישים. לפני שינוי באתר תוצג הפעולה לאישור.</p>' +
     '</section>';
@@ -560,11 +566,29 @@ function ensureCommandWidget() {
     if (open) $("aiCommandInput").focus();
   });
   $("aiCommandClose").addEventListener("click", closeCommandWidget);
+  $("aiCommandAttach").addEventListener("click", () => $("aiCommandFile").click());
+  $("aiCommandFile").addEventListener("change", (e) => {
+    addFiles([...e.target.files]);
+    e.target.value = "";
+  });
+  $("aiCommandFiles").addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-file]");
+    if (!chip || commandBusy) return;
+    commandFiles.splice(Number(chip.dataset.file), 1);
+    renderCommandWidget();
+  });
+  // גרירת קבצים לחלונית
+  $("aiCommandPanel").addEventListener("dragover", (e) => e.preventDefault());
+  $("aiCommandPanel").addEventListener("drop", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    addFiles([...(e.dataTransfer?.files || [])]);
+  });
   $("aiCommandForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const input = $("aiCommandInput");
     const value = input.value.trim();
-    if (!value || commandBusy) return;
+    if (!value || commandBusy || commandReading) return;
     input.value = "";
     sendCommand(value);
   });
@@ -582,6 +606,25 @@ function ensureCommandWidget() {
       renderCommandWidget();
     }
   });
+  renderCommandWidget();
+}
+
+async function addFiles(list) {
+  if (!list.length || commandReading || commandBusy) return;
+  commandReading = true;
+  renderCommandWidget();
+  for (const file of list) {
+    try {
+      const total = commandFiles.reduce((n, f) => n + f.size, 0);
+      if (commandFiles.length >= 5 || total + file.size > MAX_TOTAL) {
+        throw new Error(`${file.name}: אפשר לצרף עד 5 קבצים, ועד 14MB ביחד.`);
+      }
+      commandFiles.push(await readAttachment(file));
+    } catch (err) {
+      commandMessages.push({ role: "assistant", text: err.message });
+    }
+  }
+  commandReading = false;
   renderCommandWidget();
 }
 
@@ -652,7 +695,13 @@ function renderCommandWidget() {
       : "";
   }
   const send = $("aiCommandForm")?.querySelector('button[type="submit"]');
-  if (send) send.disabled = commandBusy;
+  if (send) send.disabled = commandBusy || commandReading;
+  const files = $("aiCommandFiles");
+  if (files) {
+    files.innerHTML = commandFiles
+      .map((f, i) => '<button type="button" class="ai-chip" data-file="' + i + '" title="הסרה" dir="auto">' + esc(f.name) + ' ✕</button>')
+      .join("") + (commandReading ? loading("קוראת את הקובץ...") : "");
+  }
 }
 
 // תמונת מצב של הנתונים האמיתיים מהאתר: יומן, משימות, תוכניות למבחן וחומר
@@ -744,7 +793,7 @@ async function sendCommand(value) {
     }));
 
     // A short, ambiguous Hebrew abbreviation should be clarified before searching.
-    if (isAmbiguousInitialismQuestion(value)) {
+    if (!commandFiles.length && isAmbiguousInitialismQuestion(value)) {
       commandMessages.push({
         role: "assistant",
         text: "כדי שלא אציג מידע לא קשור: למה הכוונה בר״מ כאן, ובאיזה הקשר — לימודי, הלכתי או אדם מסוים?",
@@ -754,7 +803,7 @@ async function sendCommand(value) {
 
     // Explicit research requests are researched first. The planner should not
     // turn them into an unsupported request for the user to list topics.
-    if (webSearchEnabled && explicitlyRequestsWebResearch(value)) {
+    if (!commandFiles.length && webSearchEnabled && explicitlyRequestsWebResearch(value)) {
       const query = /מה.?ט/i.test(value) ? buildExamResearchQuery(value) : value;
       const answer = await callWebChat(query, history);
       let responseText = answer.text || "לא התקבלה תשובת מחקר.";
@@ -772,6 +821,8 @@ async function sendCommand(value) {
 
     const result = await call("agent_command", {
       message: value, history, context: commandContext(),
+      parts: commandFiles.map((f) => f.part),
+      fileNames: commandFiles.map((f) => f.name),
     });
     const allowed = new Set(["create_exam_plan", "create_event", "add_task"]);
     commandPending = result.action && allowed.has(result.action.type) ? result.action : null;
