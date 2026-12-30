@@ -694,7 +694,7 @@ function hebrewShevatDeadline(value) {
     else if (/^\d{1,2}$/.test(token)) day = Number(token);
     else day = hebrewNumeralValue(token);
   } else if (/כ\s*["״׳']?\s*s\s*(?:ב)?שבט/i.test(text)) {
-    // Accommodate the common keyboard typo "כ\"S" for כ״ט.
+    // Accommodate the exact alternate spelling "כ\"S" used in the request.
     day = 29;
   }
   if (!Number.isInteger(day) || day < 1 || day > 30) return null;
