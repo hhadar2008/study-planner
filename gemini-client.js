@@ -489,7 +489,7 @@ ${history.map((h) => `${h.role}: ${h.text}`).join("\n")}
 - לתכנית מבחן חובה שם מבחן, תאריך עתידי, וגם רשימת נושאים או מספר פרקים. אם חסר אחד מהם, החזירי intent=need_info ושאלי רק שאלה אחת על הפרט החסר. לעולם אל תמציאי מספר פרקים או תאריך.
 - אם המשתמשת נתנה רק מספר פרקים, מלאי chapterCount והשאירי chapters ריק. אם נתנה רשימה, השתמשי בה ושמרי על הניסוח שלה.
 - אפשר לפרש "מחר", "ביום ראשון הבא" וכדומה לפי תאריך היום בישראל. אם לא ברור לאיזה יום התכוונה, שאלי לתאריך מדויק.
-- תאריך של מבחן או אירוע חייב להיות עתידי. אם התאריך עבר או לא ברור, שאלי.
+- תאריך של מבחן חייב להיות בעתיד. אירוע רגיל ומשימה יכולים להיות היום או בעתיד. אם התאריך עבר או לא ברור, שאלי.
 - במשימה רגילה ללא תאריך, אפשר לבחור את היום. באירוע או מבחן אין לנחש תאריך.
 - אם שואלים שאלה לימודית או מבקשים הסבר, החזירי intent=chat בלי action.
 - אל תציעי פעולות מחוץ לרשימה. אין למחוק, לערוך, לשנות הגדרות, לשנות משתמשים או להריץ קוד.
@@ -509,8 +509,11 @@ ${history.map((h) => `${h.role}: ${h.text}`).join("\n")}
       return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === key;
     };
     const isTask = intent === "add_task";
+    const isExamPlan = intent === "create_exam_plan";
     const effectiveDate = date || (isTask ? today : "");
-    if (!realDate(effectiveDate) || (today && (isTask ? effectiveDate < today : effectiveDate <= today))) {
+    const isPastOrTodayExam = isExamPlan && today && effectiveDate <= today;
+    const isPastNonExam = !isExamPlan && today && effectiveDate < today;
+    if (!realDate(effectiveDate) || isPastOrTodayExam || isPastNonExam) {
       return { intent: "need_info", reply: isTask ? "לאיזה יום להוסיף את המשימה?" : "מה התאריך המדויק של האירוע? כתבי יום, חודש ושנה." };
     }
 
