@@ -3,7 +3,6 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/fi
 import { doc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { renderMessage, escapeHtml as esc } from "./msgformat.js";
 import { callGemini, AiError } from "./gemini-client.js";
-import { fromHebrew, toHebrew, formatHebrew } from "./hebdate.js";
 
 /* ==================== עוזר הלמידה (AI) ====================
    כלי העוזר פונים ל-Gemini דרך gemini-client.js; חיפוש חי מתבצע דרך Cloudflare Worker:
@@ -550,7 +549,7 @@ function ensureCommandWidget() {
       '<div id="aiCommandPending" class="ai-command-pending hidden"></div>' +
       '<form id="aiCommandForm" class="ai-command-form"><textarea id="aiCommandInput" rows="1" maxlength="1500" placeholder="כתבי שאלה או בקשה לתכנון לימודים..." aria-label="כתיבת פקודה לעוזרת"></textarea>' +
       '<button type="submit" class="btn btn-dark" aria-label="שליחה">' + icon("i-send") + '</button></form>' +
-      '<p class="ai-command-privacy">' + icon("i-lock") + ' הודעות שמבקשות חיפוש נשלחות לשירות חיפוש חיצוני (Tavily) ולשירות AI (Gemini) לצורך יצירת תשובה. אל תכתבי פרטים אישיים או רגישים. לפני שינוי באתר תוצג הפעולה לאישור.</p>' +
+      '<p class="ai-command-privacy">' + icon("i-lock") + ' ההודעות, יחד עם היומן, המשימות והחומר למבחנים, נשלחים לשירות AI (Gemini). כשצריך מידע חיצוני נשלחת שאילתה לשירות חיפוש (Tavily). אל תכתבי פרטים אישיים או רגישים. לפני שינוי באתר תוצג הפעולה לאישור.</p>' +
     '</section>';
   document.body.appendChild(host);
 
@@ -656,93 +655,53 @@ function renderCommandWidget() {
   if (send) send.disabled = commandBusy;
 }
 
+// תמונת מצב של הנתונים האמיתיים מהאתר: יומן, משימות, תוכניות למבחן וחומר
 function commandContext() {
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit",
   }).format(new Date());
-  const data = sp()?.getData?.() || {};
-  const selectedDay = sp()?.planner?.selectedKey?.() || today;
-  return {
-    today,
-    selectedDay,
-    events: (data.events || []).slice(-18).map((e) => ({
-      title: e.title, type: e.type, date: e.date,
-    })),
-    tasks: (sp()?.planner?.dayTasks?.(selectedDay) || []).slice(0, 15),
+  const shift = (n) => {
+    const d = new Date(today + "T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
   };
-}
+  const data = sp()?.getData?.() || {};
+  const planner = sp()?.planner;
+  const selectedDay = planner?.selectedKey?.() || today;
 
-function localDateKey(date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
+  const upcoming = (data.events || [])
+    .filter((e) => e.date && e.date >= today)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const events = upcoming.slice(0, 40).map((e) => ({ title: e.title, type: e.type, date: e.date }));
 
-function hebrewNumeralValue(value) {
-  const letters = String(value || "").replace(/[״׳"'`\s]/g, "");
-  const values = { א: 1, ב: 2, ג: 3, ד: 4, ה: 5, ו: 6, ז: 7, ח: 8, ט: 9, י: 10, כ: 20, ל: 30, מ: 40, נ: 50, ס: 60, ע: 70, פ: 80, צ: 90, ק: 100, ר: 200, ש: 300, ת: 400 };
-  return [...letters].reduce((sum, letter) => sum + (values[letter] || 0), 0);
-}
-
-// Resolve a date such as "כ״ט בשבט" to its next Gregorian occurrence.
-// Hebrew month numbers follow hebdate.js: Shevat = 11.
-function hebrewShevatDeadline(value) {
-  const text = String(value || "");
-  let day = 0;
-  const match = text.match(/(כ\s*["״׳']\s*(?:ט|s)|[א-ת]{1,3}|\d{1,2})\s*(?:ב)?שבט/i);
-  if (match) {
-    const token = match[1];
-    if (/^כ\s*["״׳']\s*s$/i.test(token)) day = 29;
-    else if (/^\d{1,2}$/.test(token)) day = Number(token);
-    else day = hebrewNumeralValue(token);
-  } else if (/כ\s*["״׳']?\s*s\s*(?:ב)?שבט/i.test(text)) {
-    // Accommodate the exact alternate spelling "כ\"S" used in the request.
-    day = 29;
-  }
-  if (!Number.isInteger(day) || day < 1 || day > 30) return null;
-
-  const currentHebrewYear = toHebrew(new Date()).y;
-  const todayKey = localDateKey(new Date());
-  for (let year = currentHebrewYear; year <= currentHebrewYear + 2; year++) {
-    try {
-      const date = fromHebrew({ y: year, m: 11, d: day });
-      const key = localDateKey(date);
-      if (key >= todayKey) {
-        return {
-          key,
-          date,
-          hebrewYear: year,
-          day,
-          isShabbat: date.getDay() === 6,
-        };
-      }
-    } catch (_) {}
-  }
-  return null;
-}
-
-function isPastPaperPlanRequest(value) {
-  const q = String(value || "");
-  const hasPaperCount = /(?:\b12\b|שתים?\s*עשרה|שנים?\s*עשר(?:ה)?)/i.test(q);
-  const hasExam = /מבחנ|בחינ|שאלונ/i.test(q);
-  const hasMahat = /מה.?ט|97104|אלגוריתמיקה/i.test(q);
-  const hasPlanning = /לפתור|לסיים|לסדר|חלוק|תכנית|תוכנית|כל\s*יום|יומ/i.test(q);
-  return hasPaperCount && hasExam && hasMahat && hasPlanning;
-}
-
-function findMahatExamEvent(context) {
-  const events = Array.isArray(context?.events) ? context.events : [];
-  const matching = events.filter((event) =>
-    /מה.?ט|97104|אלגוריתמיקה|סי.?שארפ|c\s*#/i.test(String(event?.title || ""))
+  // משימות: שבועיים אחורה (רק מה שלא הושלם) ושלושה שבועות קדימה
+  const keys = new Set(Object.keys(data.days || {}).filter((k) => k >= shift(-14) && k <= shift(21)));
+  if (data.days?.[selectedDay]) keys.add(selectedDay);
+  const all = [...keys].sort().flatMap((date) =>
+    (planner?.dayTasks?.(date) || [])
+      .filter((t) => date >= today || date === selectedDay || !t.done)
+      .map((t) => ({ date, title: t.title, category: t.category, done: t.done, steps: t.steps, stepsDone: t.stepsDone })),
   );
-  return matching
-    .filter((event) => /^\d{4}-\d{2}-\d{2}$/.test(String(event?.date || "")))
-    .sort((a, b) => a.date.localeCompare(b.date))[0] || null;
-}
+  // אם יש יותר מדי, היום והעתיד קודמים למשימות ישנות
+  const current = all.filter((t) => t.date >= today || t.date === selectedDay);
+  const overdue = all.filter((t) => t.date < today && t.date !== selectedDay).slice(-20);
+  const tasks = [...overdue, ...current.slice(0, 100)];
 
-function displayGregorianDate(key) {
-  const date = new Date(key + "T12:00:00");
-  return date.toLocaleDateString("he-IL", {
-    day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Jerusalem",
+  let materialLeft = 9000;
+  const exams = upcoming.filter((e) => planner?.isExam?.(e)).slice(0, 6).map((e) => {
+    const progress = planner.planProgress?.(e.id) || {};
+    const material = String(planner.examMaterial?.(e.id) || "").slice(0, Math.min(3000, materialLeft));
+    materialLeft -= material.length;
+    return {
+      name: planner.examName(e),
+      date: e.date,
+      chapters: e.plan?.chapters || [],
+      learned: progress.learned || [],
+      remaining: progress.remaining || [],
+      material,
+    };
   });
+  return { today, selectedDay, events, exams, tasks };
 }
 
 function isAmbiguousInitialismQuestion(value) {
@@ -751,7 +710,8 @@ function isAmbiguousInitialismQuestion(value) {
 
 function explicitlyRequestsWebResearch(value) {
   const q = String(value || "");
-  return /(?:תראי?|חפש(?:י)?|בדק(?:י)?|בדוק).{0,90}(?:באתר|באינטרנט|במקור|מה.?ט|מבחן|בחינה)|מבנה\s+(?:המבחן|הבחינה)/i.test(q);
+  // רק בקשה שמזכירה במפורש מקור חיצוני. "בדקי מתי המבחן שלי" נענה מהנתונים באתר
+  return /(?:תראי?|חפש(?:י)?|בדק(?:י)?|בדוק).{0,90}(?:באתר (?:של|הרשמי)|באינטרנט|ברשת|במקור|מה.?ט)/i.test(q);
 }
 
 function buildExamResearchQuery(value) {
@@ -782,56 +742,6 @@ async function sendCommand(value) {
     const history = commandMessages.slice(-9, -1).map((m) => ({
       role: m.role, text: m.text,
     }));
-
-    // Plan 12 past exam papers: parse the Hebrew deadline and reconcile it
-    // with an exam date already stored in the user's planner before asking anything.
-    if (isPastPaperPlanRequest(value)) {
-      const context = commandContext();
-      const deadline = hebrewShevatDeadline(value);
-      if (!deadline) {
-        commandMessages.push({
-          role: "assistant",
-          text: "זיהיתי שאת מבקשת לחלק 12 מבחני מה״ט, אבל לא הצלחתי לזהות את התאריך העברי. כתבי אותו במילים, למשל: כ״ט בשבט.",
-        });
-        return;
-      }
-
-      const savedExam = findMahatExamEvent(context);
-      if (savedExam && savedExam.date !== deadline.key) {
-        commandMessages.push({
-          role: "assistant",
-          text: `מצאתי ביומן אירוע מה״ט בתאריך ${displayGregorianDate(savedExam.date)}, אך ${formatHebrew(deadline.date)} חל ב-${displayGregorianDate(deadline.key)}${deadline.isShabbat ? " (שבת)" : ""}. יש כאן אי־התאמה בין התאריך שכתבת לבין התאריך השמור ביומן. איזה מהם הוא מועד הבחינה הנכון?`,
-        });
-        return;
-      }
-
-      const dateText = displayGregorianDate(deadline.key);
-      const dayNote = deadline.isShabbat
-        ? " שימי לב: התאריך העברי שציינת חל בשבת, ולכן כדאי לוודא שזה אכן מועד הבחינה ולא תאריך סמוך."
-        : "";
-      let researchText = "";
-      let sources = [];
-      if (webSearchEnabled && webSearchWorkerUrl) {
-        try {
-          const research = await callWebChat(
-            "בדקי את מבנה בחינת מה״ט שאלון 97104 אלגוריתמיקה ותכנות בגרסת C#, את ההנחיות הרשמיות ואת מבנה החלקים והניקוד. העדיפי מסמכי מה״ט רשמיים ודוגמאות של מועדים עדכניים. צייני אם מבנה הבחינה השתנה בין מועדים.",
-            history,
-          );
-          researchText = research.text || "";
-          sources = Array.isArray(research.sources) ? research.sources : [];
-        } catch (_) {
-          // Do not block the planning workflow when live search is rate-limited.
-        }
-      }
-
-      const base = `זיהיתי את הבקשה: חלוקה של 12 מבחני עבר עד ${dateText}.${dayNote} לא אבקש ממך להמיר את התאריך ללועזי. כדי לקבוע בדיוק אילו מספרי שאלות לפתור בכל יום, צריך לקרוא את 12 שאלוני הבחינה עצמם. מבנה החלקים, מספר השאלות והניקוד עשויים להשתנות בין מועדים, ולכן לא נכון להמציא חלוקה אחידה. שלחי קישורים ישירים ל-12 קובצי ה-PDF. בתיבת הצ׳אט הנוכחית אין אפשרות להעלות קבצים; אם אין לקבצים קישורים, צריך להוסיף תחילה אפשרות העלאת PDF. לאחר קריאת הבחינות אפשר לבנות לוח יומי לפי חלק, שאלה ומועד, ולהשאיר ימי חזרה ומרווח ביטחון.`;
-      commandMessages.push({
-        role: "assistant",
-        text: researchText ? researchText + "\n\n" + base : base,
-        sources,
-      });
-      return;
-    }
 
     // A short, ambiguous Hebrew abbreviation should be clarified before searching.
     if (isAmbiguousInitialismQuestion(value)) {
@@ -865,14 +775,17 @@ async function sendCommand(value) {
     });
     const allowed = new Set(["create_exam_plan", "create_event", "add_task"]);
     commandPending = result.action && allowed.has(result.action.type) ? result.action : null;
-    if (result.intent === "chat" && !commandPending && webSearchEnabled) {
-      const answer = await callWebChat(value, history);
+    // חיפוש באינטרנט רק כשהתשובה לא נמצאת בנתוני האתר ודורשת מידע חיצוני
+    if (result.intent === "web" && webSearchEnabled) {
+      const answer = await callWebChat(result.searchQuery || value, history);
       commandMessages.push({
         role: "assistant",
-        text: answer.text || result.reply || "לא התקבלה תשובה.",
+        text: answer.text || "לא התקבלה תשובה.",
         sources: Array.isArray(answer.sources) ? answer.sources : [],
         searchSuggestions: answer.searchSuggestions || "",
       });
+    } else if (result.intent === "web") {
+      commandMessages.push({ role: "assistant", text: "כדי לענות על זה צריך חיפוש באינטרנט, והוא לא מופעל כרגע." });
     } else {
       commandMessages.push({ role: "assistant", text: result.reply || "הבנתי." });
     }
