@@ -63,7 +63,7 @@ onAuthStateChanged(auth, (u) => {
   if (user?.uid !== u?.uid) {
     commandPending = null;
     commandMessages = [
-      { role: "assistant", text: "שלום! אני יכולה לעזור לך לנהל את הלימודים. למשל: קבעי לי מבחן בתאריך מסוים ותכיני תכנית." },
+      { role: "assistant", text: "שלום. אני עוזרת הלמידה של מתכנן הלימודים. אפשר להיעזר בי בתכנון משימות ומבחנים, בהבנת חומר לימוד ובחיפוש מידע עדכני." },
     ];
     closeCommandWidget();
   }
