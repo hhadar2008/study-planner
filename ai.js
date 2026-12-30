@@ -5,7 +5,7 @@ import { doc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.2/fireb
 import { renderMessage, escapeHtml as esc } from "./msgformat.js";
 
 /* ==================== עוזר הלמידה (AI) ====================
-   ארבעה כלים, שפונים ישירות ל-Gemini מהדפדפן דרך gemini-client.js (בלי שרת):
+   כלי העוזר פונים ל-Gemini דרך Cloud Functions, כדי שמפתחות ה-API יישארו בשרת:
    1. סידור היום: באיזה סדר לעשות את המשימות, ומה המוקד המרכזי.
    2. פירוק משימה לצעדים קטנים (כפתור ✦ על כל משימה).
    3. שאלה על החומר: הסבר, סיכום, שאלות תרגול (אפשר להדביק חומר).
