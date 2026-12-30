@@ -5229,6 +5229,52 @@ window.__sp = {
       rec.updatedAt = Date.now();
     },
     storeStudyPlan,
+    // יצירת תכנית מבחן מתוך פקודת AI, באמצעות אותה חלוקה ואותה שמירה של הטופס הרגיל.
+    createExamPlan: ({ name, date, chapters = [], chapterCount = 0, noSaturday = true, reviewDays = 2 } = {}) => {
+      const cleanName = String(name || "").trim().slice(0, 70);
+      const dateKey = String(date || "").trim();
+      const todayKey = formatDateKey(new Date());
+      const parsedDate = /^\\d{4}-\\d{2}-\\d{2}$/.test(dateKey) ? parseDateKey(dateKey) : null;
+      if (!cleanName) throw new Error("חסר שם מבחן.");
+      if (!parsedDate || formatDateKey(parsedDate) !== dateKey || dateKey <= todayKey) throw new Error("תאריך המבחן צריך להיות תאריך עתידי תקין.");
+      let list = (Array.isArray(chapters) ? chapters : String(chapters || "").split(/\\r?\\n/))
+        .map((x) => String(x || "").trim().slice(0, 120)).filter(Boolean).slice(0, 200);
+      const count = Math.round(Number(chapterCount) || 0);
+      if (!list.length && count >= 1 && count <= 200) list = Array.from({ length: count }, (_, i) => `פרק ${i + 1}`);
+      if (!list.length) throw new Error("צריך להזין רשימת נושאים או מספר פרקים.");
+      const noSat = noSaturday !== false;
+      const reviews = Math.max(1, Math.min(3, Math.round(Number(reviewDays) || 2)));
+      const prefs = studyTimePrefs();
+      const cap = prefs.mode === "manual" ? prefs.minutes : AUTO_DEFAULT_CAP;
+      const prep = new Set((appData.events || []).filter((e) => e.type === "prep").map((e) => e.date));
+      const result = splitMaterial({
+        chapters: list, from: todayKey, exam: dateKey, noSaturday: noSat,
+        reviewDays: reviews, prep, blocked: blockedStudyDays(), load: dayLoads(), cap,
+      });
+      if (result.error) throw new Error(result.error);
+      const days = result.days || [];
+      const ev = storeStudyPlan({
+        eventId: null,
+        name: cleanName,
+        date: dateKey,
+        plan: { chapters: list, noSaturday: noSat, reviewDays: reviews, materials: [] },
+        days: days.map((day) => ({
+          key: day.key,
+          review: day.review,
+          chapters: day.chapters,
+          minutes: day.review ? REVIEW_MIN : day.chapters.length * CHAPTER_MIN,
+          title: day.review
+            ? `חזרה למבחן ${cleanName}: כל ${list.length} הפרקים`
+            : `לימוד למבחן ${cleanName}: ${day.chapters.join(" · ")}`,
+          subtasks: day.chapters.length > 1 ? day.chapters.map((chapter) => ({ title: chapter, ch: chapter })) : [],
+        })),
+      });
+      return {
+        id: ev.id, name: cleanName, date: dateKey, chapters: list.length,
+        studyDays: days.filter((d) => !d.review).length,
+        reviewDays: days.filter((d) => d.review).length,
+      };
+    },
     autoDailyMinutes,
     rebalanceStudyPlans,
     planProgress: (id) => {
@@ -5242,7 +5288,9 @@ window.__sp = {
     openPlan: openExamPlanModal,
     addEvent: (ev) => {
       if (!Array.isArray(appData.events)) appData.events = [];
-      appData.events.push({ id: uid(), repeat: "none", remind: 1, notes: "", ...ev });
+      const created = { id: uid(), repeat: "none", remind: 1, notes: "", ...ev };
+      appData.events.push(created);
+      return created;
     },
     // הוספת צעדים קטנים למשימה קיימת (עוזר AI)
     addSubtasks: (key, taskId, titles) => {
