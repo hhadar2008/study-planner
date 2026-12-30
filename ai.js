@@ -672,21 +672,21 @@ function commandContext() {
 }
 
 function isAmbiguousInitialismQuestion(value) {
-  return /^(?:מי|מה)\\s+ר[׳״"']?מ(?:\\s|$)/i.test(String(value || "").trim());
+  return /^(?:מי|מה)\s+ר[׳״"']?מ(?:\s|$)/i.test(String(value || "").trim());
 }
 
 function explicitlyRequestsWebResearch(value) {
   const q = String(value || "");
-  return /(?:תראי?|חפש(?:י)?|בדק(?:י)?|בדוק).{0,90}(?:באתר|באינטרנט|במקור|מה.?ט|מבחן|בחינה)|מבנה\\s+(?:המבחן|הבחינה)/i.test(q);
+  return /(?:תראי?|חפש(?:י)?|בדק(?:י)?|בדוק).{0,90}(?:באתר|באינטרנט|במקור|מה.?ט|מבחן|בחינה)|מבנה\s+(?:המבחן|הבחינה)/i.test(q);
 }
 
 function buildExamResearchQuery(value) {
   const ctx = commandContext();
   const future = (ctx.events || [])
-    .filter((e) => e.date >= ctx.today && /מה.?ט|97104|c\\s*#|סי.?שארפ/i.test(e.title || ""))
+    .filter((e) => e.date >= ctx.today && /מה.?ט|97104|c\s*#|סי.?שארפ/i.test(e.title || ""))
     .sort((a, b) => a.date.localeCompare(b.date));
   const exam = future[0];
-  const mentionsCSharp = /c\\s*#|סי.?שארפ/i.test(String(value || "") + " " + (exam?.title || ""));
+  const mentionsCSharp = /c\s*#|סי.?שארפ/i.test(String(value || "") + " " + (exam?.title || ""));
   const code = mentionsCSharp ? "שאלון 97104 אלגוריתמיקה ותכנות C#" : "";
   const eventContext = exam ? ` אירוע היומן: ${exam.title}, תאריך: ${exam.date}.` : "";
   return `חיפוש ממוקד באתר הרשמי של מה"ט: מבנה הבחינה, תוכנית הלימודים ונושאי הבחינה. ${code}. ${String(value || "").slice(0, 280)}.${eventContext}`;
