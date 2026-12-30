@@ -3,7 +3,6 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/fi
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js";
 import { doc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { renderMessage, escapeHtml as esc } from "./msgformat.js";
-import { callGemini, AiError } from "./gemini-client.js";
 
 /* ==================== עוזר הלמידה (AI) ====================
    ארבעה כלים, שפונים ישירות ל-Gemini מהדפדפן דרך gemini-client.js (בלי שרת):
@@ -72,13 +71,13 @@ onAuthStateChanged(auth, (u) => {
 
 async function call(mode, input) {
   try {
-    const res = await callGemini(user?.uid, mode, input);
-    remaining = res?.remaining ?? remaining;
+    const { data } = await serverAiAssist({ mode, input: input || {} });
+    remaining = data?.remaining ?? remaining;
     updateQuota();
-    return res;
+    return data || {};
   } catch (err) {
-    if (err instanceof AiError) throw new Error(err.message);
-    throw new Error("העוזר לא זמין כרגע. בדקי את החיבור ונסי שוב.");
+    const message = String(err?.message || "").trim();
+    throw new Error(message || "העוזר לא זמין כרגע. בדקי את החיבור ונסי שוב.");
   }
 }
 
