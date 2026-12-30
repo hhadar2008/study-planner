@@ -542,12 +542,12 @@ function ensureCommandWidget() {
       icon("i-sparkles") + '<span>AI</span>' +
     '</button>' +
     '<section id="aiCommandPanel" class="ai-command-panel hidden" role="dialog" aria-modal="false" aria-labelledby="aiCommandTitle">' +
-      '<header class="ai-command-head"><div><span class="drawer-kicker">' + icon("i-sparkles") + ' עוזרת אישית</span><h2 id="aiCommandTitle">מה תרצי שאעשה?</h2></div>' +
+      '<header class="ai-command-head"><div><span class="drawer-kicker">' + icon("i-sparkles") + ' עוזרת למידה</span><h2 id="aiCommandTitle">במה אפשר לסייע?</h2></div>' +
       '<button type="button" id="aiCommandClose" class="btn btn-icon" aria-label="סגירה">' + icon("i-x") + '</button></header>' +
       '<p class="ai-command-subtitle">אפשר לקבל סיוע לימודי, לתכנן משימות ומבחנים, ולברר מידע עדכני ממקורות ברשת.</p>' +
       '<div id="aiCommandMessages" class="ai-command-messages" aria-live="polite"></div>' +
       '<div id="aiCommandPending" class="ai-command-pending hidden"></div>' +
-      '<form id="aiCommandForm" class="ai-command-form"><textarea id="aiCommandInput" rows="1" maxlength="1500" placeholder="לדוגמה: קבעי לי מבחן..." aria-label="כתיבת פקודה לעוזרת"></textarea>' +
+      '<form id="aiCommandForm" class="ai-command-form"><textarea id="aiCommandInput" rows="1" maxlength="1500" placeholder="כתבי שאלה או בקשה לתכנון לימודים..." aria-label="כתיבת פקודה לעוזרת"></textarea>' +
       '<button type="submit" class="btn btn-dark" aria-label="שליחה">' + icon("i-send") + '</button></form>' +
       '<p class="ai-command-privacy">' + icon("i-lock") + ' הודעות שמבקשות חיפוש נשלחות לשירות חיפוש חיצוני (Tavily) ולשירות AI (Gemini) לצורך יצירת תשובה. אל תכתבי פרטים אישיים או רגישים. לפני שינוי באתר תוצג הפעולה לאישור.</p>' +
     '</section>';
