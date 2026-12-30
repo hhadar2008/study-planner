@@ -479,4 +479,223 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+
+/* ==================== חלונית פקודות AI צפה ==================== */
+let commandMessages = [
+  { role: "assistant", text: "שלום! אני יכולה לעזור לך לנהל את הלימודים. למשל: קבעי לי מבחן באנגלית בתאריך מסוים ותכיני תכנית ל-8 פרקים." },
+];
+let commandPending = null;
+let commandBusy = false;
+
+function ensureCommandWidget() {
+  if ($("aiCommandWidget")) return;
+  const host = document.createElement("div");
+  host.id = "aiCommandWidget";
+  host.innerHTML =
+    '<button type="button" id="aiCommandLauncher" class="ai-command-launcher" aria-label="פתיחת עוזרת הפקודות" aria-expanded="false" title="עוזרת AI">' +
+      icon("i-sparkles") + '<span>AI</span>' +
+    '</button>' +
+    '<section id="aiCommandPanel" class="ai-command-panel hidden" role="dialog" aria-modal="false" aria-labelledby="aiCommandTitle">' +
+      '<header class="ai-command-head"><div><span class="drawer-kicker">' + icon("i-sparkles") + ' עוזרת אישית</span><h2 id="aiCommandTitle">מה תרצי שאעשה?</h2></div>' +
+      '<button type="button" id="aiCommandClose" class="btn btn-icon" aria-label="סגירה">' + icon("i-x") + '</button></header>' +
+      '<p class="ai-command-subtitle">כתבי בשפה חופשית. אוכל להוסיף מבחן, לבנות תכנית לימוד או ליצור משימה.</p>' +
+      '<div id="aiCommandMessages" class="ai-command-messages" aria-live="polite"></div>' +
+      '<div id="aiCommandPending" class="ai-command-pending hidden"></div>' +
+      '<form id="aiCommandForm" class="ai-command-form"><textarea id="aiCommandInput" rows="1" maxlength="1500" placeholder="לדוגמה: קבעי לי מבחן..." aria-label="כתיבת פקודה לעוזרת"></textarea>' +
+      '<button type="submit" class="btn btn-dark" aria-label="שליחה">' + icon("i-send") + '</button></form>' +
+      '<p class="ai-command-privacy">' + icon("i-lock") + ' לפני שמירה תוצג לך הפעולה לאישור.</p>' +
+    '</section>';
+  document.body.appendChild(host);
+
+  $("aiCommandLauncher").addEventListener("click", () => {
+    const panel = $("aiCommandPanel");
+    const open = panel.classList.toggle("hidden") === false;
+    $("aiCommandLauncher").setAttribute("aria-expanded", String(open));
+    if (open) $("aiCommandInput").focus();
+  });
+  $("aiCommandClose").addEventListener("click", closeCommandWidget);
+  $("aiCommandForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = $("aiCommandInput");
+    const value = input.value.trim();
+    if (!value || commandBusy) return;
+    input.value = "";
+    sendCommand(value);
+  });
+  $("aiCommandInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      $("aiCommandForm").requestSubmit();
+    }
+  });
+  $("aiCommandPending").addEventListener("click", (e) => {
+    if (e.target.closest("[data-command-confirm]")) applyCommand();
+    if (e.target.closest("[data-command-cancel]")) {
+      commandPending = null;
+      commandMessages.push({ role: "assistant", text: "ביטלתי. שום שינוי לא נשמר." });
+      renderCommandWidget();
+    }
+  });
+  renderCommandWidget();
+}
+
+function closeCommandWidget() {
+  $("aiCommandPanel")?.classList.add("hidden");
+  $("aiCommandLauncher")?.setAttribute("aria-expanded", "false");
+}
+
+function commandDateLabel(key) {
+  const d = new Date(key + "T12:00:00");
+  return Number.isNaN(d.getTime()) ? key : d.toLocaleDateString("he-IL", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric",
+    timeZone: "Asia/Jerusalem",
+  });
+}
+
+function commandActionSummary(action) {
+  if (!action) return "";
+  if (action.type === "create_exam_plan") {
+    const material = action.chapters && action.chapters.length
+      ? action.chapters.join(" · ")
+      : String(action.chapterCount) + " פרקים";
+    return '<strong>מבחן: ' + esc(action.examName) + '</strong>' +
+      '<span>תאריך: ' + esc(commandDateLabel(action.date)) + '</span>' +
+      '<span>חומר: ' + esc(material) + '</span>' +
+      '<span>' + (action.noSaturday ? "ללא לימוד בשבת" : "כולל שבת") + ' · ' + action.reviewDays + ' ימי חזרה</span>';
+  }
+  if (action.type === "create_event") {
+    return '<strong>הוספת אירוע ליומן: ' + esc(action.title) + '</strong>' +
+      '<span>תאריך: ' + esc(commandDateLabel(action.date)) + '</span>' +
+      '<span>תזכורת: ' + action.remind + ' ימים לפני</span>';
+  }
+  if (action.type === "add_task") {
+    return '<strong>משימה חדשה: ' + esc(action.title) + '</strong>' +
+      '<span>תאריך: ' + esc(commandDateLabel(action.date)) + '</span>' +
+      (action.subtasks && action.subtasks.length ? '<span>צעדים: ' + esc(action.subtasks.join(" · ")) + '</span>' : '');
+  }
+  return "";
+}
+
+function renderCommandWidget() {
+  const box = $("aiCommandMessages");
+  if (!box) return;
+  box.innerHTML = commandMessages.map((m) =>
+    '<div class="ai-command-message ' + (m.role === "user" ? "is-user" : "is-assistant") +
+    '" dir="auto">' + esc(m.text).split(String.fromCharCode(10)).join("<br>") + '</div>'
+  ).join("") + (commandBusy ? loading("בודקת את הבקשה ומכינה פעולה...") : "");
+  box.scrollTop = box.scrollHeight;
+
+  const pending = $("aiCommandPending");
+  if (pending) {
+    pending.classList.toggle("hidden", !commandPending);
+    pending.innerHTML = commandPending
+      ? '<div class="ai-command-preview">' + commandActionSummary(commandPending) +
+        '<div class="ai-command-actions"><button type="button" class="btn btn-dark" data-command-confirm>אישור וביצוע</button>' +
+        '<button type="button" class="btn btn-ghost" data-command-cancel>ביטול</button></div></div>'
+      : "";
+  }
+  const send = $("aiCommandForm")?.querySelector('button[type="submit"]');
+  if (send) send.disabled = commandBusy;
+}
+
+function commandContext() {
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date());
+  const data = sp()?.getData?.() || {};
+  const selectedDay = sp()?.planner?.selectedKey?.() || today;
+  return {
+    today,
+    selectedDay,
+    events: (data.events || []).slice(-18).map((e) => ({
+      title: e.title, type: e.type, date: e.date,
+    })),
+    tasks: (sp()?.planner?.dayTasks?.(selectedDay) || []).slice(0, 15),
+  };
+}
+
+async function sendCommand(value) {
+  if (!enabled || !user) return toast("צריך להתחבר ולהפעיל את עוזר ה-AI", "i-lock");
+  if (commandPending) {
+    commandMessages.push({ role: "assistant", text: "קודם אשרי את הפעולה שממתינה או בטלי אותה." });
+    return renderCommandWidget();
+  }
+  commandMessages.push({ role: "user", text: value });
+  commandBusy = true;
+  renderCommandWidget();
+  try {
+    const history = commandMessages.slice(-9, -1).map((m) => ({
+      role: m.role, text: m.text,
+    }));
+    const result = await call("agent_command", {
+      message: value, history, context: commandContext(),
+    });
+    commandMessages.push({ role: "assistant", text: result.reply || "הבנתי." });
+    const allowed = new Set(["create_exam_plan", "create_event", "add_task"]);
+    commandPending = result.action && allowed.has(result.action.type) ? result.action : null;
+  } catch (err) {
+    commandMessages.push({
+      role: "assistant",
+      text: err.message || "לא הצלחתי להבין את הבקשה. נסי לנסח שוב.",
+    });
+  } finally {
+    commandBusy = false;
+    commandMessages = commandMessages.slice(-30);
+    renderCommandWidget();
+    $("aiCommandInput")?.focus();
+  }
+}
+
+function applyCommand() {
+  if (!commandPending || !sp()?.planner) return;
+  const action = commandPending;
+  try {
+    if (action.type === "create_exam_plan") {
+      const result = sp().planner.createExamPlan(action);
+      commandMessages.push({
+        role: "assistant",
+        text: 'בוצע! הוספתי ליומן את המבחן "' + result.name + '" ל-' +
+          commandDateLabel(result.date) + ', יצרתי תכנית לימוד ל-' +
+          result.chapters + ' פרקים וחילקתי אותה ל-' + result.studyDays +
+          ' ימי לימוד ו-' + result.reviewDays + ' ימי חזרה. התכנית נשמרה במשימות שלך.',
+      });
+    } else if (action.type === "create_event") {
+      const typeLabel = {
+        exam: "מבחן", quiz: "בוחן", mock: "מגן", submit: "הגשה",
+        prep: "הכנה", off: "יום חופש", reminder: "תזכורת", other: "אירוע",
+      };
+      const title = action.eventType === "exam" && !/^מבחן[:：]/.test(action.title)
+        ? "מבחן: " + action.title : action.title;
+      sp().planner.addEvent({
+        title, type: action.eventType, date: action.date, remind: action.remind,
+      });
+      sp().planner.commit();
+      commandMessages.push({
+        role: "assistant",
+        text: 'בוצע! הוספתי ' + (typeLabel[action.eventType] || "אירוע") +
+          ' "' + action.title + '" ליומן בתאריך ' + commandDateLabel(action.date) + '.',
+      });
+    } else if (action.type === "add_task") {
+      sp().planner.addTask(action.date, action.title, action.category, action.subtasks || []);
+      sp().planner.commit();
+      commandMessages.push({
+        role: "assistant",
+        text: 'בוצע! הוספתי את המשימה "' + action.title +
+          '" ליום ' + commandDateLabel(action.date) + '.',
+      });
+    }
+    commandPending = null;
+  } catch (err) {
+    commandMessages.push({
+      role: "assistant",
+      text: "לא הצלחתי לשמור את הפעולה: " +
+        (err.message || "שגיאה לא צפויה") + ". אפשר לנסח בקשה אחרת.",
+    });
+    commandPending = null;
+  }
+  renderCommandWidget();
+}
+
+ensureCommandWidget();
+
 window.__ai = { open: openDrawer, breakdown: runBreakdown, call, available: () => enabled && Boolean(user) };
