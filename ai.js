@@ -1,12 +1,11 @@
-import { app, auth, db } from "./firebase-config.js";
+import { auth, db } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
-import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js";
 import { doc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { renderMessage, escapeHtml as esc } from "./msgformat.js";
 import { callGemini, AiError } from "./gemini-client.js";
 
 /* ==================== עוזר הלמידה (AI) ====================
-   כלי העוזר פונים ל-Gemini דרך Cloud Functions, כדי שמפתחות ה-API יישארו בשרת:
+   כלי העוזר פונים ל-Gemini דרך gemini-client.js; חיפוש חי מתבצע דרך Cloudflare Worker:
    1. סידור היום: באיזה סדר לעשות את המשימות, ומה המוקד המרכזי.
    2. פירוק משימה לצעדים קטנים (כפתור ✦ על כל משימה).
    3. שאלה על החומר: הסבר, סיכום, שאלות תרגול (אפשר להדביק חומר).
