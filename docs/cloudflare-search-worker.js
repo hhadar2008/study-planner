@@ -55,7 +55,6 @@ export default {
       });
     }
     if (request.method !== "POST") return json({ error: "Method not allowed" }, 405, origin);
-    if (!env.TAVILY_API_KEY) return json({ error: "חסר מפתח Tavily הסודי ב-Cloudflare." }, 503, origin);
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     if (limited(ip)) return json({ error: "נשלחו יותר מדי בקשות חיפוש. נסי שוב בעוד דקה." }, 429, origin);
 
@@ -69,7 +68,7 @@ export default {
       const response = await fetch("https://api.tavily.com/search", {
         method: "POST",
         headers: {
-          "Authorization": "Bearer " + env.TAVILY_API_KEY,
+          "X-Tavily-Access-Mode": "keyless",
           "Content-Type": "application/json",
           "Accept": "application/json",
         },
@@ -85,7 +84,7 @@ export default {
       });
       if (!response.ok) {
         const reason = response.status === 429
-          ? "מכסת החיפוש החינמית נוצלה כרגע. נסי שוב בחודש הבא."
+          ? "שירות החיפוש החינמי מוגבל כרגע. נסי שוב בעוד מעט."
           : "שירות החיפוש החיצוני החזיר שגיאה (" + response.status + ").";
         return json({ error: reason }, response.status === 429 ? 429 : 502, origin);
       }
