@@ -1,5 +1,6 @@
-import { auth, db } from "./firebase-config.js";
+import { app, auth, db } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js";
 import { doc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { renderMessage, escapeHtml as esc } from "./msgformat.js";
 import { callGemini, AiError } from "./gemini-client.js";
@@ -17,6 +18,7 @@ const $ = (id) => document.getElementById(id);
 const sp = () => window.__sp;
 const toast = (t, ic = "i-sparkles") => sp()?.showToast?.(t, ic);
 const icon = (n) => `<svg class="ic" aria-hidden="true"><use href="#${n}"/></svg>`;
+const serverAiAssist = httpsCallable(getFunctions(app, "europe-west1"), "aiAssist", { timeout: 120000 });
 
 let enabled = false;
 let user = null;
@@ -75,6 +77,16 @@ async function call(mode, input) {
     if (err instanceof AiError) throw new Error(err.message);
     throw new Error("העוזר לא זמין כרגע. בדקי את החיבור ונסי שוב.");
   }
+}
+
+async function callWebChat(message, history) {
+  const { data } = await serverAiAssist({
+    mode: "web_chat",
+    input: { message, history },
+  });
+  remaining = data?.remaining ?? remaining;
+  updateQuota();
+  return data || {};
 }
 
 function updateQuota() {
@@ -509,7 +521,7 @@ function ensureCommandWidget() {
     '<section id="aiCommandPanel" class="ai-command-panel hidden" role="dialog" aria-modal="false" aria-labelledby="aiCommandTitle">' +
       '<header class="ai-command-head"><div><span class="drawer-kicker">' + icon("i-sparkles") + ' עוזרת אישית</span><h2 id="aiCommandTitle">מה תרצי שאעשה?</h2></div>' +
       '<button type="button" id="aiCommandClose" class="btn btn-icon" aria-label="סגירה">' + icon("i-x") + '</button></header>' +
-      '<p class="ai-command-subtitle">כתבי בשפה חופשית. אוכל להוסיף מבחן, לבנות תכנית לימוד או ליצור משימה.</p>' +
+      '<p class="ai-command-subtitle">כתבי בשפה חופשית. אוכל לענות על שאלות כלליות, לחפש מידע עדכני, וגם להוסיף מבחן, לבנות תכנית או ליצור משימה.</p>' +
       '<div id="aiCommandMessages" class="ai-command-messages" aria-live="polite"></div>' +
       '<div id="aiCommandPending" class="ai-command-pending hidden"></div>' +
       '<form id="aiCommandForm" class="ai-command-form"><textarea id="aiCommandInput" rows="1" maxlength="1500" placeholder="לדוגמה: קבעי לי מבחן..." aria-label="כתיבת פקודה לעוזרת"></textarea>' +
@@ -590,10 +602,21 @@ function commandActionSummary(action) {
 function renderCommandWidget() {
   const box = $("aiCommandMessages");
   if (!box) return;
-  box.innerHTML = commandMessages.map((m) =>
-    '<div class="ai-command-message ' + (m.role === "user" ? "is-user" : "is-assistant") +
-    '" dir="auto">' + esc(m.text).split(String.fromCharCode(10)).join("<br>") + '</div>'
-  ).join("") + (commandBusy ? loading("בודקת את הבקשה ומכינה פעולה...") : "");
+  box.innerHTML = commandMessages.map((m) => {
+    const message = '<div class="ai-command-message ' + (m.role === "user" ? "is-user" : "is-assistant") +
+      '" dir="auto">' + esc(m.text).split(String.fromCharCode(10)).join("<br>") + '</div>';
+    const sources = Array.isArray(m.sources) && m.sources.length
+      ? '<div class="ai-command-sources"><span>מקורות:</span>' + m.sources.map((s) =>
+          '<a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer nofollow">' + esc(s.title || s.url) + '</a>'
+        ).join("") + '</div>'
+      : "";
+    // Google מחזירה את רכיב Search Suggestions המוכן להצגה. מציגים אותו
+    // כפי שהתקבל, בצמוד לתשובה, ולא שומרים אותו מחוץ לזיכרון השיחה.
+    const suggestions = typeof m.searchSuggestions === "string" && m.searchSuggestions
+      ? '<div class="ai-command-search-suggestions">' + m.searchSuggestions + '</div>'
+      : "";
+    return '<div class="ai-command-entry">' + message + sources + suggestions + '</div>';
+  }).join("") + (commandBusy ? loading("בודקת את הבקשה ומכינה פעולה...") : "");
   box.scrollTop = box.scrollHeight;
 
   const pending = $("aiCommandPending");
@@ -641,9 +664,19 @@ async function sendCommand(value) {
     const result = await call("agent_command", {
       message: value, history, context: commandContext(),
     });
-    commandMessages.push({ role: "assistant", text: result.reply || "הבנתי." });
     const allowed = new Set(["create_exam_plan", "create_event", "add_task"]);
     commandPending = result.action && allowed.has(result.action.type) ? result.action : null;
+    if (result.intent === "chat" && !commandPending) {
+      const answer = await callWebChat(value, history);
+      commandMessages.push({
+        role: "assistant",
+        text: answer.text || result.reply || "לא התקבלה תשובה.",
+        sources: Array.isArray(answer.sources) ? answer.sources : [],
+        searchSuggestions: answer.searchSuggestions || "",
+      });
+    } else {
+      commandMessages.push({ role: "assistant", text: result.reply || "הבנתי." });
+    }
   } catch (err) {
     commandMessages.push({
       role: "assistant",
