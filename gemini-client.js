@@ -508,8 +508,10 @@ ${history.map((h) => `${h.role}: ${h.text}`).join("\n")}
       const d = new Date(key + "T12:00:00Z");
       return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === key;
     };
-    if (!realDate(date) || (today && date <= today)) {
-      return { intent: "need_info", reply: "מה התאריך המדויק של האירוע? כתבי יום, חודש ושנה." };
+    const isTask = intent === "add_task";
+    const effectiveDate = date || (isTask ? today : "");
+    if (!realDate(effectiveDate) || (today && (isTask ? effectiveDate < today : effectiveDate <= today))) {
+      return { intent: "need_info", reply: isTask ? "לאיזה יום להוסיף את המשימה?" : "מה התאריך המדויק של האירוע? כתבי יום, חודש ושנה." };
     }
 
     if (intent === "create_exam_plan") {
@@ -537,7 +539,7 @@ ${history.map((h) => `${h.role}: ${h.text}`).join("\n")}
       const category = cats.has(action.category) ? action.category : "study";
       const subtasks = (Array.isArray(action.subtasks) ? action.subtasks : []).map((x) => str(x, 120)).filter(Boolean).slice(0, 10);
       if (!title) return { intent: "need_info", reply: "איזו משימה להוסיף?" };
-      return { intent, reply, action: { type: intent, title, date, category, subtasks } };
+      return { intent, reply, action: { type: intent, title, date: effectiveDate, category, subtasks } };
     }
     return { intent: "chat", reply };
   },
