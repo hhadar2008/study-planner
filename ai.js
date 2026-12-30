@@ -27,7 +27,7 @@ let tab = "plan";
 let chat = []; // [{role:"user"|"assistant", text}]
 let lastFocus = null;
 let commandMessages = [
-  { role: "assistant", text: "שלום! אני יכולה לעזור לך לנהל את הלימודים. למשל: קבעי לי מבחן באנגלית בתאריך מסוים ותכיני תכנית ל-8 פרקים." },
+  { role: "assistant", text: "שלום. אני עוזרת הלמידה של מתכנן הלימודים. אפשר להיעזר בי בתכנון משימות ומבחנים, בהבנת חומר לימוד ובחיפוש מידע עדכני. כשנדרש שינוי ביומן, אציג אותו לאישור לפני השמירה." },
 ];
 let commandPending = null;
 let commandBusy = false;
@@ -84,11 +84,24 @@ async function call(mode, input) {
 }
 async function callWebChat(message, history) {
   if (!webSearchWorkerUrl) throw new Error("חיפוש האינטרנט עדיין לא חובר. הגדירי את כתובת שירות החיפוש בלוח הניהול.");
-  const response = await fetch(webSearchWorkerUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ query: String(message || "").slice(0, 500) }),
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 18000);
+  let response;
+  try {
+    response = await fetch(webSearchWorkerUrl, {
+      method: "POST",
+      signal: controller.signal,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: String(message || "").slice(0, 500) }),
+    });
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error("החיפוש ארך זמן רב מדי. נסי שוב בעוד רגע.");
+    }
+    throw new Error("לא הצלחתי להתחבר לשירות החיפוש. בדקי את החיבור ונסי שוב.");
+  } finally {
+    clearTimeout(timeout);
+  }
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload?.error || "שירות החיפוש לא זמין כרגע. נסי שוב מאוחר יותר.");
   const results = Array.isArray(payload.results) ? payload.results : [];
@@ -96,7 +109,7 @@ async function callWebChat(message, history) {
   const answer = await call("web_chat", { message, history, results });
   return {
     ...answer,
-    sources: Array.isArray(answer.sources) ? answer.sources : results.map((r) => ({ title: r.title || r.url, url: r.url })),
+    sources: Array.isArray(answer.sources) ? answer.sources : results.map((r) => ({ title: r.title || r.url, url: r.url, published_date: r.published_date || "" })),
   };
 }
 function updateQuota() {
@@ -531,12 +544,12 @@ function ensureCommandWidget() {
     '<section id="aiCommandPanel" class="ai-command-panel hidden" role="dialog" aria-modal="false" aria-labelledby="aiCommandTitle">' +
       '<header class="ai-command-head"><div><span class="drawer-kicker">' + icon("i-sparkles") + ' עוזרת אישית</span><h2 id="aiCommandTitle">מה תרצי שאעשה?</h2></div>' +
       '<button type="button" id="aiCommandClose" class="btn btn-icon" aria-label="סגירה">' + icon("i-x") + '</button></header>' +
-      '<p class="ai-command-subtitle">אפשר לשאול שאלות כלליות ולבקש מידע עדכני, או לנהל את הלימודים וליצור מבחנים ומשימות.</p>' +
+      '<p class="ai-command-subtitle">אפשר לקבל סיוע לימודי, לתכנן משימות ומבחנים, ולברר מידע עדכני ממקורות ברשת.</p>' +
       '<div id="aiCommandMessages" class="ai-command-messages" aria-live="polite"></div>' +
       '<div id="aiCommandPending" class="ai-command-pending hidden"></div>' +
       '<form id="aiCommandForm" class="ai-command-form"><textarea id="aiCommandInput" rows="1" maxlength="1500" placeholder="לדוגמה: קבעי לי מבחן..." aria-label="כתיבת פקודה לעוזרת"></textarea>' +
       '<button type="submit" class="btn btn-dark" aria-label="שליחה">' + icon("i-send") + '</button></form>' +
-      '<p class="ai-command-privacy">' + icon("i-lock") + ' בשימוש בחיפוש Google, השאלה, ההקשר והתשובה עשויים להישמר אצל Google עד 30 יום לצורך הפעלת החיפוש ובדיקתו. אל תכתבי פרטים אישיים או רגישים. לפני שינוי באתר תוצג לך הפעולה לאישור.</p>' +
+      '<p class="ai-command-privacy">' + icon("i-lock") + ' הודעות שמבקשות חיפוש נשלחות לשירות חיפוש חיצוני (Tavily) ולשירות AI (Gemini) לצורך יצירת תשובה. אל תכתבי פרטים אישיים או רגישים. לפני שינוי באתר תוצג הפעולה לאישור.</p>' +
     '</section>';
   document.body.appendChild(host);
 
@@ -617,11 +630,11 @@ function renderCommandWidget() {
       '" dir="auto">' + esc(m.text).split(String.fromCharCode(10)).join("<br>") + '</div>';
     const sources = Array.isArray(m.sources) && m.sources.length
       ? '<div class="ai-command-sources"><span>מקורות:</span>' + m.sources.map((s) =>
-          '<a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer nofollow">' + esc(s.title || s.url) + '</a>'
+          '<a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer nofollow">' + esc(s.title || s.url) + '</a>' +
+          (s.published_date ? '<small>פורסם: ' + esc(s.published_date) + '</small>' : '')
         ).join("") + '</div>'
       : "";
-    // Google מחזירה את רכיב Search Suggestions המוכן להצגה. מציגים אותו
-    // כפי שהתקבל, בצמוד לתשובה, ולא שומרים אותו מחוץ לזיכרון השיחה.
+    // חיפוש חי נעשה דרך Tavily; מקורות מוצגים בקישורים עם תאריך פרסום אם התקבל.
     const suggestions = typeof m.searchSuggestions === "string" && m.searchSuggestions
       ? '<div class="ai-command-search-suggestions">' + m.searchSuggestions + '</div>'
       : "";
