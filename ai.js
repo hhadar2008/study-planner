@@ -657,6 +657,11 @@ function commandActionSummary(action) {
       '<span>תאריך: ' + esc(commandDateLabel(action.date)) + '</span>' +
       '<span>תזכורת: ' + action.remind + ' ימים לפני</span>';
   }
+  if (action.type === "add_tasks") {
+    return '<strong>' + action.tasks.length + ' משימות לפי ימים</strong>' +
+      '<div style="max-height:180px;overflow:auto">' + action.tasks.map((t) =>
+        '<span style="display:block">' + esc(commandDateLabel(t.date)) + ': ' + esc(t.title) + '</span>').join("") + '</div>';
+  }
   if (action.type === "add_task") {
     return '<strong>משימה חדשה: ' + esc(action.title) + '</strong>' +
       '<span>תאריך: ' + esc(commandDateLabel(action.date)) + '</span>' +
@@ -750,7 +755,12 @@ function commandContext() {
       material,
     };
   });
-  return { today, selectedDay, events, exams, tasks };
+  // לוח תאריכים לועזי-עברי, כדי שאפשר יהיה להבין "כ״ד בשבט"
+  const heb = new Intl.DateTimeFormat("he-IL-u-ca-hebrew", { weekday: "short", day: "numeric", month: "long", timeZone: "UTC" });
+  const calendar = Array.from({ length: 180 }, (_, i) => shift(i))
+    .map((k) => k + " " + heb.format(new Date(k + "T12:00:00Z")))
+    .join("; ");
+  return { today, selectedDay, events, exams, tasks, calendar };
 }
 
 function isAmbiguousInitialismQuestion(value) {
@@ -824,7 +834,7 @@ async function sendCommand(value) {
       parts: commandFiles.map((f) => f.part),
       fileNames: commandFiles.map((f) => f.name),
     });
-    const allowed = new Set(["create_exam_plan", "create_event", "add_task"]);
+    const allowed = new Set(["create_exam_plan", "create_event", "add_task", "add_tasks"]);
     commandPending = result.action && allowed.has(result.action.type) ? result.action : null;
     // חיפוש באינטרנט רק כשהתשובה לא נמצאת בנתוני האתר ודורשת מידע חיצוני
     if (result.intent === "web" && webSearchEnabled) {
@@ -882,6 +892,10 @@ function applyCommand() {
         text: 'בוצע! הוספתי ' + (typeLabel[action.eventType] || "אירוע") +
           ' "' + action.title + '" ליומן בתאריך ' + commandDateLabel(action.date) + '.',
       });
+    } else if (action.type === "add_tasks") {
+      action.tasks.forEach((t) => sp().planner.addTask(t.date, t.title, t.category, t.subtasks));
+      sp().planner.commit();
+      commandMessages.push({ role: "assistant", text: "בוצע! הוספתי " + action.tasks.length + " משימות לפי הימים." });
     } else if (action.type === "add_task") {
       sp().planner.addTask(action.date, action.title, action.category, action.subtasks || []);
       sp().planner.commit();
