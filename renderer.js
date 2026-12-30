@@ -5230,8 +5230,8 @@ window.__sp = {
     },
     storeStudyPlan,
     // יצירת תכנית מבחן מתוך פקודת AI, באמצעות אותה חלוקה ואותה שמירה של הטופס הרגיל.
-    createExamPlan: ({ name, date, chapters = [], chapterCount = 0, noSaturday = true, reviewDays = 2 } = {}) => {
-      const cleanName = String(name || "").trim().slice(0, 70);
+    createExamPlan: ({ name, examName, date, chapters = [], chapterCount = 0, noSaturday = true, reviewDays = 2 } = {}) => {
+      const cleanName = String(name || examName || "").trim().slice(0, 70);
       const dateKey = String(date || "").trim();
       const todayKey = formatDateKey(new Date());
       const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(dateKey) ? parseDateKey(dateKey) : null;
