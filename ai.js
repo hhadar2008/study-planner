@@ -105,7 +105,7 @@ async function callWebChat(message, history) {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload?.error || "שירות החיפוש לא זמין כרגע. נסי שוב מאוחר יותר.");
   const results = Array.isArray(payload.results) ? payload.results : [];
-  if (!results.length) throw new Error("לא נמצאו תוצאות חיפוש. נסי לנסח את השאלה אחרת.");
+  if (!results.length) throw new Error(payload?.error || "לא נמצאו תוצאות מתאימות לשאלה.");
   const answer = await call("web_chat", { message, history, results });
   return {
     ...answer,
