@@ -645,7 +645,10 @@
               <input type="checkbox" id="ai-web-search" />
               <label for="ai-web-search" style="margin: 0; color: var(--text)">לאפשר לצ׳אט לחפש מידע באינטרנט ולהציג מקורות</label>
             </div>
-            <p class="sub">החיפוש מתבצע דרך Google Search בצד השרת. יש להפעיל רק אם רוצים לאפשר חיפוש חיצוני.</p>
+            <label for="ai-search-worker-url">כתובת שירות החיפוש (Cloudflare Worker)</label>
+            <input type="url" id="ai-search-worker-url" dir="ltr" placeholder="https://your-worker.your-account.workers.dev" />
+            <p class="sub">המפתח הסודי נשמר ב-Cloudflare ולא באתר. הדביקי כאן את כתובת ה-Worker לאחר יצירתו.</p>
+            <p class="sub">החיפוש פועל דרך שירות חיצוני בתוכנית החינמית. אין צורך לפרסם Cloud Functions ב-Firebase.</p>
             <div class="ai-admin-grid">
               <div>
                 <label for="ai-limit">מכסת בקשות ליום לכל משתמשת</label>
@@ -805,7 +808,7 @@
     </div>
 
     <script type="module">
-      import { app, auth, db } from "./firebase-config.js";
+      import { auth, db } from "./firebase-config.js";
       import { renderSections, plainText, splitTitle } from "./msgformat.js";
       import { voucherStatus } from "./voucher.js";
       import {
@@ -832,7 +835,6 @@
         onSnapshot,
         updateDoc,
       } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-      import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js";
 
       /* ==================== קבועים ועזרים ==================== */
       const CATEGORY_LABELS = {
@@ -1036,19 +1038,73 @@
       /* ==================== טעינת נתונים ==================== */
       /* ==================== עוזר AI: הפעלה, מכסה ושימוש היום ==================== */
       /* ==================== עוזר AI: הגדרות ומפתחות Gemini ====================
-         המפתחות מנוהלים בשרת ונשמרים באוסף הפרטי aiKeys. */
+         כל מפתח נבדק מול Gemini לפני שמירה ונשמר באוסף aiKeysPublic ב-Firestore. */
       const DEFAULT_AI_MODEL = "gemini-3.5-flash-lite";
       let aiKeys = [];
       let keysFn = null;
-
-      async function keysCall(data) {
-        if (!keysFn) {
-          keysFn = httpsCallable(getFunctions(app, "europe-west1"), "aiKeysAdmin", { timeout: 120000 });
-        }
-        const { data: result } = await keysFn(data || { action: "list" });
-        return result || {};
+      // ניהול המפתחות ישירות מול Firestore (אוסף aiKeysPublic) ומול Gemini, בלי Cloud Functions.
+      const KEYS_COL = "aiKeysPublic";
+      const publicKey = (d) => {
+        const x = d.data();
+        return { id: d.id, label: x.label || "", masked: x.masked || "••••", status: x.status || "failed", lastError: x.lastError || "", lastReply: x.lastReply || "", addedAt: x.addedAt || 0, lastCheckedAt: x.lastCheckedAt || 0, uses: x.uses || 0, cooling: false };
+      };
+      async function listKeys() {
+        const snap = await getDocs(collection(db, KEYS_COL));
+        return snap.docs.map(publicKey).sort((a, b) => a.addedAt - b.addedAt);
       }
+      async function refreshReady() {
+        const n = (await getDocs(query(collection(db, KEYS_COL), where("status", "==", "ok")))).size;
+        await setDoc(doc(db, "settings", "ai"), { ready: n > 0, readyKeys: n }, { merge: true });
+      }
+      async function keysCall(data) {
+        const gc = await import("./gemini-client.js");
+        const sdoc = await getDoc(doc(db, "settings", "ai"));
+        const m = String(sdoc.exists() ? sdoc.data().model || "" : "").trim();
+        const model = /^[a-z0-9.\-]{3,60}$/i.test(m) ? m : gc.DEFAULT_MODEL;
+        const action = data.action || "list";
+        if (action === "list") return { keys: await listKeys(), model };
 
+        if (action === "add") {
+          const key = String(data.key || "")
+            .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, "")
+            .trim()
+            .replace(/^["'`]+|["'`]+$/g, "")
+            .trim();
+          if (!/^[A-Za-z0-9_.\-]{20,300}$/.test(key)) {
+            return { ok: false, reason: "זה לא נראה כמו מפתח API. מפתח של Gemini מתחיל ב-AQ. או ב-AIza, בלי רווחים ובלי מירכאות.", keys: await listKeys() };
+          }
+          const hash = await gc.hashKey(key);
+          const all = await getDocs(collection(db, KEYS_COL));
+          if (all.docs.some((d) => d.data().hash === hash)) return { ok: false, reason: "המפתח הזה כבר נמצא ברשימה.", keys: await listKeys() };
+          if (all.size >= 20) return { ok: false, reason: "אפשר לשמור עד 20 מפתחות. הסירי מפתח ישן קודם.", keys: await listKeys() };
+          const t = await gc.testKey(key, model);
+          if (!t.ok) return { ok: false, reason: t.text, kind: t.kind, keys: await listKeys() };
+          const ref = await addDoc(collection(db, KEYS_COL), {
+            key, hash, masked: gc.maskKey(key), label: String(data.label || "").trim().slice(0, 40),
+            status: "ok", lastError: "", lastReply: t.reply, addedAt: Date.now(), lastCheckedAt: Date.now(), uses: 0,
+          });
+          await refreshReady();
+          return { ok: true, id: ref.id, reply: t.reply, keys: await listKeys() };
+        }
+
+        const id = String(data.id || "");
+        if (!id) throw new Error("חסר מזהה מפתח.");
+        const ref = doc(db, KEYS_COL, id);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) return { ok: false, reason: "המפתח לא נמצא.", keys: await listKeys() };
+        if (action === "remove") {
+          await deleteDoc(ref);
+          await refreshReady();
+          return { ok: true, keys: await listKeys() };
+        }
+        if (action === "test") {
+          const t = await gc.testKey(snap.data().key, model);
+          await updateDoc(ref, t.ok ? { status: "ok", lastError: "", lastReply: t.reply, lastCheckedAt: Date.now() } : { status: "failed", lastError: t.text, lastCheckedAt: Date.now() });
+          await refreshReady();
+          return { ok: t.ok, reason: t.ok ? "" : t.text, reply: t.reply || "", keys: await listKeys() };
+        }
+        throw new Error("פעולה לא מוכרת.");
+      }
       const okKeys = () => aiKeys.filter((k) => k.status === "ok").length;
 
       function updateAiBadge() {
@@ -1062,6 +1118,7 @@
           const d = s.exists() ? s.data() : {};
           $("ai-enabled").checked = d.enabled === true;
           $("ai-web-search").checked = d.webSearchEnabled === true;
+          $("ai-search-worker-url").value = d.webSearchWorkerUrl || "";
           $("ai-limit").value = d.dailyLimit || 30;
           $("ai-model").value = d.model || "";
           updateAiBadge();
@@ -1116,17 +1173,12 @@
           aiKeys = r.keys || [];
           if (!$("ai-model").value) $("ai-model").placeholder = r.model || DEFAULT_AI_MODEL;
           renderKeys();
-          if (Number(r.migration?.migrated) > 0) {
-            keyResult("ok", `הועברו ${Number(r.migration.migrated)} מפתחות קיימים לאחסון מאובטח בשרת.`);
-          }
         } catch (e) {
           console.warn("AI keys load:", e);
-          const code = String(e?.code || "");
-          $("ai-keys-list").innerHTML = `<div class="empty">${/permission-denied/.test(code)
-            ? "רק חשבון מנהלת המערכת יכול לנהל מפתחות. בדקי שאת מחוברת לחשבון המנהלת."
-            : /not-found/.test(code)
-              ? "פונקציית ניהול המפתחות עדיין לא פורסמה. יש לפרסם גם את aiKeysAdmin."
-              : "לא הצלחנו לטעון את המפתחות. בדקי את החיבור ונסי לרענן."}</div>`;
+          const missing = /permission-denied/.test(String(e?.code || ""));
+          $("ai-keys-list").innerHTML = `<div class="empty">${missing
+            ? "אין הרשאה לאוסף aiKeysPublic. צריך להוסיף את החוק שלו ל-firestore.rules ולפרסם אותו (ראי בהוראות)."
+            : "לא הצלחנו לטעון את המפתחות. בדקי את החיבור ונסי לרענן."}</div>`;
         }
       }
 
@@ -1188,11 +1240,15 @@
         const st = $("ai-status");
         const dailyLimit = Math.min(500, Math.max(1, Math.round(Number($("ai-limit").value)) || 30));
         const model = $("ai-model").value.trim();
+        const webSearchWorkerUrl = $("ai-search-worker-url").value.trim();
+        if (webSearchWorkerUrl && !/^https:\/\//i.test(webSearchWorkerUrl)) return setStatus(st, "כתובת שירות החיפוש חייבת להתחיל ב-https://", "error");
+        if ($("ai-web-search").checked && !webSearchWorkerUrl) return setStatus(st, "כדי להפעיל חיפוש חי, צריך להדביק קודם את כתובת ה-Cloudflare Worker.", "error");
         if (model && !/^[a-z0-9.\-]{3,60}$/i.test(model)) return setStatus(st, "שם המודל לא תקין (למשל gemini-3.5-flash-lite).", "error");
         try {
           await setDoc(doc(db, "settings", "ai"), {
             enabled: $("ai-enabled").checked,
             webSearchEnabled: $("ai-web-search").checked,
+              webSearchWorkerUrl,
             dailyLimit,
             model,
             updatedAt: serverTimestamp()
