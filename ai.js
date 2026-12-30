@@ -29,7 +29,11 @@ let lastFocus = null;
 function setAvailable() {
   const on = enabled && Boolean(user);
   document.documentElement.classList.toggle("ai-on", on);
-  if (!on) closeDrawer();
+  if (!on) {
+    closeDrawer();
+    commandPending = null;
+    closeCommandWidget();
+  }
 }
 onSnapshot(
   doc(db, "settings", "ai"),
@@ -44,6 +48,13 @@ onSnapshot(
   },
 );
 onAuthStateChanged(auth, (u) => {
+  if (user?.uid !== u?.uid) {
+    commandPending = null;
+    commandMessages = [
+      { role: "assistant", text: "שלום! אני יכולה לעזור לך לנהל את הלימודים. למשל: קבעי לי מבחן בתאריך מסוים ותכיני תכנית." },
+    ];
+    closeCommandWidget();
+  }
   user = u;
   setAvailable();
 });
