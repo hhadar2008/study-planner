@@ -677,7 +677,7 @@ function localDateKey(date) {
 }
 
 function hebrewNumeralValue(value) {
-  const letters = String(value || "").replace(/[״׳"'`\\s]/g, "");
+  const letters = String(value || "").replace(/[״׳"'`\s]/g, "");
   const values = { א: 1, ב: 2, ג: 3, ד: 4, ה: 5, ו: 6, ז: 7, ח: 8, ט: 9, י: 10, כ: 20, ל: 30, מ: 40, נ: 50, ס: 60, ע: 70, פ: 80, צ: 90, ק: 100, ר: 200, ש: 300, ת: 400 };
   return [...letters].reduce((sum, letter) => sum + (values[letter] || 0), 0);
 }
@@ -687,13 +687,13 @@ function hebrewNumeralValue(value) {
 function hebrewShevatDeadline(value) {
   const text = String(value || "");
   let day = 0;
-  const match = text.match(/(כ\\s*["״׳']\\s*(?:ט|s)|[א-ת]{1,3}|\\d{1,2})\\s*(?:ב)?שבט/i);
+  const match = text.match(/(כ\s*["״׳']\s*(?:ט|s)|[א-ת]{1,3}|\d{1,2})\s*(?:ב)?שבט/i);
   if (match) {
     const token = match[1];
-    if (/^כ\\s*["״׳']\\s*s$/i.test(token)) day = 29;
-    else if (/^\\d{1,2}$/.test(token)) day = Number(token);
+    if (/^כ\s*["״׳']\s*s$/i.test(token)) day = 29;
+    else if (/^\d{1,2}$/.test(token)) day = Number(token);
     else day = hebrewNumeralValue(token);
-  } else if (/כ\\s*["״׳']?\\s*s\\s*(?:ב)?שבט/i.test(text)) {
+  } else if (/כ\s*["״׳']?\s*s\s*(?:ב)?שבט/i.test(text)) {
     // Accommodate the common keyboard typo "כ\"S" for כ״ט.
     day = 29;
   }
@@ -721,20 +721,20 @@ function hebrewShevatDeadline(value) {
 
 function isPastPaperPlanRequest(value) {
   const q = String(value || "");
-  const hasPaperCount = /(?:\\b12\\b|שתים?\\s*עשרה|שנים?\\s*עשר(?:ה)?)/i.test(q);
+  const hasPaperCount = /(?:\b12\b|שתים?\s*עשרה|שנים?\s*עשר(?:ה)?)/i.test(q);
   const hasExam = /מבחנ|בחינ|שאלונ/i.test(q);
   const hasMahat = /מה.?ט|97104|אלגוריתמיקה/i.test(q);
-  const hasPlanning = /לפתור|לסיים|לסדר|חלוק|תכנית|תוכנית|כל\\s*יום|יומ/i.test(q);
+  const hasPlanning = /לפתור|לסיים|לסדר|חלוק|תכנית|תוכנית|כל\s*יום|יומ/i.test(q);
   return hasPaperCount && hasExam && hasMahat && hasPlanning;
 }
 
 function findMahatExamEvent(context) {
   const events = Array.isArray(context?.events) ? context.events : [];
   const matching = events.filter((event) =>
-    /מה.?ט|97104|אלגוריתמיקה|סי.?שארפ|c\\s*#/i.test(String(event?.title || ""))
+    /מה.?ט|97104|אלגוריתמיקה|סי.?שארפ|c\s*#/i.test(String(event?.title || ""))
   );
   return matching
-    .filter((event) => /^\\d{4}-\\d{2}-\\d{2}$/.test(String(event?.date || "")))
+    .filter((event) => /^\d{4}-\d{2}-\d{2}$/.test(String(event?.date || "")))
     .sort((a, b) => a.date.localeCompare(b.date))[0] || null;
 }
 
@@ -827,7 +827,7 @@ async function sendCommand(value) {
       const base = `זיהיתי את הבקשה: חלוקה של 12 מבחני עבר עד ${dateText}.${dayNote} לא אבקש ממך להמיר את התאריך ללועזי. כדי לקבוע בדיוק אילו מספרי שאלות לפתור בכל יום, צריך לקרוא את 12 שאלוני הבחינה עצמם. מבנה החלקים, מספר השאלות והניקוד עשויים להשתנות בין מועדים, ולכן לא נכון להמציא חלוקה אחידה. שלחי קישורים ישירים או העלי את 12 קובצי ה-PDF; לאחר קריאתם אפשר לבנות לוח יומי לפי חלק, שאלה ומועד, ולהשאיר ימי חזרה ומרווח ביטחון.`;
       commandMessages.push({
         role: "assistant",
-        text: researchText ? researchText + "\\n\\n" + base : base,
+        text: researchText ? researchText + "\n\n" + base : base,
         sources,
       });
       return;
