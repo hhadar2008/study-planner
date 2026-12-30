@@ -686,7 +686,10 @@ function buildExamResearchQuery(value) {
     .filter((e) => e.date >= ctx.today && /מה.?ט|97104|c\s*#|סי.?שארפ/i.test(e.title || ""))
     .sort((a, b) => a.date.localeCompare(b.date));
   const exam = future[0];
-  const mentionsCSharp = /c\s*#|סי.?שארפ/i.test(String(value || "") + " " + (exam?.title || ""));
+  const recentConversation = commandMessages.slice(-10).map((m) => m.text || "").join(" ");
+  const mentionsCSharp = /c\s*#|סי.?שארפ/i.test(
+    String(value || "") + " " + (exam?.title || "") + " " + recentConversation
+  );
   const code = mentionsCSharp ? "שאלון 97104 אלגוריתמיקה ותכנות C#" : "";
   const eventContext = exam ? ` אירוע היומן: ${exam.title}, תאריך: ${exam.date}.` : "";
   return `חיפוש ממוקד באתר הרשמי של מה"ט: מבנה הבחינה, תוכנית הלימודים ונושאי הבחינה. ${code}. ${String(value || "").slice(0, 280)}.${eventContext}`;
@@ -723,7 +726,7 @@ async function sendCommand(value) {
       let responseText = answer.text || "לא התקבלה תשובת מחקר.";
       if (/(?:12|שתים? עשרה|שנים קודמות|מבחנים קודמים)/i.test(value) &&
           /(?:חלוק|כל יום|תרגיל|תכנית|תוכנית)/i.test(value)) {
-        responseText += "\n\nכדי לחשב כמה תרגילים מכל חלק בכל יום, צריך לבדוק את 12 מבחני העבר עצמם. צרפי את קובצי הבחינות או קישורים ישירים אליהם; לאחר מכן אפשר למפות את השאלות לפי חלקים ולבנות חלוקה יומית עד מועד המבחן שמופיע ביומן.";
+        responseText += "\n\nכדי לחשב כמה תרגילים מכל חלק בכל יום, צריך לבדוק את 12 מבחני העבר עצמם. בצ'אט הנוכחי אין אפשרות לצרף קבצים; שלחי קישורים ישירים לקובצי הבחינות. אם הם שמורים אצלך בלבד, נצטרך להוסיף לצ'אט אפשרות להעלאת PDF. לאחר שאפשר יהיה לקרוא אותם, אפשר למפות את השאלות לפי חלקים ולבנות חלוקה יומית עד מועד המבחן שמופיע ביומן.";
       }
       commandMessages.push({
         role: "assistant",
