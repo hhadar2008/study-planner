@@ -521,12 +521,12 @@ function ensureCommandWidget() {
     '<section id="aiCommandPanel" class="ai-command-panel hidden" role="dialog" aria-modal="false" aria-labelledby="aiCommandTitle">' +
       '<header class="ai-command-head"><div><span class="drawer-kicker">' + icon("i-sparkles") + ' עוזרת אישית</span><h2 id="aiCommandTitle">מה תרצי שאעשה?</h2></div>' +
       '<button type="button" id="aiCommandClose" class="btn btn-icon" aria-label="סגירה">' + icon("i-x") + '</button></header>' +
-      '<p class="ai-command-subtitle">כתבי בשפה חופשית. אוכל לענות על שאלות כלליות, לחפש מידע עדכני, וגם להוסיף מבחן, לבנות תכנית או ליצור משימה.</p>' +
+      '<p class="ai-command-subtitle">אפשר לשאול שאלות כלליות ולבקש מידע עדכני, או לנהל את הלימודים וליצור מבחנים ומשימות.</p>' +
       '<div id="aiCommandMessages" class="ai-command-messages" aria-live="polite"></div>' +
       '<div id="aiCommandPending" class="ai-command-pending hidden"></div>' +
       '<form id="aiCommandForm" class="ai-command-form"><textarea id="aiCommandInput" rows="1" maxlength="1500" placeholder="לדוגמה: קבעי לי מבחן..." aria-label="כתיבת פקודה לעוזרת"></textarea>' +
       '<button type="submit" class="btn btn-dark" aria-label="שליחה">' + icon("i-send") + '</button></form>' +
-      '<p class="ai-command-privacy">' + icon("i-lock") + ' לפני שמירה תוצג לך הפעולה לאישור.</p>' +
+      '<p class="ai-command-privacy">' + icon("i-lock") + ' השיחה עשויה להישלח ל-Gemini ולחיפוש Google; אל תכתבי פרטים אישיים או רגישים. לפני שינוי באתר תוצג לך הפעולה לאישור.</p>' +
     '</section>';
   document.body.appendChild(host);
 
@@ -616,7 +616,7 @@ function renderCommandWidget() {
       ? '<div class="ai-command-search-suggestions">' + m.searchSuggestions + '</div>'
       : "";
     return '<div class="ai-command-entry">' + message + sources + suggestions + '</div>';
-  }).join("") + (commandBusy ? loading("בודקת את הבקשה ומכינה פעולה...") : "");
+  }).join("") + (commandBusy ? loading("בודקת את הבקשה ומחפשת מידע עדכני כשצריך...") : "");
   box.scrollTop = box.scrollHeight;
 
   const pending = $("aiCommandPending");
