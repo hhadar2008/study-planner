@@ -157,19 +157,32 @@ export default {
     }
 
     try {
+      const tavilyKey = String(env.TAVILY_API_KEY || "").trim();
+      const searchHeaders = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+      };
+
+      // Use the owner's free monthly allowance when a key is configured.
+      // Otherwise use Tavily's shared, rate-limited keyless access.
+      if (tavilyKey) {
+        searchHeaders.Authorization = "Bearer " + tavilyKey;
+      } else {
+        searchHeaders["X-Tavily-Access-Mode"] = "keyless";
+      }
+
       const response = await fetch("https://api.tavily.com/search", {
         method: "POST",
-        headers: {
-          "X-Tavily-Access-Mode": "keyless",
-          "Content-Type": "application/json",
-          "Accept": "application/json",
-        },
+        headers: searchHeaders,
         body: JSON.stringify(searchOptions(query)),
       });
 
       if (!response.ok) {
         const reason = response.status === 429
-          ? "שירות החיפוש החינמי הגיע כרגע למגבלת השימוש. נסי שוב מאוחר יותר."
+          ? (tavilyKey
+              ? "מכסת החיפוש של חשבון Tavily הסתיימה או שקצב הבקשות גבוה מדי. בדקי את המכסה ונסי שוב מאוחר יותר."
+              : "החיפוש ללא מפתח הגיע למגבלת השימוש המשותפת. כדי להמשיך בחינם, הוסיפי מפתח Tavily אישי ב-Cloudflare."
+            )
           : "שירות החיפוש החיצוני החזיר שגיאה (" + response.status + ").";
 
         return json(
