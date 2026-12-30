@@ -529,7 +529,7 @@ function ensureCommandWidget() {
       '<div id="aiCommandPending" class="ai-command-pending hidden"></div>' +
       '<form id="aiCommandForm" class="ai-command-form"><textarea id="aiCommandInput" rows="1" maxlength="1500" placeholder="לדוגמה: קבעי לי מבחן..." aria-label="כתיבת פקודה לעוזרת"></textarea>' +
       '<button type="submit" class="btn btn-dark" aria-label="שליחה">' + icon("i-send") + '</button></form>' +
-      '<p class="ai-command-privacy">' + icon("i-lock") + ' השיחה עשויה להישלח ל-Gemini ולחיפוש Google; אל תכתבי פרטים אישיים או רגישים. לפני שינוי באתר תוצג לך הפעולה לאישור.</p>' +
+      '<p class="ai-command-privacy">' + icon("i-lock") + ' בשימוש בחיפוש Google, השאלה, ההקשר והתשובה עשויים להישמר אצל Google עד 30 יום לצורך הפעלת החיפוש ובדיקתו. אל תכתבי פרטים אישיים או רגישים. לפני שינוי באתר תוצג לך הפעולה לאישור.</p>' +
     '</section>';
   document.body.appendChild(host);
 
