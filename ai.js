@@ -3,6 +3,7 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/fi
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js";
 import { doc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { renderMessage, escapeHtml as esc } from "./msgformat.js";
+import { callGemini, AiError } from "./gemini-client.js";
 
 /* ==================== עוזר הלמידה (AI) ====================
    כלי העוזר פונים ל-Gemini דרך Cloud Functions, כדי שמפתחות ה-API יישארו בשרת:
@@ -17,10 +18,10 @@ const $ = (id) => document.getElementById(id);
 const sp = () => window.__sp;
 const toast = (t, ic = "i-sparkles") => sp()?.showToast?.(t, ic);
 const icon = (n) => `<svg class="ic" aria-hidden="true"><use href="#${n}"/></svg>`;
-const serverAiAssist = httpsCallable(getFunctions(app, "europe-west1"), "aiAssist", { timeout: 120000 });
 
 let enabled = false;
 let webSearchEnabled = false;
+let webSearchWorkerUrl = "";
 let user = null;
 let remaining = null;
 let tab = "plan";
@@ -49,11 +50,13 @@ onSnapshot(
     // מופיע רק כשהמנהלת הפעילה אותו וגם יש מפתח Gemini מאושר אחד לפחות
     enabled = s.exists() && s.data().enabled === true && s.data().ready !== false;
     webSearchEnabled = s.exists() && s.data().webSearchEnabled === true;
+    webSearchWorkerUrl = s.exists() ? String(s.data().webSearchWorkerUrl || "").trim() : "";
     setAvailable();
   },
   () => {
     enabled = false;
     webSearchEnabled = false;
+    webSearchWorkerUrl = "";
     setAvailable();
   },
 );
@@ -71,26 +74,32 @@ onAuthStateChanged(auth, (u) => {
 
 async function call(mode, input) {
   try {
-    const { data } = await serverAiAssist({ mode, input: input || {} });
-    remaining = data?.remaining ?? remaining;
+    const res = await callGemini(user?.uid, mode, input);
+    remaining = res?.remaining ?? remaining;
     updateQuota();
-    return data || {};
+    return res;
   } catch (err) {
-    const message = String(err?.message || "").trim();
-    throw new Error(message || "העוזר לא זמין כרגע. בדקי את החיבור ונסי שוב.");
+    if (err instanceof AiError) throw new Error(err.message);
+    throw new Error("העוזר לא זמין כרגע. בדקי את החיבור ונסי שוב.");
   }
 }
-
 async function callWebChat(message, history) {
-  const { data } = await serverAiAssist({
-    mode: "web_chat",
-    input: { message, history },
+  if (!webSearchWorkerUrl) throw new Error("חיפוש האינטרנט עדיין לא חובר. הגדירי את כתובת שירות החיפוש בלוח הניהול.");
+  const response = await fetch(webSearchWorkerUrl, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ query: String(message || "").slice(0, 500) }),
   });
-  remaining = data?.remaining ?? remaining;
-  updateQuota();
-  return data || {};
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload?.error || "שירות החיפוש לא זמין כרגע. נסי שוב מאוחר יותר.");
+  const results = Array.isArray(payload.results) ? payload.results : [];
+  if (!results.length) throw new Error("לא נמצאו תוצאות חיפוש. נסי לנסח את השאלה אחרת.");
+  const answer = await call("web_chat", { message, history, results });
+  return {
+    ...answer,
+    sources: Array.isArray(answer.sources) ? answer.sources : results.map((r) => ({ title: r.title || r.url, url: r.url })),
+  };
 }
-
 function updateQuota() {
   const el = $("aiQuota");
   if (el) el.textContent = remaining == null ? "" : `נשארו היום ${remaining} בקשות`;
