@@ -3156,7 +3156,7 @@ function icsEscape(value) {
     .replace(/\\/g, "\\\\")
     .replace(/;/g, "\\;")
     .replace(/,/g, "\\,")
-    .replace(/\r\n|\n|\r/g, "\\n");
+    .replace(/\r\n|\n|\r/g, "\n");
 }
 function icsFoldLine(line) {
   const encoder = new TextEncoder();
@@ -5234,10 +5234,10 @@ window.__sp = {
       const cleanName = String(name || "").trim().slice(0, 70);
       const dateKey = String(date || "").trim();
       const todayKey = formatDateKey(new Date());
-      const parsedDate = /^\\d{4}-\\d{2}-\\d{2}$/.test(dateKey) ? parseDateKey(dateKey) : null;
+      const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(dateKey) ? parseDateKey(dateKey) : null;
       if (!cleanName) throw new Error("חסר שם מבחן.");
       if (!parsedDate || formatDateKey(parsedDate) !== dateKey || dateKey <= todayKey) throw new Error("תאריך המבחן צריך להיות תאריך עתידי תקין.");
-      let list = (Array.isArray(chapters) ? chapters : String(chapters || "").split(/\\r?\\n/))
+      let list = (Array.isArray(chapters) ? chapters : String(chapters || "").split(/\r?\n/))
         .map((x) => String(x || "").trim().slice(0, 120)).filter(Boolean).slice(0, 200);
       const count = Math.round(Number(chapterCount) || 0);
       if (!list.length && count >= 1 && count <= 200) list = Array.from({ length: count }, (_, i) => `פרק ${i + 1}`);
