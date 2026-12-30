@@ -504,7 +504,7 @@ ${history.map((h) => `${h.role}: ${h.text}`).join("\n")}
     const action = out?.action && typeof out.action === "object" ? out.action : {};
     const date = str(action.date, 10);
     const realDate = (key) => {
-      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(key)) return false;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return false;
       const d = new Date(key + "T12:00:00Z");
       return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === key;
     };
@@ -514,7 +514,7 @@ ${history.map((h) => `${h.role}: ${h.text}`).join("\n")}
 
     if (intent === "create_exam_plan") {
       const examName = str(action.examName || action.name, 80);
-      const chapters = (Array.isArray(action.chapters) ? action.chapters : typeof action.chapters === "string" ? action.chapters.split(/\\r?\\n/) : [])
+      const chapters = (Array.isArray(action.chapters) ? action.chapters : typeof action.chapters === "string" ? action.chapters.split(/\r?\n/) : [])
         .map((x) => str(x, 120)).filter(Boolean).slice(0, 60);
       const rawCount = Number(action.chapterCount);
       const chapterCount = Number.isInteger(rawCount) && rawCount >= 1 && rawCount <= 200 ? rawCount : 0;
