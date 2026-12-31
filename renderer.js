@@ -810,12 +810,15 @@ function mergeHwLists(c, union) {
   });
 }
 
+// עד שהנתונים מהענן נטענו בהצלחה לא כותבים אליו, כדי שמכשיר ריק לא ידרוס נקודות ואירועים
+let cloudLoadedUid = null;
+
 async function pullFromCloud(user) {
   const userRef = doc(db, "users", user.uid);
   const daysCol = collection(db, "users", user.uid, "days");
 
   const timeoutPromise = new Promise((_, reject) =>
-    setTimeout(() => reject(new Error("Cloud sync timeout")), 5000),
+    setTimeout(() => reject(new Error("Cloud sync timeout")), 20000),
   );
 
   try {
@@ -913,11 +916,17 @@ async function pullFromCloud(user) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
     renderAll();
   } catch (err) {
-    console.warn("Initial cloud pull skipped:", err.message);
+    console.warn("Initial cloud pull failed, retrying:", err.message);
+    showToast("לא הצלחתי לטעון את הנתונים מהענן, מנסה שוב", "i-bell");
+    setTimeout(() => {
+      if (auth.currentUser?.uid === user.uid) pullFromCloud(user);
+    }, 10000);
+    return;
   } finally {
     isApplyingRemote = false;
   }
 
+  cloudLoadedUid = user.uid;
   carryOverUnfinished(false);
   await syncToCloud();
   startCloudListeners(user);
@@ -1045,7 +1054,7 @@ let syncAgain = false;
 
 async function syncToCloud() {
   const user = auth.currentUser;
-  if (!user || isApplyingRemote) return;
+  if (!user || isApplyingRemote || cloudLoadedUid !== user.uid) return;
   if (syncInFlight) {
     syncAgain = true;
     return;
@@ -1574,6 +1583,7 @@ onAuthStateChanged(auth, (user) => {
     syncedUid = null;
     syncedDays = {};
     dataReadyFor = null;
+    cloudLoadedUid = null;
     stopCloudListeners();
     stopInbox();
   }
@@ -2568,6 +2578,7 @@ function addDailyTasks(dateKey) {
       id: `${series}-${dateKey}`,
       daily: series,
       title: t.title,
+      ...(t.time ? { time: t.time } : {}),
       tone: t.tone || 0,
       category: t.category,
       done: false,
@@ -2811,7 +2822,7 @@ function renderDailyView() {
             <span class="task-cat-icon">${icon(c.icon)}</span>
             <div class="task-text">
               <span class="task-title ${task.done ? "completed-text" : ""}">${escapeHtml(task.title)}</span>
-              <span class="task-meta"><span class="tag">${c.label}</span>${task.hw ? `<button type="button" class="tag tag-hw" data-action="open-forum" title="פתיחת הפורום">${icon("i-forum")} שיעורי בית${task.hw.cls ? ` · ${escapeHtml(task.hw.cls)}` : ""}</button>` : ""}${task.carriedFrom ? '<span class="tag tag-carried" title="עברה אוטומטית מיום קודם">↩ עברה מקודם</span>' : ""}${subs.length ? `<span>${subDone}/${subs.length} צעדים</span>` : ""}<span>${potential} נק׳</span></span>
+              <span class="task-meta"><span class="tag">${c.label}</span>${task.time ? `<a class="tag" href="${calendarLink(task, formatDateKey(selectedDate))}" target="_blank" rel="noopener" title="הוספה ליומן Google, לתזכורת גם כשהאתר סגור">⏰ ${escapeHtml(task.time)} · ליומן</a>` : ""}${task.hw ? `<button type="button" class="tag tag-hw" data-action="open-forum" title="פתיחת הפורום">${icon("i-forum")} שיעורי בית${task.hw.cls ? ` · ${escapeHtml(task.hw.cls)}` : ""}</button>` : ""}${task.carriedFrom ? '<span class="tag tag-carried" title="עברה אוטומטית מיום קודם">↩ עברה מקודם</span>' : ""}${subs.length ? `<span>${subDone}/${subs.length} צעדים</span>` : ""}<span>${potential} נק׳</span></span>
             </div>
           </div>
           <div class="task-actions">
@@ -2918,6 +2929,7 @@ function openEditTaskModal(taskId) {
   editingTaskId = taskId;
   editingTaskCat = task.category || "study";
   $("editTaskTitle").value = task.title || "";
+  $("editTaskTime").value = task.time || "";
   renderEditModalCategories();
 
   const list = $("editSubtasksList");
@@ -2983,6 +2995,10 @@ $("editTaskForm").addEventListener("submit", (e) => {
   const dayRecord = getDayRecord(formatDateKey(selectedDate));
   const task = dayRecord.tasks.find((t) => t.id === editingTaskId);
   if (!task) return closeEditTaskModal();
+  if ($("editTaskTime").value) {
+    task.time = $("editTaskTime").value;
+    askReminderPermission();
+  } else delete task.time;
 
   const oldSubMap = new Map((task.subtasks || []).map((s) => [s.id, s]));
   const rows = Array.from(
@@ -3945,6 +3961,39 @@ function loadNotified() {
     return {};
   }
 }
+function askReminderPermission() {
+  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
+}
+
+// קישור שפותח ביומן Google אירוע מוכן בשעת המשימה. חינמי, ומתזכר גם כשהאתר סגור
+function calendarLink(task, dateKey) {
+  const start = `${dateKey.replace(/-/g, "")}T${task.time.replace(":", "")}00`;
+  return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" +
+    encodeURIComponent(task.title) + `&dates=${start}/${start}&ctz=Asia/Jerusalem`;
+}
+
+// תזכורת בשעה של המשימה (כשהאתר פתוח)
+function checkTaskReminders() {
+  const now = new Date();
+  const key = formatDateKey(now);
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  (appData.days?.[key]?.tasks || []).forEach((task) => {
+    if (!task.time || task.done) return;
+    const [h, m] = task.time.split(":").map(Number);
+    const late = minutes - (h * 60 + m);
+    if (late < 0 || late > 10) return;
+    const mark = `task|${key}|${task.id}|${task.time}`;
+    const notified = loadNotified();
+    if (notified[mark]) return;
+    notified[mark] = 1;
+    localStorage.setItem(NOTIFIED_KEY, JSON.stringify(notified));
+    showToast(`⏰ הגיע הזמן: ${task.title}`, "i-bell");
+    chime();
+    notify("events", "הגיע הזמן למשימה ⏰", task.title, { tag: `task-${task.id}` }).catch(() => {});
+  });
+}
+setInterval(checkTaskReminders, 20000);
+
 function checkEventReminders() {
   if (!Array.isArray(appData.events) || !appData.events.length) return;
   const today = parseDateKey(formatDateKey(new Date()));
@@ -4688,7 +4737,10 @@ $("addTaskForm").addEventListener("submit", (e) => {
     createdAt: Date.now(),
     updatedAt: Date.now(),
     ...($("newTaskDaily").checked ? { daily: uid() } : {}),
+    ...($("newTaskTime").value ? { time: $("newTaskTime").value } : {}),
   });
+  if ($("newTaskTime").value) askReminderPermission();
+  $("newTaskTime").value = "";
   $("newTaskDaily").checked = false;
   dayRecord.updatedAt = Date.now();
   if (activeFilter !== "all" && activeFilter !== appData.lastCat)
