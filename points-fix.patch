@@ -1,0 +1,175 @@
+diff --git a/index.html b/index.html
+index 1c3740d..ab28bfa 100644
+--- a/index.html
++++ b/index.html
+@@ -779,6 +779,10 @@
+             <p id="voucherText"></p>
+             <small>2,000 נקודות ולפחות 20 ימי לימוד. שובר אחד בחודש לכל היותר, לאחר אישור. למשתמשות מחוברות בלבד.</small>
+           </section>
++          <section class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 18px">
++            <span style="font-size:14px;color:var(--muted)">הנקודות נראות נמוכות מדי? אפשר להחזיר אותן מההיסטוריה של הימים.</span>
++            <button type="button" class="btn btn-ghost btn-sm" id="btnRestorePoints">שחזור נקודות מההיסטוריה</button>
++          </section>
+           <section class="rewards-hero">
+             <div class="ring-wrap">
+               <svg class="ring" viewBox="0 0 120 120">
+diff --git a/renderer.js b/renderer.js
+index b4017c1..2d46e01 100644
+--- a/renderer.js
++++ b/renderer.js
+@@ -701,6 +701,7 @@ let userDocUnsub = null;
+ let userDaysUnsub = null;
+ let isApplyingRemote = false;
+ let dataReadyFor = null;
++let initialPushFor = null; // כתיבה ראשונית מותרת רק אחרי שהמשיכה מהענן הצליחה
+ 
+ function scheduleSync(delay = 1500) {
+   if (!auth.currentUser || isApplyingRemote) return;
+@@ -818,11 +819,13 @@ async function pullFromCloud(user) {
+     setTimeout(() => reject(new Error("Cloud sync timeout")), 5000),
+   );
+ 
++  let pullOk = false;
+   try {
+     const [userSnap, daysSnap] = await Promise.race([
+       Promise.all([getDoc(userRef), getDocs(daysCol)]),
+       timeoutPromise,
+     ]);
++    pullOk = true;
+ 
+     isApplyingRemote = true;
+     const hadLocalTasks = Object.values(appData.days).some(
+@@ -918,11 +921,24 @@ async function pullFromCloud(user) {
+     isApplyingRemote = false;
+   }
+ 
++  if (!pullOk) {
++    // הענן לא ענה. לא כותבים כלום (כדי לא לדרוס נתונים) ומנסים שוב עוד מעט.
++    setTimeout(() => {
++      if (auth.currentUser?.uid === user.uid && dataReadyFor !== user.uid) pullFromCloud(user);
++    }, 15000);
++    return;
++  }
+   carryOverUnfinished(false);
+-  await syncToCloud();
++  initialPushFor = user.uid;
++  try {
++    await syncToCloud();
++  } finally {
++    initialPushFor = null;
++  }
+   startCloudListeners(user);
+   // רק עכשיו בטוח להוסיף משימות משיעורי הבית של הכיתה (אחרת היו נוצרות כפילויות)
+   dataReadyFor = user.uid;
++  restorePointsFromHistory({ auto: true });
+   rebalanceStudyPlans({ quiet: true });
+   window.dispatchEvent(new Event("sp-data-ready"));
+ }
+@@ -938,9 +954,19 @@ function startCloudListeners(user) {
+       const c = snap.data();
+       if (c.clientId === CLIENT_ID) return; // הד של הכתיבה שלנו
+       const beforeJson = JSON.stringify(appData);
++      let repairPoints = false;
+       isApplyingRemote = true;
+       try {
+-        if (typeof c.points === "number") appData.points = c.points;
++        if (typeof c.points === "number") {
++          // ירידה בנקודות מתקבלת רק אם היא מוסברת ברישום חדש (למשל ניקוד שבוטל). אחרת זו דריסה בטעות.
++          const known = new Set((appData.pointsLog || []).map((x) => x.id).filter(Boolean));
++          const newDelta = (Array.isArray(c.pointsLog) ? c.pointsLog : [])
++            .filter((x) => x?.id && !known.has(x.id))
++            .reduce((a, x) => a + (Number(x.amount) || 0), 0);
++          const explained = c.points === Math.max(0, appData.points + newDelta);
++          if (c.points >= appData.points || explained) appData.points = c.points;
++          else repairPoints = true;
++        }
+         appData.voucher = c.voucher || null;
+         if (c.focus && typeof c.focus === "object") {
+           for (const [k, sec] of Object.entries(c.focus)) {
+@@ -985,6 +1011,8 @@ function startCloudListeners(user) {
+       } finally {
+         isApplyingRemote = false;
+       }
++      // הענן קיבל ערך נמוך בטעות: מחזירים לו את הערך הנכון שלנו
++      if (repairPoints) scheduleSync(300);
+     },
+     (err) => console.warn("User doc listener error:", err),
+   );
+@@ -1046,6 +1074,8 @@ let syncAgain = false;
+ async function syncToCloud() {
+   const user = auth.currentUser;
+   if (!user || isApplyingRemote) return;
++  // לא כותבים לענן לפני שהמשיכה הראשונית הצליחה. מכשיר חדש או ריק היה דורס נקודות ומשימות באפס.
++  if (dataReadyFor !== user.uid && initialPushFor !== user.uid) return;
+   if (syncInFlight) {
+     syncAgain = true;
+     return;
+@@ -1965,6 +1995,33 @@ function tickConfetti() {
+   }
+ }
+ 
++/* ==================== שחזור נקודות מההיסטוריה ====================
++   כל נקודה שנוספה נרשמת גם ב-pointsByDay (לפי יום). לכן סך הנקודות לא יכול להיות נמוך מסכום ההיסטוריה.
++   אם הוא נמוך, משהו דרס אותו (למשל מכשיר ריק שכתב אפס לענן), ומחזירים אותו. */
++function pointsFromHistory() {
++  const sum = Object.values(appData.pointsByDay || {}).reduce((a, v) => a + (Number(v) || 0), 0);
++  return Math.max(0, Math.round(sum));
++}
++function restorePointsFromHistory({ auto = false } = {}) {
++  const found = pointsFromHistory();
++  if (found <= appData.points) return { found, restored: 0 };
++  const restored = found - appData.points;
++  appData.points = found;
++  appData.pointsLog.unshift({
++    id: uid(),
++    amount: 0,
++    reason: `שוחזרו ${restored} נקודות מההיסטוריה`,
++    icon: "i-trophy",
++    tone: "blue",
++    ts: Date.now(),
++  });
++  appData.pointsLog = appData.pointsLog.slice(0, 80);
++  persist();
++  renderAll();
++  showToast(`שחזרתי ${restored} נקודות מההיסטוריה שלך`, "i-trophy");
++  return { found, restored };
++}
++
+ /* ==================== מערכת נקודות ==================== */
+ function addPoints(amount, reason, opts = {}) {
+   if (!amount) return;
+@@ -3859,6 +3916,15 @@ $("eventType").addEventListener("change", () => {
+     $("eventRepeat").value = dualMode("eventDate") === "heb" ? "hebrew" : "yearly";
+   }
+ });
++$("btnRestorePoints")?.addEventListener("click", () => {
++  const found = pointsFromHistory();
++  if (found <= appData.points) {
++    showToast("הנקודות שלך תואמות להיסטוריה. אין מה לשחזר.", "i-check");
++    return;
++  }
++  if (confirm(`נמצאו ${found} נקודות בהיסטוריה, וכרגע מוצגות ${appData.points}. לשחזר?`)) restorePointsFromHistory();
++});
++
+ $("btnAddEvent")?.addEventListener("click", () => {
+   // ברירת המחדל: היום, אם הוא בתוך התקופה שמוצגת בלוח. אחרת היום הראשון בה
+   const sys = calSystem();
+@@ -5294,6 +5360,8 @@ window.__sp = {
+   },
+   collectWeek,
+   startOfWeek,
++  restorePoints: () => restorePointsFromHistory(),
++  pointsFromHistory,
+   exportBackup: () => JSON.stringify({ app: "study-planner", v: 1, at: Date.now(), data: appData }, null, 2),
+   importBackup: (json) => {
+     const parsed = JSON.parse(json);
+diff --git a/sw.js b/sw.js
+index 7034ca7..7c2dd3f 100644
+--- a/sw.js
++++ b/sw.js
+@@ -1,4 +1,4 @@
+-const CACHE_NAME = "study-planner-v66-2026-12";
++const CACHE_NAME = "study-planner-v67-2026-12";
+ const STATIC_ASSETS = [
+   "./",
+   "./index.html",

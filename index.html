@@ -672,7 +672,6 @@
               </button>
             </form>
             <label class="daily-check"><input type="checkbox" id="newTaskDaily" /> חוזרת כל יום</label>
-            <label class="daily-check">⏰ שעה לתזכורת <input type="time" id="newTaskTime" /></label>
             <div
               class="cat-picker"
               id="catPicker"
@@ -779,6 +778,10 @@
             <progress id="voucherBar" max="2000" value="0" aria-label="התקדמות לשובר"></progress>
             <p id="voucherText"></p>
             <small>2,000 נקודות ולפחות 20 ימי לימוד. שובר אחד בחודש לכל היותר, לאחר אישור. למשתמשות מחוברות בלבד.</small>
+          </section>
+          <section class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 18px">
+            <span style="font-size:14px;color:var(--muted)">הנקודות נראות נמוכות מדי? אפשר להחזיר אותן מההיסטוריה של הימים.</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnRestorePoints">שחזור נקודות מההיסטוריה</button>
           </section>
           <section class="rewards-hero">
             <div class="ring-wrap">
@@ -951,7 +954,6 @@
             <input type="text" id="editTaskTitle" required autocomplete="off" />
           </div>
           <div>
-            <label class="daily-check">⏰ שעה לתזכורת <input type="time" id="editTaskTime" /></label>
             <label class="edit-label">קטגוריה</label>
             <div class="cat-picker" id="editCatPicker"></div>
           </div>

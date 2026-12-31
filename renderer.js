@@ -701,6 +701,7 @@ let userDocUnsub = null;
 let userDaysUnsub = null;
 let isApplyingRemote = false;
 let dataReadyFor = null;
+let initialPushFor = null; // כתיבה ראשונית מותרת רק אחרי שהמשיכה מהענן הצליחה
 
 function scheduleSync(delay = 1500) {
   if (!auth.currentUser || isApplyingRemote) return;
@@ -810,22 +811,21 @@ function mergeHwLists(c, union) {
   });
 }
 
-// עד שהנתונים מהענן נטענו בהצלחה לא כותבים אליו, כדי שמכשיר ריק לא ידרוס נקודות ואירועים
-let cloudLoadedUid = null;
-
 async function pullFromCloud(user) {
   const userRef = doc(db, "users", user.uid);
   const daysCol = collection(db, "users", user.uid, "days");
 
   const timeoutPromise = new Promise((_, reject) =>
-    setTimeout(() => reject(new Error("Cloud sync timeout")), 20000),
+    setTimeout(() => reject(new Error("Cloud sync timeout")), 5000),
   );
 
+  let pullOk = false;
   try {
     const [userSnap, daysSnap] = await Promise.race([
       Promise.all([getDoc(userRef), getDocs(daysCol)]),
       timeoutPromise,
     ]);
+    pullOk = true;
 
     isApplyingRemote = true;
     const hadLocalTasks = Object.values(appData.days).some(
@@ -916,22 +916,29 @@ async function pullFromCloud(user) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
     renderAll();
   } catch (err) {
-    console.warn("Initial cloud pull failed, retrying:", err.message);
-    showToast("לא הצלחתי לטעון את הנתונים מהענן, מנסה שוב", "i-bell");
-    setTimeout(() => {
-      if (auth.currentUser?.uid === user.uid) pullFromCloud(user);
-    }, 10000);
-    return;
+    console.warn("Initial cloud pull skipped:", err.message);
   } finally {
     isApplyingRemote = false;
   }
 
-  cloudLoadedUid = user.uid;
+  if (!pullOk) {
+    // הענן לא ענה. לא כותבים כלום (כדי לא לדרוס נתונים) ומנסים שוב עוד מעט.
+    setTimeout(() => {
+      if (auth.currentUser?.uid === user.uid && dataReadyFor !== user.uid) pullFromCloud(user);
+    }, 15000);
+    return;
+  }
   carryOverUnfinished(false);
-  await syncToCloud();
+  initialPushFor = user.uid;
+  try {
+    await syncToCloud();
+  } finally {
+    initialPushFor = null;
+  }
   startCloudListeners(user);
   // רק עכשיו בטוח להוסיף משימות משיעורי הבית של הכיתה (אחרת היו נוצרות כפילויות)
   dataReadyFor = user.uid;
+  restorePointsFromHistory({ auto: true });
   rebalanceStudyPlans({ quiet: true });
   window.dispatchEvent(new Event("sp-data-ready"));
 }
@@ -947,9 +954,19 @@ function startCloudListeners(user) {
       const c = snap.data();
       if (c.clientId === CLIENT_ID) return; // הד של הכתיבה שלנו
       const beforeJson = JSON.stringify(appData);
+      let repairPoints = false;
       isApplyingRemote = true;
       try {
-        if (typeof c.points === "number") appData.points = c.points;
+        if (typeof c.points === "number") {
+          // ירידה בנקודות מתקבלת רק אם היא מוסברת ברישום חדש (למשל ניקוד שבוטל). אחרת זו דריסה בטעות.
+          const known = new Set((appData.pointsLog || []).map((x) => x.id).filter(Boolean));
+          const newDelta = (Array.isArray(c.pointsLog) ? c.pointsLog : [])
+            .filter((x) => x?.id && !known.has(x.id))
+            .reduce((a, x) => a + (Number(x.amount) || 0), 0);
+          const explained = c.points === Math.max(0, appData.points + newDelta);
+          if (c.points >= appData.points || explained) appData.points = c.points;
+          else repairPoints = true;
+        }
         appData.voucher = c.voucher || null;
         if (c.focus && typeof c.focus === "object") {
           for (const [k, sec] of Object.entries(c.focus)) {
@@ -994,6 +1011,8 @@ function startCloudListeners(user) {
       } finally {
         isApplyingRemote = false;
       }
+      // הענן קיבל ערך נמוך בטעות: מחזירים לו את הערך הנכון שלנו
+      if (repairPoints) scheduleSync(300);
     },
     (err) => console.warn("User doc listener error:", err),
   );
@@ -1054,7 +1073,9 @@ let syncAgain = false;
 
 async function syncToCloud() {
   const user = auth.currentUser;
-  if (!user || isApplyingRemote || cloudLoadedUid !== user.uid) return;
+  if (!user || isApplyingRemote) return;
+  // לא כותבים לענן לפני שהמשיכה הראשונית הצליחה. מכשיר חדש או ריק היה דורס נקודות ומשימות באפס.
+  if (dataReadyFor !== user.uid && initialPushFor !== user.uid) return;
   if (syncInFlight) {
     syncAgain = true;
     return;
@@ -1583,7 +1604,6 @@ onAuthStateChanged(auth, (user) => {
     syncedUid = null;
     syncedDays = {};
     dataReadyFor = null;
-    cloudLoadedUid = null;
     stopCloudListeners();
     stopInbox();
   }
@@ -1973,6 +1993,33 @@ function tickConfetti() {
     confettiRunning = false;
     cctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
   }
+}
+
+/* ==================== שחזור נקודות מההיסטוריה ====================
+   כל נקודה שנוספה נרשמת גם ב-pointsByDay (לפי יום). לכן סך הנקודות לא יכול להיות נמוך מסכום ההיסטוריה.
+   אם הוא נמוך, משהו דרס אותו (למשל מכשיר ריק שכתב אפס לענן), ומחזירים אותו. */
+function pointsFromHistory() {
+  const sum = Object.values(appData.pointsByDay || {}).reduce((a, v) => a + (Number(v) || 0), 0);
+  return Math.max(0, Math.round(sum));
+}
+function restorePointsFromHistory({ auto = false } = {}) {
+  const found = pointsFromHistory();
+  if (found <= appData.points) return { found, restored: 0 };
+  const restored = found - appData.points;
+  appData.points = found;
+  appData.pointsLog.unshift({
+    id: uid(),
+    amount: 0,
+    reason: `שוחזרו ${restored} נקודות מההיסטוריה`,
+    icon: "i-trophy",
+    tone: "blue",
+    ts: Date.now(),
+  });
+  appData.pointsLog = appData.pointsLog.slice(0, 80);
+  persist();
+  renderAll();
+  showToast(`שחזרתי ${restored} נקודות מההיסטוריה שלך`, "i-trophy");
+  return { found, restored };
 }
 
 /* ==================== מערכת נקודות ==================== */
@@ -2578,7 +2625,6 @@ function addDailyTasks(dateKey) {
       id: `${series}-${dateKey}`,
       daily: series,
       title: t.title,
-      ...(t.time ? { time: t.time } : {}),
       tone: t.tone || 0,
       category: t.category,
       done: false,
@@ -2822,7 +2868,7 @@ function renderDailyView() {
             <span class="task-cat-icon">${icon(c.icon)}</span>
             <div class="task-text">
               <span class="task-title ${task.done ? "completed-text" : ""}">${escapeHtml(task.title)}</span>
-              <span class="task-meta"><span class="tag">${c.label}</span>${task.time ? `<a class="tag" href="${calendarLink(task, formatDateKey(selectedDate))}" target="_blank" rel="noopener" title="הוספה ליומן Google, לתזכורת גם כשהאתר סגור">⏰ ${escapeHtml(task.time)} · ליומן</a>` : ""}${task.hw ? `<button type="button" class="tag tag-hw" data-action="open-forum" title="פתיחת הפורום">${icon("i-forum")} שיעורי בית${task.hw.cls ? ` · ${escapeHtml(task.hw.cls)}` : ""}</button>` : ""}${task.carriedFrom ? '<span class="tag tag-carried" title="עברה אוטומטית מיום קודם">↩ עברה מקודם</span>' : ""}${subs.length ? `<span>${subDone}/${subs.length} צעדים</span>` : ""}<span>${potential} נק׳</span></span>
+              <span class="task-meta"><span class="tag">${c.label}</span>${task.hw ? `<button type="button" class="tag tag-hw" data-action="open-forum" title="פתיחת הפורום">${icon("i-forum")} שיעורי בית${task.hw.cls ? ` · ${escapeHtml(task.hw.cls)}` : ""}</button>` : ""}${task.carriedFrom ? '<span class="tag tag-carried" title="עברה אוטומטית מיום קודם">↩ עברה מקודם</span>' : ""}${subs.length ? `<span>${subDone}/${subs.length} צעדים</span>` : ""}<span>${potential} נק׳</span></span>
             </div>
           </div>
           <div class="task-actions">
@@ -2929,7 +2975,6 @@ function openEditTaskModal(taskId) {
   editingTaskId = taskId;
   editingTaskCat = task.category || "study";
   $("editTaskTitle").value = task.title || "";
-  $("editTaskTime").value = task.time || "";
   renderEditModalCategories();
 
   const list = $("editSubtasksList");
@@ -2995,10 +3040,6 @@ $("editTaskForm").addEventListener("submit", (e) => {
   const dayRecord = getDayRecord(formatDateKey(selectedDate));
   const task = dayRecord.tasks.find((t) => t.id === editingTaskId);
   if (!task) return closeEditTaskModal();
-  if ($("editTaskTime").value) {
-    task.time = $("editTaskTime").value;
-    askReminderPermission();
-  } else delete task.time;
 
   const oldSubMap = new Map((task.subtasks || []).map((s) => [s.id, s]));
   const rows = Array.from(
@@ -3172,7 +3213,7 @@ function icsEscape(value) {
     .replace(/\\/g, "\\\\")
     .replace(/;/g, "\\;")
     .replace(/,/g, "\\,")
-    .replace(/\r\n|\n|\r/g, "\n");
+    .replace(/\r\n|\n|\r/g, "\\n");
 }
 function icsFoldLine(line) {
   const encoder = new TextEncoder();
@@ -3875,6 +3916,15 @@ $("eventType").addEventListener("change", () => {
     $("eventRepeat").value = dualMode("eventDate") === "heb" ? "hebrew" : "yearly";
   }
 });
+$("btnRestorePoints")?.addEventListener("click", () => {
+  const found = pointsFromHistory();
+  if (found <= appData.points) {
+    showToast("הנקודות שלך תואמות להיסטוריה. אין מה לשחזר.", "i-check");
+    return;
+  }
+  if (confirm(`נמצאו ${found} נקודות בהיסטוריה, וכרגע מוצגות ${appData.points}. לשחזר?`)) restorePointsFromHistory();
+});
+
 $("btnAddEvent")?.addEventListener("click", () => {
   // ברירת המחדל: היום, אם הוא בתוך התקופה שמוצגת בלוח. אחרת היום הראשון בה
   const sys = calSystem();
@@ -3961,39 +4011,6 @@ function loadNotified() {
     return {};
   }
 }
-function askReminderPermission() {
-  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
-}
-
-// קישור שפותח ביומן Google אירוע מוכן בשעת המשימה. חינמי, ומתזכר גם כשהאתר סגור
-function calendarLink(task, dateKey) {
-  const start = `${dateKey.replace(/-/g, "")}T${task.time.replace(":", "")}00`;
-  return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" +
-    encodeURIComponent(task.title) + `&dates=${start}/${start}&ctz=Asia/Jerusalem`;
-}
-
-// תזכורת בשעה של המשימה (כשהאתר פתוח)
-function checkTaskReminders() {
-  const now = new Date();
-  const key = formatDateKey(now);
-  const minutes = now.getHours() * 60 + now.getMinutes();
-  (appData.days?.[key]?.tasks || []).forEach((task) => {
-    if (!task.time || task.done) return;
-    const [h, m] = task.time.split(":").map(Number);
-    const late = minutes - (h * 60 + m);
-    if (late < 0 || late > 10) return;
-    const mark = `task|${key}|${task.id}|${task.time}`;
-    const notified = loadNotified();
-    if (notified[mark]) return;
-    notified[mark] = 1;
-    localStorage.setItem(NOTIFIED_KEY, JSON.stringify(notified));
-    showToast(`⏰ הגיע הזמן: ${task.title}`, "i-bell");
-    chime();
-    notify("events", "הגיע הזמן למשימה ⏰", task.title, { tag: `task-${task.id}` }).catch(() => {});
-  });
-}
-setInterval(checkTaskReminders, 20000);
-
 function checkEventReminders() {
   if (!Array.isArray(appData.events) || !appData.events.length) return;
   const today = parseDateKey(formatDateKey(new Date()));
@@ -4737,10 +4754,7 @@ $("addTaskForm").addEventListener("submit", (e) => {
     createdAt: Date.now(),
     updatedAt: Date.now(),
     ...($("newTaskDaily").checked ? { daily: uid() } : {}),
-    ...($("newTaskTime").value ? { time: $("newTaskTime").value } : {}),
   });
-  if ($("newTaskTime").value) askReminderPermission();
-  $("newTaskTime").value = "";
   $("newTaskDaily").checked = false;
   dayRecord.updatedAt = Date.now();
   if (activeFilter !== "all" && activeFilter !== appData.lastCat)
@@ -5281,54 +5295,6 @@ window.__sp = {
       rec.updatedAt = Date.now();
     },
     storeStudyPlan,
-    // יצירת תכנית מבחן מתוך פקודת AI, באמצעות אותה חלוקה ואותה שמירה של הטופס הרגיל.
-    createExamPlan: ({ name, examName, date, chapters = [], chapterCount = 0, noSaturday = true, reviewDays = 2 } = {}) => {
-      const cleanName = String(name || examName || "").trim().slice(0, 70);
-      const dateKey = String(date || "").trim();
-      const todayKey = formatDateKey(new Date());
-      const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(dateKey) ? parseDateKey(dateKey) : null;
-      if (!cleanName) throw new Error("חסר שם מבחן.");
-      if (!parsedDate || formatDateKey(parsedDate) !== dateKey || dateKey <= todayKey) throw new Error("תאריך המבחן צריך להיות תאריך עתידי תקין.");
-      let list = (Array.isArray(chapters) ? chapters : String(chapters || "").split(/\r?\n/))
-        .map((x) => String(x || "").trim().slice(0, 120)).filter(Boolean).slice(0, 200);
-      const count = Math.round(Number(chapterCount) || 0);
-      if (!list.length && count >= 1 && count <= 200) list = Array.from({ length: count }, (_, i) => `פרק ${i + 1}`);
-      if (!list.length) throw new Error("צריך להזין רשימת נושאים או מספר פרקים.");
-      const noSat = noSaturday !== false;
-      const reviews = Math.max(1, Math.min(3, Math.round(Number(reviewDays) || 2)));
-      const prefs = studyTimePrefs();
-      const cap = prefs.mode === "manual" ? prefs.minutes : AUTO_DEFAULT_CAP;
-      const prep = new Set((appData.events || []).filter((e) => e.type === "prep").map((e) => e.date));
-      const result = splitMaterial({
-        chapters: list, from: todayKey, exam: dateKey, noSaturday: noSat,
-        reviewDays: reviews, prep, blocked: blockedStudyDays(), load: dayLoads(), cap,
-      });
-      if (result.error) throw new Error(result.error);
-      const days = result.days || [];
-      // אם המבחן כבר ביומן ואין לו תכנית, מצמידים אליו ולא יוצרים אירוע כפול
-      const existing = (appData.events || []).find((e) => isExam(e) && e.date === dateKey && !e.plan);
-      const ev = storeStudyPlan({
-        eventId: existing?.id || null,
-        name: cleanName,
-        date: dateKey,
-        plan: { chapters: list, noSaturday: noSat, reviewDays: reviews, materials: [] },
-        days: days.map((day) => ({
-          key: day.key,
-          review: day.review,
-          chapters: day.chapters,
-          minutes: day.review ? REVIEW_MIN : day.chapters.length * CHAPTER_MIN,
-          title: day.review
-            ? `חזרה למבחן ${cleanName}: כל ${list.length} הפרקים`
-            : `לימוד למבחן ${cleanName}: ${day.chapters.join(" · ")}`,
-          subtasks: day.chapters.length > 1 ? day.chapters.map((chapter) => ({ title: chapter, ch: chapter })) : [],
-        })),
-      });
-      return {
-        id: ev.id, name: cleanName, date: dateKey, chapters: list.length,
-        studyDays: days.filter((d) => !d.review).length,
-        reviewDays: days.filter((d) => d.review).length,
-      };
-    },
     autoDailyMinutes,
     rebalanceStudyPlans,
     planProgress: (id) => {
@@ -5342,9 +5308,7 @@ window.__sp = {
     openPlan: openExamPlanModal,
     addEvent: (ev) => {
       if (!Array.isArray(appData.events)) appData.events = [];
-      const created = { id: uid(), repeat: "none", remind: 1, notes: "", ...ev };
-      appData.events.push(created);
-      return created;
+      appData.events.push({ id: uid(), repeat: "none", remind: 1, notes: "", ...ev });
     },
     // הוספת צעדים קטנים למשימה קיימת (עוזר AI)
     addSubtasks: (key, taskId, titles) => {
@@ -5396,6 +5360,8 @@ window.__sp = {
   },
   collectWeek,
   startOfWeek,
+  restorePoints: () => restorePointsFromHistory(),
+  pointsFromHistory,
   exportBackup: () => JSON.stringify({ app: "study-planner", v: 1, at: Date.now(), data: appData }, null, 2),
   importBackup: (json) => {
     const parsed = JSON.parse(json);
